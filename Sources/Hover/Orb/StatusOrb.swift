@@ -84,11 +84,7 @@ import DiveKit
         }
         field.onCancel = { [weak self] in self?.fold() }
         field.onChange = { [weak self] in self?.wake() }
-        field.onSubmit = { [weak self] in
-            self?.fold()
-            self?.watchElsewhere()
-            self?.onSubmit?($0)
-        }
+        field.onSubmit = { [weak self] in self?.submit($0) }
         mic.action = { [weak self] in
             guard let self else { return }
             self.press()
@@ -114,6 +110,7 @@ import DiveKit
             MainActor.assumeIsolated {
                 self?.panel.takesKeys = false
                 if self?.typing == true, self?.field.isEmpty == true { self?.fold() }
+                self?.onKeysGone?()
             }
         }
     }
@@ -231,28 +228,68 @@ import DiveKit
 
     /// Opens the field for the answer to Hover's question. It takes the keyboard only after a request typed here, when the
     /// user has not typed or clicked in another app since: what they write there must not land here.
-    func typeForReply() { type(takingKeyboard: elsewhere != nil && !wentElsewhere) }
+    func typeForReply() { type(takingKeyboard: stayedHere) }
+    var stayedHere: Bool { elsewhere != nil && !wentElsewhere }
 
     private func type(takingKeyboard: Bool) {
         stopWatchingElsewhere()
         if !typing, !hovered { followMouseScreen() }
         typing = true
+        // Only one field at a time.
+        let gone = onKeysGone
+        onKeysGone = nil
+        gone?()
         wake()
-        guard takingKeyboard else { return }
-        panel.takesKeys = true
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(field.responder)
+        if takingKeyboard { takeKeys(field.responder) }
     }
 
-    /// Back to the orb: the field and the list close, and the keyboard goes back at once to the app that had it.
-    func fold() {
-        // The pointer may still be there: it opens the orb again once it has left it.
-        if typing || listed { muted = true }
-        typing = false; listed = false
+    private func takeKeys(_ responder: NSView) {
+        panel.takesKeys = true
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(responder)
+    }
+
+    /// The keyboard goes back at once to the app that had it.
+    private func giveKeysBack() {
         panel.takesKeys = false
         panel.makeFirstResponder(nil)
         // Only a window that leaves the screen gives the keyboard back.
         if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+    }
+
+    /// While a field under an answer is open: it lost the keyboard.
+    private var onKeysGone: (() -> Void)?
+
+    /// A field under an answer opens instead of the orb's own, with the keyboard or not. `gone`: it lost the keyboard, to another
+    /// app or to the orb's field.
+    func lend(_ field: RequestField, takingKeyboard: Bool, gone: @escaping () -> Void) {
+        stopWatchingElsewhere()
+        if typing || listed { typing = false; listed = false; muted = true }
+        onKeysGone = gone
+        if takingKeyboard { takeKeys(field.responder) }
+        wake()
+    }
+    func takeBack() {
+        guard onKeysGone != nil else { return }
+        onKeysGone = nil
+        giveKeysBack()
+    }
+    var hasKeys: Bool { panel.isKeyWindow }
+
+    /// A request typed here, or under an answer: the keyboard goes back to the user's app before Hover starts.
+    func submit(_ request: String) {
+        onKeysGone = nil
+        fold()
+        watchElsewhere()
+        onSubmit?(request)
+    }
+
+    /// Back to the orb: the field and the list close, and the keyboard goes back.
+    func fold() {
+        // The pointer may still be there: it opens the orb again once it has left it.
+        if typing || listed { muted = true }
+        typing = false; listed = false
+        giveKeysBack()
         wake()
     }
 
@@ -537,11 +574,12 @@ import DiveKit
             awake = move(dt, near: nearby)
             if due || moves { arrange() }
             CATransaction.commit()
-        } else if typing || hovered {
+        } else if typing || hovered || onKeysGone != nil {
             // Only the caret blinks.
             CATransaction.begin(); CATransaction.setDisableActions(true)
             if field.tick(dt, typing: typing, open: typing || listed) { wake() }
             field.arrange(typing: typing)
+            for drop in drops { drop.blink(dt) }
             CATransaction.commit()
         }
         if !Motion.still || !ball.sphere.isCalm { ball.tick(dt) }

@@ -118,8 +118,10 @@ final class ChipButton: HotView {
 
 /// The small cross: quiet, on a disc under the pointer.
 final class CloseCross: HotView {
+    static let side: CGFloat = 20
+
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
         describe("Close")
     }
     required init?(coder: NSCoder) { fatalError() }
