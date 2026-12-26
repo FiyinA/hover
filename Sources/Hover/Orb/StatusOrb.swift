@@ -512,7 +512,7 @@ import DiveKit
     /// Its dots, or pixel art (`pixelArt`).
     func dress() {
         let pixels = Preferences.pixelArt
-        ball.pixels = pixels;
+        ball.pixels = pixels; mic.pixels = pixels; stop.pixels = pixels
     }
 
     /// The body, in the world.
