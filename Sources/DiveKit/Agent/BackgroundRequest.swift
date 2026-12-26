@@ -91,7 +91,8 @@ struct BackgroundRequest {
             Use app when the user explicitly names the application to operate, including a named browser. \
             Copy its name verbatim. Use web for online research, searches and websites without a named browser. \
             Use current only for an explicit reference to the current app or window. \
-            Use unclear for ambiguous, multi-app or unsupported tasks, and for mere discussion of background work. \
+            When the task goes through several applications, choose the one to start in. \
+            Use unclear for ambiguous or unsupported tasks, and for mere discussion of background work. \
             Set report for information the user wants back, including research. Never infer app names from topics.
             """
         var options = HoloClient.Options()
@@ -141,10 +142,25 @@ struct BackgroundRequest {
         return Route(destination: destination, report: report.boolValue)
     }
 
-    // Apply the same restrictions to advertised tools and actual model calls.
-    static func permits(_ name: String, browser: Bool) -> Bool {
+    /// Another app the task may go on in: one the user named, or one it has already worked in (`used`). What a page or a
+    /// message says cannot open one.
+    func mayOpen(_ name: String, used: [String]) -> Bool {
+        let app = Agent.normalize(name)
+        guard !app.isEmpty else { return false }
+        if used.contains(where: { Agent.normalize($0) == app }) { return true }
+        // The answer to a question goes on with the request it was asked about.
+        let asked = unquoted + " " + ReplyPolicy.unquoted(question?.request ?? "")
+        return (" " + Agent.normalize(asked) + " ").contains(" " + app + " ")
+    }
+
+    // Apply the same restrictions to advertised tools and actual model calls. `app`: the bundle ID of the app worked in.
+    static func permits(_ name: String, browser: Bool, app: String? = nil) -> Bool {
+        if Spreadsheet.tools.contains(name) { return app.map { Spreadsheet.apps[$0] != nil } ?? false }
+        if FinderFiles.tools.contains(name) { return app.map { FinderFiles.apps[$0] != nil } ?? false }
+        if AppEvents.tools.contains(name) { return AppEvents.tools(of: app).contains(name) }
         switch name {
         case "go_to_url": return browser
+        case "open_app": return true  // which one: `mayOpen`
         case "click", "double_click", "right_click", "write", "hotkey", "press_keys",
             "scroll", "center", "zoom", "wait", "answer":
             return true

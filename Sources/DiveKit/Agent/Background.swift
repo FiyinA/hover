@@ -72,6 +72,24 @@ public struct BackgroundTarget: Sendable, Equatable {
         return union
     }
 
+    /// Whether the user's input goes to this app: keys to the app in front, a click or a scroll to the window under the pointer.
+    @MainActor static func receives(_ event: NSEvent, _ target: BackgroundTarget) -> Bool {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        switch event.type {
+        case .keyDown, .flagsChanged: return front == target.pid
+        default: return (event.cgEvent.flatMap { owner(at: $0.location) } ?? front) == target.pid
+        }
+    }
+
+    /// Whose normal window is on top at a point (global, top-left origin).
+    static func owner(at p: CGPoint) -> pid_t? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.first { w in
+            guard (w[kCGWindowLayer as String] as? Int) == 0, let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+            return CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p)
+        }?[kCGWindowOwnerPID as String] as? Int32
+    }
+
     /// The app's frontmost normal window (for events tagged with it).
     func windowNumber() -> Int64 {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -113,7 +131,8 @@ public struct BackgroundTarget: Sendable, Equatable {
         try? await Task.sleep(nanoseconds: 40_000_000)
     }
 
-    static func type(_ text: String, lineBreak: LineBreak, to target: BackgroundTarget) async throws {
+    /// `halted`: the user has just taken the app, so the rest is not typed among their own keys.
+    static func type(_ text: String, lineBreak: LineBreak, to target: BackgroundTarget, halted: () -> Bool) async throws {
         let window = target.windowNumber()
         for stroke in lineBreak.strokes(text) {
             guard case .text(let line) = stroke else {
@@ -122,6 +141,7 @@ public struct BackgroundTarget: Sendable, Equatable {
             }
             for scalar in line.unicodeScalars {
                 if Task.isCancelled { throw CancellationError() }
+                if halted() { throw InputError(InputDriver.interrupted) }
                 for down in [true, false] {
                     let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
                     e?.type(String(scalar))
@@ -161,7 +181,8 @@ extension Executor {
     /// what cannot be done there fails with a reason Holo can act on.
     func executeInBackground(_ command: Command, frame: Frame, target: BackgroundTarget, witness: ClickWitness?) async throws -> String? {
         try Task.checkCancellation()
-        guard target.available, background == target, !heldForVoice, !userInterrupted else { throw InputError("Background app unavailable.") }
+        guard !userInterrupted else { throw InputError(InputDriver.interrupted) }
+        guard target.available, background == target, !heldForVoice else { throw InputError("Background app unavailable.") }
         if let app = NSRunningApplication(processIdentifier: target.pid), HiddenWindows.hidesTop(of: app) {
             throw InputError("\(target.name) shows a private or sensitive page, hidden from you. Tell the user to do this part.")
         }
@@ -330,7 +351,7 @@ extension Executor {
         }
         guard let field, field.isText else {
             // No field reported (a canvas, a custom editor): keys to the app.
-            try await ProcessInput.type(text, lineBreak: .kind(app: target.bundleID), to: target)
+            try await ProcessInput.type(text, lineBreak: .kind(app: target.bundleID), to: target, halted: { input.halted })
             return "typed into \(target.name)"
         }
         func value() -> String {
@@ -376,7 +397,7 @@ extension Executor {
             var range = CFRange(location: value().utf16.count, length: 0)
             if let r = AXValueCreate(.cfRange, &range) { AXUIElementSetAttributeValue(field.ref, kAXSelectedTextRangeAttribute as CFString, r) }
         }
-        try await ProcessInput.type(text, lineBreak: .kind(of: field.ref, app: target.bundleID), to: target)
+        try await ProcessInput.type(text, lineBreak: .kind(of: field.ref, app: target.bundleID), to: target, halted: { input.halted })
         try? await Task.sleep(nanoseconds: 60_000_000)
         if value() == before, !text.isEmpty { throw InputError("The field did not take the text in the background (it still holds “\(before.prefix(60))”).") }
         return report(field, value(), replaced: replace && !before.isEmpty ? before : nil)

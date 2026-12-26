@@ -1862,15 +1862,16 @@ import ImageIO
                 log?.event("correctionEnded", metrics: .init(step: run.step))
                 return .failed(Self.unconfirmed(held.claim, stopped: false, warning: run.finalAction.unsure))
             }
-            if executor.background == nil, executor.pause.acted(since: touchesSeen) {
+            if executor.pause.acted(since: touchesSeen) {
                 // The user's hand was there since the last look (`touchPauses`): once they have let go, look again.
+                // In the background, only in the app worked in.
                 await executor.pause.over()
                 await sorting.settled()
                 guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
                 touchesSeen = executor.pause.count
                 let now = await look(gen)
                 guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
-                guard let now else { return .failed("Screen capture unavailable.") }
+                guard let now else { return .failed(executor.background == nil ? "Screen capture unavailable." : unavailableApp) }
                 frame = now
                 if !notes.contains(TouchPause.note) { notes.append(TouchPause.note) }
                 if !steering.isEmpty { notes.append(takeSteering(&run)) }  // what they said meanwhile
@@ -2713,18 +2714,26 @@ import ImageIO
                 return .next
             }
             if (backgroundApp != nil && ["open_app", "go_to_url"].contains(call.name))
-                || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name)))
+                || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name), app: target.bundleID))
                 || [
                     "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display", Watch.name,
                     Reflex.name,
                     Reflex.again,
                 ].contains(call.name)
-                || Spreadsheet.tools.contains(call.name) || FinderFiles.tools.contains(call.name) || MadeTool.own.contains(call.name)
+                || MadeTool.own.contains(call.name)
                 || madeTools.contains(where: { $0.name == call.name })
             {
                 turn.outputs.append("This tool requires foreground mode. Use only controls in the target app.")
                 turn.failed = true
                 return .next
+            }
+            if call.name == "open_app", let backgroundTurn {
+                let app = call.args["name"] as? String ?? ""
+                guard backgroundTurn.order.mayOpen(app, used: backgroundTurn.apps) else {
+                    turn.outputs.append("✗ The user did not name \(app.prefix(40)) for this task. Go on in \(target.name), or ask them.")
+                    turn.failed = true
+                    return .next
+                }
             }
         }
         if let result = await liveTool(call, c, &run, &turn) {
@@ -2740,7 +2749,8 @@ import ImageIO
             return result
         }
         var translated = HoloTools.translate(name: call.name, args: call.args)
-        if call.name == "open_app", let app = call.args["name"] as? String,
+        // In the background the user's own browser may not work: the one asked for is opened.
+        if call.name == "open_app", executor.background == nil, let app = call.args["name"] as? String,
             let mine = Browser.substitute(app, request: run.request)
         {
             log?.event("browserSwap", ["from": app, "to": mine])
@@ -2828,6 +2838,7 @@ import ImageIO
         }
         if Spreadsheet.tools.contains(call.name) { return await scriptedTool(call, spreadsheetWork(call), frame: frame, &run, &turn) }
         if FinderFiles.tools.contains(call.name) { return await scriptedTool(call, finderWork(call), frame: frame, &run, &turn) }
+        if AppEvents.tools.contains(call.name) { return await scriptedTool(call, appWork(call), frame: frame, &run, &turn) }
         return nil
     }
 
@@ -3346,6 +3357,12 @@ import ImageIO
     /// A self-test sets its own.
     var spreadsheetInFront: () -> AppScript.Target? = Spreadsheet.inFront
     var finderInFront: () -> AppScript.Target? = FinderFiles.inFront
+    /// In the background, the app worked in, wherever its window is.
+    var scriptedBehind: ([String: String], BackgroundTarget) -> AppScript.Target? = AppScript.behind
+    private func sheetApp() -> AppScript.Target? { executor.background.map { scriptedBehind(Spreadsheet.apps, $0) } ?? spreadsheetInFront() }
+    private func finderApp() -> AppScript.Target? { executor.background.map { scriptedBehind(FinderFiles.apps, $0) } ?? finderInFront() }
+    /// Calendar, Notes, Mail…: in the background only.
+    private func eventsApp() -> AppScript.Target? { executor.background.flatMap { scriptedBehind(AppEvents.apps, $0) } }
 
     /// A tool that works an app through its scripting interface.
     private struct ScriptedWork {
@@ -3361,7 +3378,7 @@ import ImageIO
         let changes = OutcomeVerifier.mayChangeState(call.name)
         return ScriptedWork(
             name: "spreadsheet", caption: changes ? "Editing the spreadsheet" : "Reading the spreadsheet",
-            missing: "No spreadsheet you can see is in front. Open it first.", inFront: spreadsheetInFront,
+            missing: "No spreadsheet you can see is in front. Open it first.", inFront: sheetApp,
             prepare: { target in
                 var query = try Spreadsheet.query(call.name, call.args)
                 guard call.name == "write_cells" else { return (query, nil) }
@@ -3391,7 +3408,7 @@ import ImageIO
     private func finderWork(_ call: HoloClient.ToolCall) -> ScriptedWork {
         ScriptedWork(
             name: "finder", caption: OutcomeVerifier.mayChangeState(call.name) ? "Working on the files" : "Reading the folder",
-            missing: "Finder is not in front. Open the folder first.", inFront: finderInFront,
+            missing: "Finder is not in front. Open the folder first.", inFront: finderApp,
             prepare: { target in
                 var query = try FinderFiles.query(call.name, call.args)
                 guard let question = FinderFiles.question(call.name, query) else { return (query, nil) }
@@ -3402,6 +3419,18 @@ import ImageIO
                 return (query, question)
             },
             run: { query, target in FinderFiles.told(call.name, try await FinderFiles.run(query, in: target)) })
+    }
+
+    private func appWork(_ call: HoloClient.ToolCall) -> ScriptedWork {
+        let name = executor.background?.name ?? "the app"
+        return ScriptedWork(
+            name: "appEvents", caption: (OutcomeVerifier.mayChangeState(call.name) ? "Working in " : "Reading ") + name,
+            missing: "This tool belongs to another app than the one you work in.", inFront: eventsApp,
+            prepare: { target in
+                guard AppEvents.tools(of: target.bundleID).contains(call.name) else { throw InputError("\(target.name) has no \(call.name).") }
+                return (try AppEvents.query(call.name, call.args), nil)
+            },
+            run: { query, target in AppEvents.told(call.name, try await AppEvents.run(query, in: target)) })
     }
 
     private func scriptedTool(
@@ -4192,13 +4221,12 @@ import ImageIO
     private func stepTools(_ request: String) -> [[String: Any]] {
         let tools = HoloTools.schemas(
             for: request + steerLog + Self.piskelInFront(), displays: Displays.all().count,
-            spreadsheet: executor.background == nil && spreadsheetInFront() != nil,
-            finder: executor.background == nil && finderInFront() != nil)
+            spreadsheet: sheetApp() != nil, finder: finderApp() != nil, app: eventsApp()?.bundleID)
         guard backgroundTurn != nil else { return tools + (takesNotes ? [Notebook.tool] : []) + liveTools() + extraTools() }
         let browser = executor.background.map { Browser.isBrowser($0.name) } ?? false
         return tools.filter {
             guard let function = $0["function"] as? [String: Any], let name = function["name"] as? String else { return false }
-            return BackgroundRequest.permits(name, browser: browser)
+            return BackgroundRequest.permits(name, browser: browser, app: executor.background?.bundleID)
         }
     }
 
@@ -4419,7 +4447,10 @@ import ImageIO
         let id = UUID()
         let target: BackgroundTarget?
         let history: [Message]
-        let request: String
+        let order: BackgroundRequest
+        var request: String { order.text }
+        /// The apps it has worked in, by name.
+        var apps: [String] = []
         /// What the request gave, put back in the session's history with `historyRecord`.
         var result: String?
         let conversation: String
@@ -4454,7 +4485,7 @@ import ImageIO
     private func workInBackground(_ order: BackgroundRequest, gen: Int, start: TimeInterval) async -> Outcome {
         guard let client else { return .failed(HoloClient.HoloError.noKey.localizedDescription) }
         let current = appInFront.flatMap { BackgroundTarget($0) }
-        let turn = BackgroundTurn(target: executor.background, history: messages, request: order.text, conversation: conversation)
+        let turn = BackgroundTurn(target: executor.background, history: messages, order: order, conversation: conversation)
         backgroundTurn = turn
         defer { if backgroundTurn?.id == turn.id { endBackgroundTurn() } }
         screen?.stop()
@@ -4472,11 +4503,14 @@ import ImageIO
             executor.openedTab = false
             AXTarget.warm(target.pid)
             observed = display
+            backgroundTurn?.apps = [target.name]
             log?.event("backgroundTurn", ["app": target.name, "report": route.report])
             emit(gen, .caption("Background · \(target.name)"))
             replyPolicy = ReplyPolicy(order.text, requestedReport: route.report)
             let instructions = """
-                This request runs only in \(target.name). It is already open. Never switch apps or use open_app. \
+                This request runs in the background, in \(target.name), which is already open. Only when the request names another \
+                app to work in too, use open_app to go on there: the screenshot then shows that app. Finish in one app before the \
+                next, and note what you need from it. Never use open_app for another reason. \
                 The background instruction controls execution only. Exclude it from search terms and typed content. \
                 For research, use the requested sources or search in a new tab and answer with the verified findings.
                 """
@@ -4487,11 +4521,12 @@ import ImageIO
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
             guard screen?.app == target.pid, executor.background == target else { return .failed(target.whyUnavailable) }
             let outcome = await workLoop(order.text, gen: gen, start: start, gate: nil)
-            if case .answered = outcome { answeredIn = target }
+            if case .answered = outcome { answeredIn = executor.background ?? target }
             if backgroundTurn?.id == turn.id {
+                let places = (backgroundTurn?.apps ?? [target.name]).joined(separator: ", ")
                 switch outcome {
-                case .answered(let answer): backgroundTurn?.result = "Done in the background in \(target.name): \(answer)"
-                case .failed(let reason): backgroundTurn?.result = "The background task in \(target.name) failed: \(reason)"
+                case .answered(let answer): backgroundTurn?.result = "Done in the background in \(places): \(answer)"
+                case .failed(let reason): backgroundTurn?.result = "The background task in \(places) failed: \(reason)"
                 case .aborted: break
                 }
             }
@@ -4558,6 +4593,7 @@ import ImageIO
             observed = display
             screen?.stop(); screen = nil
             backgroundWindows = target.windowsFrame()
+            if backgroundTurn?.apps.contains(target.name) == false { backgroundTurn?.apps.append(target.name) }
             await startStream(display)
         }
         guard !backgroundStale(target) else { return nil }
@@ -4640,7 +4676,7 @@ import ImageIO
         if let target = executor.background {
             lines.append(
                 "You work in \(target.name), in the background: the screenshot shows only its windows, while the user "
-                    + "keeps using their screen. Click controls and fields, type, press keys and scroll; hovering and dragging "
+                    + "keeps using their screen. A tool for the app in front works on this app's top window. Click controls and fields, type, press keys and scroll; hovering and dragging "
                     + "are not available here.")
             return lines.joined(separator: "\n")
         }
@@ -5377,7 +5413,7 @@ import ImageIO
         let isEsc = event.type == .keyDown && event.keyCode == 53
         let type = event.type
         guard running else { return }
-        if !isEsc, executor.background != nil || backgroundActive || backgroundTurn != nil { return }
+        if !isEsc, executor.background != nil || backgroundActive || backgroundTurn != nil { return sharedApp(event) }
         // A hand resting on the trackpad is not a take-over.
         guard touch.counts(event, at: event.timestamp) else { return }
         inputRevision &+= 1
@@ -5397,6 +5433,19 @@ import ImageIO
         if busy, executor.background == nil, !backgroundActive { executor.userInterrupted = true }
     }
 
+    /// Whose window the user's input goes to. A self-test sets its own.
+    var receives: (NSEvent, BackgroundTarget) -> Bool = BackgroundTarget.receives
+
+    /// In the background the user works in their own app and the task goes on. When they click, scroll or type in the app Hover
+    /// works in, it pauses as on the screen: two hands in one window undo each other. Moving the pointer over it is not using it.
+    private func sharedApp(_ event: NSEvent) {
+        guard busy, !backgroundActive, let target = executor.background, gate == nil || gate?.open == true,
+            event.type != .mouseMoved, event.type != .flagsChanged || executor.pause.paused,
+            touch.counts(event, at: event.timestamp), receives(event, target)
+        else { return }
+        executor.takeOver(moving: false)
+    }
+
     /// Unless `touchPauses` is off, the user's hand stops the task. Not before they have finished asking for it, and not a modifier
     /// alone, which may be Hover's own shortcut (⌃H): it only makes a pause last.
     private func takeOver(by type: NSEvent.EventType) {
@@ -5410,7 +5459,7 @@ import ImageIO
     private var touchesSeen = 0
     /// Holo chose this call before the user's hand paused the task: it is not done, whatever was checked meanwhile.
     private func pausedSinceLook(_ turn: inout StepTurn) -> Bool {
-        guard executor.background == nil, executor.pause.acted(since: touchesSeen) else { return false }
+        guard executor.pause.acted(since: touchesSeen) else { return false }
         turn.outputs.append(TouchPause.notDone)
         turn.needsFreshFrame = true; turn.paused = true
         return true

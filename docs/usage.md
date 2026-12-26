@@ -132,6 +132,17 @@ Start with the first one.
    - “In the background, summarize this window”: the window in front of you
 3. Go on with your work. A question or some research ends with an answer on screen, a simple action ends silently.
 
+One request can go through several apps: “In the background, find the opening hours of the Louvre and put them in Notes”.
+Hover works in one after the other, and opens only the apps you name.
+
+If you click, scroll or type in the app Hover is working in, it pauses, and goes on from a new look about two seconds after you
+stop. Moving the pointer over it does not count. In your other apps, do what you like.
+
+In Calendar, Reminders, Notes, Mail, Music, Spotify, Numbers, Excel and Finder, Hover also uses the app's own scripting interface:
+it reads what is off the screen and adds an event or a reminder without clicking. macOS asks once for each app. What it reads
+there goes to the model, as screenshots do. It writes a mail as a draft, and never sends it that way. Repeating events can be missing
+from what it reads in Calendar.
+
 If Hover asks something, answer in a few words (“yes”, “the second one”): it goes on in the same app. Your next request
 uses the pointer again. To stop, say “stop” or “arrête”, or press <kbd>Esc</kbd> twice.
 
@@ -198,7 +209,7 @@ those off the screen, and reads back what it writes.
 - Before it replaces filled cells, Hover asks and waits for your yes.
 - What it reads (up to 200 rows and 30 columns at a time) goes to the model, as screenshots do. A hidden app or window is
   never read.
-- Charts, filters and pivot tables still go through the screen. Background mode does not use this.
+- Charts, filters and pivot tables still go through the screen.
 
 ## Files in Finder
 

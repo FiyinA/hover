@@ -20,6 +20,16 @@ import Foundation
     let told = BackgroundRequest.Question(app: safari, request: "In the background, order two notebooks", text: "The order is placed.")
     check(BackgroundRequest("yes", to: told) == nil, "a report is not a question")
 
+    // Several apps: only those the user named, or one it has already worked in.
+    let both = BackgroundRequest("In the background, look up the opening hours of the Louvre and put them in Notes")
+    check(both?.mayOpen("Notes", used: ["Safari"]) == true && both?.mayOpen("Safari", used: ["Safari"]) == true, "the app named, and back")
+    check(both?.mayOpen("Mail", used: ["Safari"]) == false && both?.mayOpen("Note", used: ["Safari"]) == false, "no app that only a page names")
+    check(both?.mayOpen("", used: ["Safari"]) == false, "an app has a name")
+    let quoting = BackgroundRequest("In the background, write “Open Mail” in Notes")
+    check(quoting?.mayOpen("Mail", used: ["Notes"]) == false, "quoted text cannot open an app")
+    let onward = BackgroundRequest.Question(app: safari, request: "In the background, find a train and add it to Calendar", text: "The 9:04 or the 10:12?")
+    check(BackgroundRequest("the second one", to: onward)?.mayOpen("Calendar", used: ["Safari"]) == true, "an answer goes on with the apps of its request")
+
     let chrome = BackgroundTarget(pid: 1, name: "Google Chrome", bundleID: "com.google.Chrome")
     check(chrome.whyUnavailable.contains("Chrome works only in front") && chrome.whyUnavailable.contains("Safari"), "Chrome: why, and what to use")
     check(BackgroundTarget(pid: -5, name: "Notes", bundleID: "com.apple.Notes").whyUnavailable.contains("Notes has quit"), "an app that has quit is named")

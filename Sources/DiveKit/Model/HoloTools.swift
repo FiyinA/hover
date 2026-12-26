@@ -51,7 +51,10 @@ public enum HoloTools {
     /// again by Holo at every step, so the rest stay out).
     static let pixelWords = ["piskel", "pixel", "sprite"]
 
-    public static func schemas(for request: String, displays: Int = 1, spreadsheet: Bool = false, finder: Bool = false) -> [[String: Any]] {
+    /// `app`: the app a background task works in, by its bundle ID, for the tools of its own (`AppEvents`).
+    public static func schemas(
+        for request: String, displays: Int = 1, spreadsheet: Bool = false, finder: Bool = false, app: String? = nil
+    ) -> [[String: Any]] {
         let t = " " + (request + " " + SpokenLanguage.inEnglish(request)).lowercased().folding(options: .diacriticInsensitive, locale: nil) + " "
         func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
         var skip: Set<String> = []
@@ -67,7 +70,7 @@ public enum HoloTools {
         if !SpokenLanguage.readable(request) { skip.subtract(["zoom", "copy_part", "copy_region", "copy_table", "scroll_to_end"]) }
         if !spreadsheet { skip.formUnion(Spreadsheet.tools) }
         if !finder { skip.formUnion(FinderFiles.tools) }
-        return schemas.filter { !skip.contains((($0["function"] as? [String: Any])?["name"] as? String) ?? "") }
+        return AppEvents.schemas(of: app) + schemas.filter { !skip.contains((($0["function"] as? [String: Any])?["name"] as? String) ?? "") }
     }
 
     public static let schemas: [[String: Any]] = [

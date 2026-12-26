@@ -1,0 +1,141 @@
+/// The one script Hover runs in Calendar, Reminders, Notes, Mail, Music and Spotify. It never changes: what to do comes in as
+/// JSON on standard input, so nothing Holo, a note or a mail says is ever run as code. It never brings the app to the front.
+enum AppEventsScript {
+    static let source = #"""
+        ObjC.import('Foundation');
+        function run() {
+            const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+            const q = JSON.parse($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js);
+            try { return JSON.stringify(tasks[q.do](Application(q.app), q)); } catch (e) { return JSON.stringify({ error: String(e.message || e) }); }
+        }
+        const two = n => String(n).padStart(2, '0');
+        const day = d => d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+        const when = d => d ? day(d) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) : '';
+        /** [year, month, day, hour, minute], in the user's own time. */
+        const date = p => new Date(p[0], p[1] - 1, p[2], p[3] || 0, p[4] || 0);
+        const next = p => new Date(p[0], p[1] - 1, p[2] + 1);
+        const holds = (text, match) => !match || String(text || '').toLowerCase().includes(match.toLowerCase());
+        /** The one item of this exact name. */
+        function named(items, name) {
+            const names = items.name(), at = names.flatMap((n, i) => n === name ? [i] : []);
+            if (!at.length) throw new Error('none:' + name);
+            if (at.length > 1) throw new Error('several:' + name);
+            return items[at[0]];
+        }
+        const cut = (rows, q) => ({ items: rows.slice(0, q.max), more: rows.length > q.max });
+        function playing(app) {
+            const out = { state: app.playerState() };
+            try { const t = app.currentTrack; out.track = t.name(); out.artist = t.artist(); } catch (e) { }
+            return out;
+        }
+        const tasks = {
+            list_events(app, q) {
+                const from = date(q.from), to = next(q.to), rows = [];
+                for (const c of app.calendars()) {
+                    const found = c.events.whose({ _and: [{ startDate: { _lessThan: to } }, { endDate: { _greaterThan: from } }] });
+                    const titles = found.summary();
+                    if (!titles.length) continue;
+                    const starts = found.startDate(), ends = found.endDate(), places = found.location(), calendar = c.name();
+                    titles.forEach((title, i) => {
+                        if (holds(title, q.match)) rows.push({ at: starts[i].getTime(), title, start: when(starts[i]), end: when(ends[i]), location: places[i] || '', calendar });
+                    });
+                }
+                return cut(rows.sort((a, b) => a.at - b.at), q);
+            },
+            add_event(app, q) {
+                let calendar;
+                if (q.calendar) {
+                    calendar = named(app.calendars, q.calendar);
+                    if (!calendar.writable()) throw new Error('readonly:' + q.calendar);
+                } else {
+                    const at = app.calendars.writable().indexOf(true);
+                    if (at < 0) throw new Error('no calendar can be changed');
+                    calendar = app.calendars[at];
+                }
+                const whole = q.start.length === 3;
+                const p = { summary: q.title, startDate: date(q.start), endDate: whole ? next(q.end) : date(q.end) };
+                if (whole) p.alldayEvent = true;
+                if (q.location) p.location = q.location;
+                if (q.notes) p.description = q.notes;
+                const e = app.Event(p);
+                calendar.events.push(e);
+                return whole
+                    ? { title: e.summary(), start: day(date(q.start)), end: day(date(q.end)), calendar: calendar.name() }
+                    : { title: e.summary(), start: when(e.startDate()), end: when(e.endDate()), calendar: calendar.name() };
+            },
+            list_reminders(app, q) {
+                const lists = q.list ? [named(app.lists, q.list)] : app.lists(), rows = [];
+                for (const l of lists) {
+                    const open = l.reminders.whose({ completed: false }), titles = open.name();
+                    if (!titles.length) continue;
+                    const dues = open.dueDate(), list = l.name();
+                    titles.forEach((title, i) => { if (holds(title, q.match)) rows.push({ title, due: when(dues[i]), list }); });
+                }
+                return cut(rows.sort((a, b) => (a.due || '9').localeCompare(b.due || '9')), q);
+            },
+            add_reminder(app, q) {
+                const list = q.list ? named(app.lists, q.list) : app.defaultList(), p = { name: q.title };
+                if (q.notes) p.body = q.notes;
+                if (q.due) p[q.due.length === 3 ? 'alldayDueDate' : 'dueDate'] = date(q.due);
+                const r = app.Reminder(p);
+                list.reminders.push(r);
+                return { title: r.name(), due: q.due ? (q.due.length === 3 ? day(date(q.due)) : when(r.dueDate())) : '', list: list.name() };
+            },
+            complete_reminder(app, q) {
+                const lists = q.list ? [named(app.lists, q.list)] : app.lists();
+                const found = lists.flatMap(l => l.reminders.whose({ _and: [{ completed: false }, { name: q.title }] })());
+                if (!found.length) throw new Error('none:' + q.title);
+                if (found.length > 1) throw new Error('several:' + q.title);
+                found[0].completed = true;
+                return { title: q.title };
+            },
+            list_notes(app, q) {
+                const titles = app.notes.name(), dates = app.notes.modificationDate(), ids = app.notes.id();
+                const rows = titles.map((title, i) => ({ title, id: ids[i], at: dates[i] ? dates[i].getTime() : 0, changed: when(dates[i]) }))
+                    .filter(r => holds(r.title, q.match)).sort((a, b) => b.at - a.at);
+                const out = cut(rows, q);
+                for (const r of out.items) { try { r.folder = app.notes.byId(r.id).container().name(); } catch (e) { } delete r.id; }
+                return out;
+            },
+            read_note(app, q) {
+                const n = named(app.notes, q.title);
+                if (n.passwordProtected()) throw new Error('locked');
+                const text = n.plaintext();
+                return { title: n.name(), date: when(n.modificationDate()), text: text.slice(0, q.maxText), more: text.length > q.maxText };
+            },
+            add_note(app, q) {
+                const n = app.Note({ body: q.html });
+                app.defaultAccount().defaultFolder().notes.push(n);
+                return { title: n.name() };
+            },
+            list_mail(app, q) {
+                const filters = [];
+                if (q.unread) filters.push({ readStatus: false });
+                if (q.match) filters.push({ _or: [{ subject: { _contains: q.match } }, { sender: { _contains: q.match } }] });
+                const all = app.inbox.messages, box = filters.length ? all.whose(filters.length > 1 ? { _and: filters } : filters[0]) : all;
+                const total = box.length, items = [];
+                for (let i = 0; i < Math.min(total, q.max); i++) {
+                    const m = box[i];
+                    items.push({ id: m.id(), date: when(m.dateReceived()), from: m.sender(), title: m.subject(), unread: !m.readStatus() });
+                }
+                return { items, more: total > q.max };
+            },
+            read_mail(app, q) {
+                const m = app.inbox.messages.byId(q.id), text = m.content() || '';
+                return { title: m.subject(), from: m.sender(), date: when(m.dateReceived()), text: text.slice(0, q.maxText), more: text.length > q.maxText };
+            },
+            draft_mail(app, q) {
+                const m = app.OutgoingMessage({ subject: q.subject, content: q.text, visible: true });
+                app.outgoingMessages.push(m);
+                for (const address of q.to) m.toRecipients.push(app.Recipient({ address }));
+                return {};
+            },
+            now_playing: app => playing(app),
+            control_music(app, q) {
+                ({ play: () => app.play(), pause: () => app.pause(), next: () => app.nextTrack(), previous: () => app.previousTrack() })[q.action]();
+                delay(0.4);
+                return playing(app);
+            },
+        };
+        """#
+}

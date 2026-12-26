@@ -68,7 +68,7 @@ enum OutcomeVerifier {
             "create_tool", Notebook.name:  // each action of its code is checked by itself
             return false
         default:
-            return true
+            return !AppEvents.reading.contains(name)
         }
     }
 

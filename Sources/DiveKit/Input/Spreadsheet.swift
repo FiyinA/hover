@@ -4,7 +4,7 @@ import Foundation
 /// those off the screen, in one call.
 enum Spreadsheet {
     static let tools: Set<String> = ["read_table", "write_cells", "format_cells", "sort_table"]
-    private static let apps = ["com.apple.Numbers": "Numbers", "com.apple.iWork.Numbers": "Numbers", "com.microsoft.Excel": "Excel"]
+    static let apps = ["com.apple.Numbers": "Numbers", "com.apple.iWork.Numbers": "Numbers", "com.microsoft.Excel": "Excel"]
 
     typealias Target = AppScript.Target
 

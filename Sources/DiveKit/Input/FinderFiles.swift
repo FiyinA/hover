@@ -5,7 +5,9 @@ import Foundation
 enum FinderFiles {
     static let tools: Set<String> = ["list_files", "move_files", "rename_files", "new_folder", "trash_files"]
 
-    static func inFront() -> AppScript.Target? { AppScript.inFront(["com.apple.finder": "Finder"]) }
+    static let apps = ["com.apple.finder": "Finder"]
+
+    static func inFront() -> AppScript.Target? { AppScript.inFront(apps) }
 
     // MARK: what Holo asks for
 

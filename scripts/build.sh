@@ -94,7 +94,7 @@ cat > "$C/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Hover listens while you talk to it.</string>
   <key>NSCameraUsageDescription</key><string>Hover looks through the camera when you ask it to read a drawing you hold up.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Hover works on the spreadsheet or the files you ask it about.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Hover works in the apps you ask it to use.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Hover looks at your screen to operate your Mac for you.</string>
 $([ -n "$BRANCH" ] && echo "  <key>HoverBranch</key><string>$BRANCH</string>")
 $([ -n "$FEED" ] && echo "  <key>SUFeedURL</key><string>$FEED</string>")

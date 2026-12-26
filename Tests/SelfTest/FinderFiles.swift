@@ -39,5 +39,9 @@ import Foundation
     }
     check(F.tools.isSubset(of: tools(true)) && F.tools.isDisjoint(with: tools(false)), "offered only with Finder in front")
     check(!OutcomeVerifier.mayChangeState("list_files") && F.tools.filter { OutcomeVerifier.mayChangeState($0) }.count == 4, "only listing changes nothing")
-    check(!F.tools.contains { BackgroundRequest.permits($0, browser: false) }, "not in the background")
+    check(
+        F.tools.allSatisfy {
+            BackgroundRequest.permits($0, browser: false, app: "com.apple.finder") && !BackgroundRequest.permits($0, browser: false, app: "com.apple.Notes")
+        },
+        "in the background, only while it works in Finder")
 }

@@ -67,7 +67,21 @@ import Foundation
     _ = pauses(swipe, off)
     check(!off.executor.userInterrupted && off.executor.pause.count == 0, "off, a movement only delays clicks, as before")
 
-    // Not while the task runs in the background, or while nothing runs.
+    // In the background, only in the app Hover works in, and not for a pointer that passes over it.
+    for (theirs, what) in [(true, "a hand in the same app pauses"), (false, "a hand in another app does not")] {
+        for event in [key(0), scroll(40), mouse(.leftMouseDown)] {
+            let agent = working()
+            agent.executor.background = BackgroundTarget(pid: 1, name: "Notes", bundleID: "com.apple.Notes")
+            agent.receives = { _, _ in theirs }
+            check(pauses([event], agent) == theirs && agent.executor.userInterrupted == theirs, "in the background, \(what): \(event.type.rawValue)")
+        }
+    }
+    let shared = working()
+    shared.executor.background = BackgroundTarget(pid: 1, name: "Notes", bundleID: "com.apple.Notes")
+    shared.receives = { _, _ in true }
+    check(!pauses(swipe, shared), "in the background, a pointer that passes over the app does not pause")
+
+    // Not while nothing runs.
     let idle = working(); idle.busy = false
     check(!pauses(swipe, idle), "no task, no pause")
     check(

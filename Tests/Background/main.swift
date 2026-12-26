@@ -282,6 +282,23 @@ await scenario("calculator") {
     return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
 }
 
+await scenario("two apps") {
+    let sums = await open(calculator), pid = await open(textEdit, note("Bread"))
+    await desk.toFront()
+    desk.type()
+    let run = Run(
+        textEdit, route: ["target": "app", "app": "TextEdit", "report": false],
+        [
+            click("", "write", role: "AXTextArea", ["text": "\nMilk", "mode": "append"]), call("open_app", ["name": "Safari"]),
+            call("open_app", ["name": "Calculator"]), click("7"), click("7"), say("Done"),
+        ])
+    await run.start("In the background, add Milk to the list in TextEdit, then type 77 in Calculator.")
+    await run.finish()
+    check(shown(pid).contains("Milk") && bare(shown(sums)).contains("77"), "two apps: each has its part")
+    run.checkQuiet("two apps")
+    check(await desk.rest(), "two apps: the user's typing is intact")
+}
+
 await scenario("safari") {
     _ = await open(safari, "http://127.0.0.1:18233/form-replace.html")
     _ = await until(30) { await pageCheck()["success"] != nil }

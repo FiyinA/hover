@@ -13,6 +13,14 @@ enum AppScript {
         return Target(bundleID: id, name: name, pid: app.processIdentifier)
     }
 
+    /// The app a background task works in if it is one of these, unless what it shows is hidden from Holo.
+    @MainActor static func behind(_ apps: [String: String], _ target: BackgroundTarget) -> Target? {
+        guard let id = target.bundleID, let name = apps[id], !HiddenApps.hides(id), target.available,
+            let app = NSRunningApplication(processIdentifier: target.pid), !HiddenWindows.hidesTop(of: app)
+        else { return nil }
+        return Target(bundleID: id, name: name, pid: target.pid)
+    }
+
     /// Asks macOS whether Hover may control the app; the first time, it asks the user.
     private static func allowed(_ target: Target) -> OSStatus {
         var address = AEAddressDesc()

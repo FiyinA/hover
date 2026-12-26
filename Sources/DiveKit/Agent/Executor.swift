@@ -154,7 +154,7 @@ public enum InkEvent: Sendable {
 
     /// Waits until the user has been quiet long enough for this command (up to 20 s).
     func waitForQuiet(_ command: Command) async throws {
-        // In the background the user's own clicks and keys go to their app, not to ours: nothing to wait for.
+        // In the background the user's own clicks and keys go to their app: only those in the app worked in count (`TouchPause`).
         guard command.waitsForUser, background == nil else { return }
         let deadline = ProcessInfo.processInfo.systemUptime + 20
         let interrupted = userInterrupted
@@ -216,7 +216,7 @@ public enum InkEvent: Sendable {
                 }
                 do {
                     try await waitForQuiet(command)
-                    if command.waitsForUser, background == nil { try await pause.passed(since: chosen) }
+                    if command.waitsForUser { try await pause.passed(since: chosen) }
                     if let why = await refusal?(line) { throw InputError(why) }
                     try Task.checkCancellation()
                     if let reached = InputDriver.reached { reached(line); throw InputError("a self-test") }
