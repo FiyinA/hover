@@ -12,16 +12,25 @@ public final class HoloClient: @unchecked Sendable {
     /// `.env.holo`), else the H Models API. A self-hosted vLLM needs no H key and has no per-minute limit.
     /// H's Models API: the server that took the key (`HServer`).
     public static var defaultBaseURL: String { HServer.current.base }
-    private static let savedURL = Preferences.baseURL ?? Credentials.key(["HOLO_BASE_URL"], searchFrom: Bundle.main.bundleURL)
-    public static var baseURL: URL { server(savedURL) }
+    nonisolated(unsafe) private static var savedURL = configuredURL()
+    private static func configuredURL() -> String? { Preferences.baseURL ?? Credentials.key(["HOLO_BASE_URL"], searchFrom: Bundle.main.bundleURL) }
+    /// Call it when the user chose another server (`OwnServer`).
+    static func reloadServer() {
+        let url = configuredURL()
+        serverLock.withLock { savedURL = url }
+    }
+    private static let serverLock = NSLock()
+    private static var saved: String? { serverLock.withLock { savedURL } }
+    public static var baseURL: URL { server(saved) }
     static func server(_ saved: String?) -> URL { saved.flatMap(HoloModels.url) ?? URL(string: defaultBaseURL)! }
     /// True when calls go to a self-hosted server rather than the H Models API.
-    public static var isSelfHosted: Bool { savedURL.flatMap(HoloModels.url) != nil }
+    public static var isSelfHosted: Bool { saved.flatMap(HoloModels.url) != nil }
     public static var endpoint: URL { baseURL.appendingPathComponent("chat/completions") }
     static var hEndpoint: URL { URL(string: defaultBaseURL + "/chat/completions")! }
     /// The key for a self-hosted server (HOLO_BASE_KEY), never the H key: that one goes to H only.
-    static let selfHostedKey: String = Credentials.key(["HOLO_BASE_KEY"], searchFrom: Bundle.main.bundleURL) ?? "none"
-    /// While a self-hosted server is unreachable (a dropped tunnel), calls go to the H Models API for a minute.
+    static var selfHostedKey: String { Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? "none" }
+    /// While the server of one model (`endpoints`) is unreachable (a dropped tunnel), its calls go to the H Models API for a
+    /// minute. Never when the user runs Hover on their own server (`isSelfHosted`).
     public static let hFallbackModel = Preferences.hFallbackModel
     /// The server of a model that has its own (an endpoint override):
     /// its calls go there even when the app talks to the H Models API, which does not serve it. Nil for H models.
@@ -36,7 +45,7 @@ public final class HoloClient: @unchecked Sendable {
     /// The H key goes to H's own servers only; another server gets HOLO_BASE_KEY.
     static func key(for url: URL, hKey: String) -> String {
         if let host = url.host, host == "hcompany.ai" || host.hasSuffix(".hcompany.ai") {
-            return Credentials.key(["HOLO_BASE_KEY"], searchFrom: Bundle.main.bundleURL) ?? hKey
+            return Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? hKey
         }
         return selfHostedKey
     }
@@ -54,6 +63,9 @@ public final class HoloClient: @unchecked Sendable {
         if case HoloError.http(let status, _) = error { return status >= 500 || status == 404 }
         return false
     }
+
+    /// Seconds without a byte before a call to the user's own server is given up.
+    static let ownServerPatience: TimeInterval = 300
 
     public struct Options: Sendable {
         public var model = "holo4-35b-a3b"
@@ -145,7 +157,7 @@ public final class HoloClient: @unchecked Sendable {
         case answerPreview(String)
         case toolCall(ToolCall)
         case done(finish: String?, usage: Usage?)
-        /// The self-hosted server could not be reached: this call went to the H Models API.
+        /// The server of this model could not be reached: this call went to the H Models API.
         case fellBack
     }
 
@@ -165,6 +177,9 @@ public final class HoloClient: @unchecked Sendable {
 
     let key: String
     let session: URLSession
+    /// To a server on this Mac.
+    private let localSession: URLSession
+    private func session(for url: URL) -> URLSession { LocalOnly.isLoopback(url) ? localSession : session }
 
     /// TCP starts every connection slowly. To a far server (Europe to us-west-2, ~0.16 s per round trip) the first
     /// screenshot request (250 KB) on a fresh connection took 0.78 s and the second 0.32 s, against 0.17 s once the
@@ -191,6 +206,7 @@ public final class HoloClient: @unchecked Sendable {
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         if !protocols.isEmpty { config.protocolClasses = protocols }
         session = URLSession(configuration: config)
+        localSession = LocalOnly.session(config, for: URL(string: "http://127.0.0.1")!)
     }
 
     /// Opens TLS connections ahead of the first real request, two at once so a call that starts while another
@@ -198,15 +214,17 @@ public final class HoloClient: @unchecked Sendable {
     public func warmUp(connections: Int = 2) async {
         var request = URLRequest(url: Self.baseURL.appendingPathComponent("models"))
         request.setValue("Bearer \(Self.isSelfHosted ? Self.selfHostedKey : key)", forHTTPHeaderField: "Authorization")
+        guard LocalOnly.allows(request.url) else { return }
+        let session = session(for: Self.baseURL)
         await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<max(1, connections) { group.addTask { [session] in _ = try? await session.data(for: request) } }
+            for _ in 0..<max(1, connections) { group.addTask { _ = try? await session.data(for: request) } }
         }
-        await ramp(Self.isSelfHosted ? Self.endpoint : Self.hEndpoint)
+        if !Self.isSelfHosted { await ramp(Self.hEndpoint) }
     }
 
     /// Sends the 512 KB warm-up (`rampBody`) to `url` unless a large request went to its host in the last minute.
     public func ramp(_ url: URL) async {
-        guard Self.rampOn else { return }
+        guard Self.rampOn, LocalOnly.allows(url) else { return }
         let host = url.host ?? ""
         let go: Bool = rampLock.withLock {
             let now = ProcessInfo.processInfo.systemUptime
@@ -221,7 +239,7 @@ public final class HoloClient: @unchecked Sendable {
         request.setValue("Bearer \(url == Self.hEndpoint ? key : Self.key(for: url, hKey: key))", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.rampBody
-        _ = try? await session.data(for: request)
+        _ = try? await session(for: url).data(for: request)
         rampLock.withLock { _ = ramping.remove(host) }
     }
 
@@ -271,19 +289,22 @@ public final class HoloClient: @unchecked Sendable {
     public func stream(_ payload: [String: Any], options: Options) -> AsyncThrowingStream<Event, Error> {
         let entered = ProcessInfo.processInfo.systemUptime
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: Event.self)
-        let task = Task { [session, key, self] in
+        let task = Task { [key, self] in
             do {
-                // Self-hosted first (its own key, a short idle timeout); if it cannot be reached before any byte
-                // came back, the same request goes to the H Models API with an H model.
+                // The user's own server answers or the call fails: what they said never goes to H instead.
+                let own = Self.isSelfHosted
+                // The server of one model (`endpoints`) first (its own key, a short idle timeout); if it cannot be reached
+                // before any byte came back, the same request goes to the H Models API with an H model.
                 // The server other than the H Models API, if any: the model's own or the configured self-hosted one.
                 let alt: URL? =
                     Self.modelServer(options.model).map { $0.appendingPathComponent("chat/completions") }
-                    ?? (Self.isSelfHosted ? Self.endpoint : nil)
+                    ?? (own ? Self.endpoint : nil)
                 func open(onH: Bool) async throws -> (URLSession.AsyncBytes, URLResponse) {
                     var body = payload
                     if onH && alt != nil { body["model"] = Self.hFallbackModel }
                     let isH = onH || alt == nil
                     let url = isH ? Self.hEndpoint : alt!
+                    try LocalOnly.require(url)
                     let inEurope = url.absoluteString.hasPrefix(HServer.europe.base)
                     var request = URLRequest(url: url)
                     request.httpMethod = "POST"
@@ -291,13 +312,14 @@ public final class HoloClient: @unchecked Sendable {
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     Self.identify(&request, session: options.session, onH: isH)
-                    if !isH || inEurope { request.timeoutInterval = 15 }  // a cold server can take ~10 s
+                    // A cold server of H can take ~10 s; a large model on a laptop, minutes to load and read the screen.
+                    if own { request.timeoutInterval = Self.ownServerPatience } else if !isH || inEurope { request.timeoutInterval = 15 }
                     request.httpBody = try ToolJSON.body(body)
                     await self.afterRamp(url)
                     let built = (ProcessInfo.processInfo.systemUptime - entered) * 1000
                     let answer: (URLSession.AsyncBytes, URLResponse)
                     do {
-                        answer = try await session.bytes(
+                        answer = try await self.session(for: url).bytes(
                             for: request,
                             delegate: MetricsDelegate(
                                 tag: options.tag, model: body["model"] as? String ?? options.model, buildMs: built))
@@ -312,12 +334,14 @@ public final class HoloClient: @unchecked Sendable {
                         HServer.leaveEurope()
                         return try await open(onH: onH)
                     }
-                    // A self-hosted server that fails before any byte: the caller moves on.
-                    if !isH && (status >= 500 || status == 404) { throw HoloError.http(status, "server error") }
+                    // The server of one model that fails before any byte: the caller moves on.
+                    if !isH && !own && (status >= 500 || status == 404) { throw HoloError.http(status, "server error") }
                     return (bytes, response)
                 }
                 let (bytes, response): (URLSession.AsyncBytes, URLResponse)
-                if let alt, !Self.isDown(alt) {
+                if own {
+                    (bytes, response) = try await open(onH: false)
+                } else if let alt, !Self.isDown(alt) {
                     do { (bytes, response) = try await open(onH: false) } catch  where Self.unreachable(error) && !Task.isCancelled {
                         Self.markDown(alt)
                         Self.countFallback()

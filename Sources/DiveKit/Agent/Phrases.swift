@@ -123,6 +123,14 @@ import Foundation
         "H’s server took too long to answer. Try again in a moment.":
             "Le serveur de H a mis trop de temps à répondre. Réessayez dans un instant.",
         Agent.slowModel: "Le serveur de H est lent à répondre…", Agent.busyModel: "Holo est très demandé, je réessaie…",
+        Agent.slowOwnModel: "Votre serveur de modèle y travaille encore…",
+        "Your model server refused the key. Nothing was sent anywhere else.":
+            "Votre serveur de modèle a refusé la clé. Rien n’a été envoyé ailleurs.",
+        "Your model server has a problem. Nothing was sent anywhere else.": "Votre serveur de modèle a un problème. Rien n’a été envoyé ailleurs.",
+        "Your model server took too long to answer. Nothing was sent anywhere else.":
+            "Votre serveur de modèle a mis trop de temps à répondre. Rien n’a été envoyé ailleurs.",
+        "Your model server does not answer. Check that it is running. Nothing was sent anywhere else.":
+            "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé. Rien n’a été envoyé ailleurs.",
         "Can’t reach H’s server. Check your connection and try again.": "Le serveur de H est injoignable. Vérifiez votre connexion et réessayez.",
         "Open the Vault and sign in with H to continue.": "Ouvrez le Vault et connectez-vous avec H pour continuer.",
         "Accessibility is off for Hover. Turn it on in System Settings › Privacy & Security › Accessibility.":
