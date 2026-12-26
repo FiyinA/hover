@@ -578,7 +578,8 @@ import DiveKit
             moving = true
         }
         drops.removeAll(where: \.isGone)
-        moves = moving || dragStart != nil || dodge > 0
+        // The time of a drop can run out in this very frame: it still has to go.
+        moves = moving || dragStart != nil || dodge > 0 || drops.contains { !$0.isLive }
         return moves || drops.contains { $0.life != nil }
     }
 
