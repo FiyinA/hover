@@ -442,9 +442,12 @@ import ImageIO
         }
     }
 
-    public func start(_ text: String) { start(text, saidAt: ProcessInfo.processInfo.systemUptime) }
+    /// `replying`: typed under the last answer, so it goes on with it however late it comes.
+    public func start(_ text: String, replying: Bool = false) {
+        start(text, saidAt: ProcessInfo.processInfo.systemUptime, replying: replying)
+    }
 
-    private func start(_ text: String, saidAt: TimeInterval) {
+    private func start(_ text: String, saidAt: TimeInterval, replying: Bool = false) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if LocalIntent.forgets(text) { forgetConversation(asked: text); return }
@@ -452,7 +455,7 @@ import ImageIO
         lastTask = text; lastWasVoice = false
         // A reply to Hover's own question needs the conversation it was asked in, however late it comes.
         let answers = ReplyPolicy.asksBack(wait.reply) && (OrderGate.approves(text) || !Self.isNewTask(text))
-        let continuing = answers || followsUp
+        let continuing = answers || followsUp(replying: replying)
         begin { [weak self] gen in await self?.typedSession(text, gen: gen, continuing: continuing) }
     }
 
@@ -462,10 +465,12 @@ import ImageIO
     nonisolated static let followUpWindow: TimeInterval = 300
 
     /// "Move it to Friday" only means something with the answer before it.
-    private var followsUp: Bool { !busy && Self.followsUp(endedAt: endedAt, now: ProcessInfo.processInfo.systemUptime) }
+    private func followsUp(replying: Bool = false) -> Bool {
+        !busy && Self.followsUp(endedAt: endedAt, now: ProcessInfo.processInfo.systemUptime, replying: replying)
+    }
 
-    nonisolated static func followsUp(endedAt: TimeInterval?, now: TimeInterval) -> Bool {
-        endedAt.map { now - $0 < followUpWindow } ?? false
+    nonisolated static func followsUp(endedAt: TimeInterval?, now: TimeInterval, replying: Bool = false) -> Bool {
+        endedAt.map { replying || now - $0 < followUpWindow } ?? false
     }
 
     static let forgotten = "Okay, I've forgotten our conversation. What's next?"
@@ -524,7 +529,7 @@ import ImageIO
     /// and words said while it works steer the current request.
     public func startVoice() {
         lastWasVoice = true
-        let continuing = followsUp
+        let continuing = followsUp()
         begin { [weak self] gen in await self?.voiceSession(gen: gen, continuing: continuing) }
     }
 
