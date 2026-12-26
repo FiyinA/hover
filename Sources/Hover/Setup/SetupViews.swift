@@ -219,7 +219,7 @@ struct TermsPage: View {
     private let facts = [
         (
             "rectangle.dashed.badge.record", "Screen and requests",
-            "When you type or speak, your words, screen images and screen text are sent to H’s servers. Images are deleted once processed, the rest after 30 days (90 outside the EEA). No training on your data."
+            "Your words, screen images and screen text go to H’s servers, or to your own server on another machine. H deletes images once processed, the rest after 30 days (90 outside the EEA), and does not train on your data."
         ),
         (
             "mic", "Voice",
@@ -227,26 +227,29 @@ struct TermsPage: View {
         ),
         (
             "laptopcomputer", "On your Mac",
-            "Keys and logs stay here. Logs never include your words or screenshots. Hover checks GitHub for updates at launch and daily, which shares your IP. You can turn this off in Settings."
+            "Keys and logs stay here, and logs never include your words or screenshots. GitHub is asked for updates at launch and daily: it sees your IP. You can turn this off in Settings."
         ),
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 13) {
             PageTitle(title: "What Hover does with your data", lead: "Hover doesn’t look at your screen or listen before you accept.")
                 .arrive(0)
+            allLocal.arrive(0.05)
+            Text("Otherwise, here is what is sent").font(SetupTheme.sans(13, .semibold)).foregroundStyle(p.soft)
+                .padding(.bottom, -5).arrive(0.08)
             VStack(spacing: 0) {
                 ForEach(Array(facts.enumerated()), id: \.offset) { i, fact in
                     if i > 0 { Rectangle().fill(p.hairline).frame(height: 1).padding(.leading, 62) }
                     HStack(spacing: 14) {
                         RowIcon(symbol: fact.0)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(fact.1).font(SetupTheme.sans(14, .semibold)).foregroundStyle(p.ink)
-                            Text(fact.2).font(SetupTheme.sans(12.5)).foregroundStyle(p.soft).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(fact.1).font(SetupTheme.sans(13, .semibold)).foregroundStyle(p.ink)
+                            Text(fact.2).font(SetupTheme.sans(12)).foregroundStyle(p.soft).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 11)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
                 }
             }
             .panel()
@@ -266,6 +269,33 @@ struct TermsPage: View {
         }
         .padding(.horizontal, 48).padding(.top, 4)
         .sheet(item: $reading) { document in Themed { LegalPage(document) } }
+    }
+
+    /// `LocalOnly`, before anything is chosen.
+    private var allLocal: some View {
+        HStack(spacing: 18) {
+            VStack(spacing: -2) {
+                Text("0").font(SetupTheme.sans(46, .semibold))
+                Text("data sent").font(SetupTheme.sans(12, .semibold))
+            }
+            .foregroundStyle(p.onAccent)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) {
+                    Image(systemName: "lock.shield.fill").font(.system(size: 15))
+                    Text("Run Hover 100% on this Mac, and nothing leaves it").font(SetupTheme.sans(15.5, .semibold))
+                }
+                Text(
+                    "Choose your own model server on this Mac in step 3. No H account, no cloud voice, no update check. "
+                        + "Only the websites and apps Hover uses for you go online."
+                )
+                .font(SetupTheme.sans(12.5)).opacity(0.88).fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(p.onAccent)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.accent))
+        .accessibilityElement(children: .combine)
     }
 }
 
