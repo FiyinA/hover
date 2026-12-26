@@ -241,7 +241,9 @@ enum AppEvents {
         case "new_document":
             guard let path = s(out, "path") else { return "The document is open in TextEdit, but could not be saved: tell the user." }
             return "Saved as “\((path as NSString).lastPathComponent)” in Documents, and open in TextEdit."
-        case "append_document": return "Added at the end of “\(s(out, "title") ?? "")”."
+        case "append_document":
+            return "Added at the end of “\(s(out, "title") ?? "")”"
+                + (out["saved"] as? Bool == true ? ", and saved." : ". The document has changes that are not saved.")
         case "list_mail":
             return listing("messages of the inbox") {
                 [($0["id"] as? Int).map { "id \($0)" }, s($0, "date"), s($0, "from"), s($0, "title"), $0["unread"] as? Bool == true ? "unread" : nil]

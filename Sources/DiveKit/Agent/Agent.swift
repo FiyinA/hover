@@ -4526,6 +4526,26 @@ import ImageIO
         return workedIn
     }
 
+    /// Where a background request goes. A busy model gives way to another, or to a short wait, as in the steps of a task.
+    private func route(_ order: BackgroundRequest, client: HoloClient, gen: Int) async throws -> BackgroundRequest.Route {
+        var model = activeModel, tries = 0
+        while true {
+            do {
+                pool.noteCall(model)
+                return try await order.route(client: client, model: model)
+            } catch HoloClient.HoloError.rateLimited(let retry, let message) where tries < 4 {
+                tries += 1
+                pool.markLimited(model, retryAfter: retry, message: message)
+                if pool.pick() == nil {
+                    emit(gen, .delayed(Self.busyModel))
+                    try await Task.sleep(for: .seconds(min(20, pool.wait())))
+                }
+                guard isCurrent(gen) else { throw CancellationError() }
+                model = pool.pick() ?? activeModel
+            }
+        }
+    }
+
     /// Whether the background task may go on in this app: its route or the user's words call for it. What the user said since
     /// the route was read can add places to it. Nothing else can.
     private func mayGoOn(in app: String, _ turn: BackgroundTurn) async -> Bool {
@@ -4533,7 +4553,7 @@ import ImageIO
         let said = steerLog
         guard said != turn.added?.words ?? "", let client else { return false }
         let order = turn.order.adding(said)
-        let route = try? await order.route(client: client, model: activeModel)
+        let route = try? await route(order, client: client, gen: generation)
         guard backgroundTurn?.id == turn.id, !Task.isCancelled else { return false }
         var places = route?.then ?? []
         if case .place(let place)? = route?.destination { places.append(place) }
@@ -4576,7 +4596,7 @@ import ImageIO
         screen?.stop()
         screen = nil
         do {
-            let route = order.question == nil ? try await order.route(client: client, model: activeModel) : .init(destination: .current, report: true)
+            let route = order.question == nil ? try await route(order, client: client, gen: gen) : .init(destination: .current, report: true)
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
             let target = try await BackgroundRequest.open(route.destination, current: order.question?.app ?? current)
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }

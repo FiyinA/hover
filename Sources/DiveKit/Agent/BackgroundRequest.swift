@@ -107,6 +107,7 @@ struct BackgroundRequest {
             return bundleIDs.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
         }
         var app: String? { url?.deletingPathExtension().lastPathComponent }
+        func isApp(_ name: String) -> Bool { app.map { AppLauncher.names(of: name).contains(Agent.normalize($0)) } ?? false }
         /// The app and the tools it has, for Holo.
         var told: String? {
             guard let url, let app else { return nil }
@@ -193,12 +194,18 @@ struct BackgroundRequest {
             else { throw Self.unclear }
             destination = .current
         case "app":
-            let plain = " " + Agent.normalize(unquoted) + " "
-            guard !Agent.normalize(name).isEmpty, plain.contains(" " + Agent.normalize(name) + " ") else { throw Self.unclear }
+            guard Self.names(name, in: unquoted) else { throw Self.unclear }
             destination = .app(name)
         case let kind?:
-            guard let place = Place(rawValue: kind), name.isEmpty else { throw Self.unclear }
-            destination = .place(place)
+            guard let place = Place(rawValue: kind) else { throw Self.unclear }
+            // A place with an app's name too: the app if the user named it, unless it is the app of another place.
+            if name.isEmpty || place.app == name && !Self.names(name, in: unquoted) {
+                destination = .place(place)
+            } else if Self.names(name, in: unquoted), !Place.allCases.contains(where: { $0 != place && $0.isApp(name) }) {
+                destination = .app(name)
+            } else {
+                throw Self.unclear
+            }
         case nil: throw Self.unclear
         }
         var places: [Place] = []
@@ -209,14 +216,18 @@ struct BackgroundRequest {
     /// Another app the task may go on in: one the user named, or one that is `known`, from the route or already worked in.
     /// What a page or a message says cannot open one.
     func mayOpen(_ name: String, known: [String]) -> Bool {
-        let app = Agent.normalize(name)
-        guard !app.isEmpty else { return false }
-        if known.contains(where: { Agent.normalize($0) == app }) { return true }
+        if !AppLauncher.names(of: name).isDisjoint(with: known.map(Agent.normalize)) { return true }
         // The answer to a question goes on with the request it was asked about.
         var asked = unquoted + " " + ReplyPolicy.unquoted(question?.request ?? "")
         // A yes to "Shall I add it to Mail?" is a yes to Mail.
         if let question, OrderGate.approves(text) { asked += " " + question.text }
-        return (" " + Agent.normalize(asked) + " ").contains(" " + app + " ")
+        return Self.names(name, in: asked)
+    }
+
+    /// Whether these words name the app, as its user may call it: "Excel" for Microsoft Excel, "Rappels" for Reminders.
+    private static func names(_ app: String, in words: String) -> Bool {
+        let words = " " + Agent.normalize(words) + " "
+        return AppLauncher.names(of: app).contains { words.contains(" " + $0 + " ") }
     }
 
     // Apply the same restrictions to advertised tools and actual model calls. `app`: the bundle ID of the app worked in.

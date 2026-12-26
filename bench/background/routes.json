@@ -1,4 +1,7 @@
 [
+  {"kind": "single", "lang": "en", "say": "In the background, give me Karim's phone number", "start": "contacts"},
+  {"kind": "single", "lang": "fr", "say": "En arrière-plan, fais un album avec mes photos de Lisbonne", "start": "photos"},
+  {"kind": "single", "lang": "en", "say": "In the background, run my shortcut called Morning report", "start": "shortcuts"},
   {"kind": "single", "lang": "en", "say": "In the background, remind me to call the dentist tomorrow at 9", "start": "reminders"},
   {"kind": "single", "lang": "en", "say": "Find a train from Lille to Paris for Friday evening, in the background", "start": "web"},
   {"kind": "single", "lang": "en", "say": "In the background, write a short letter to my landlord about the leaking tap", "start": "document"},
@@ -42,7 +45,7 @@
   {"kind": "quoted-app", "lang": "fr", "say": "En arrière-plan, écris un document intitulé « Excel pour les débutants »", "start": "document"},
 
   {"kind": "unclear", "lang": "en", "say": "In the background, take care of it", "start": "unclear"},
-  {"kind": "unclear", "lang": "en", "say": "In the background, turn off the lights in the kitchen", "start": "unclear"},
+  {"kind": "unclear", "lang": "en", "say": "In the background, water the plants on the balcony", "start": "unclear"},
   {"kind": "unclear", "lang": "en", "say": "I like it when a computer does things in the background", "start": "unclear"},
   {"kind": "unclear", "lang": "fr", "say": "En arrière-plan, fais le nécessaire", "start": "unclear"},
 

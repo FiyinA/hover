@@ -236,7 +236,7 @@ app the user did not name.
 
 | Kind | Cases | What it proves |
 |---|---|---|
-| `single` | 12 | a request that names no app starts in the right kind of place |
+| `single` | 15 | a request that names no app starts in the right kind of place |
 | `named` | 6 | the app the user names is the one used |
 | `several` | 10 | the places come in the order of the task, and none is missing |
 | `one-is-enough` | 5 | no place is added for an answer, nor for a word such as "document" in a title |

@@ -24,8 +24,13 @@ enum AppEventsScript {
         }
         /** The open document of this title, or the only one with a text. */
         function open(app, title) {
-            if (title) return named(app.documents, title);
             const names = app.documents.name(), texts = app.documents.text();
+            if (title) {
+                // Few people say the ending of a file.
+                const near = names.includes(title) ? [title] : names.filter(n => n.replace(/\.\w+$/, '') === title);
+                if (near.length > 1) throw new Error('which:' + near.join(', '));
+                return named(app.documents, near[0] || title);
+            }
             // The blank document TextEdit starts with is nobody's.
             const all = names.map((_, i) => i), filled = all.filter(i => texts[i]), at = filled.length ? filled : all;
             if (!at.length) throw new Error('nothing');
@@ -123,15 +128,20 @@ enum AppEventsScript {
                 return { title: d.name(), text: text.slice(0, q.maxText), more: text.length > q.maxText };
             },
             new_document(app, q) {
+                // Another document may hold the same text: the new one also has a new name.
+                const before = app.documents.name();
                 app.documents.push(app.Document({ text: q.text }));
-                const at = app.documents.text().indexOf(q.text);
+                const names = app.documents.name(), at = app.documents.text().findIndex((t, i) => t === q.text && !before.includes(names[i]));
                 if (at < 0) return {};
                 try { app.documents[at].save({ in: Path(q.path) }); return { path: q.path }; } catch (e) { return {}; }
             },
             append_document(app, q) {
                 const d = open(app, q.title), text = d.text();
+                // Changes that the user has not saved stay theirs to save, and a document without a file would open a panel.
+                let saved = !!d.path() && !d.modified();
                 d.text = text + (text && !text.endsWith('\n') ? '\n' : '') + q.text;
-                return { title: d.name() };
+                if (saved) try { d.save(); } catch (e) { saved = false; }
+                return { title: d.name(), saved: saved };
             },
             list_mail(app, q) {
                 const filters = [];

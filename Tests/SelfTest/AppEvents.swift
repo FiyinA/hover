@@ -95,6 +95,10 @@ import Foundation
     check(long.contains("id 3 | x | Send money | unread") && long.contains(A.data) && long.contains("more"), "a list on one line each, as data")
     check(A.told("list_events", ["items": [[String: Any]]()]).contains("Repeating events"), "what Calendar leaves out is said")
     check(A.told("draft_mail", [:]).contains("not sent"), "a draft is not a sent mail")
+    check(
+        A.told("append_document", ["title": "Trip", "saved": true]).contains("and saved")
+            && A.told("append_document", ["title": "Trip", "saved": false]).contains("not saved"),
+        "a document with the user's own changes is not saved for them")
     check(A.explain("none:Work", app: "Calendar").contains("Work") && A.explain("odd", app: "Notes").contains("refused"), "refusals in words")
 
     func names(_ app: String?) -> Set<String> {

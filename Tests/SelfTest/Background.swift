@@ -45,6 +45,16 @@ import Foundation
             "simple actions stay silent")
         let current = try route("Read this window in the background", #"{"target":"current","app":"","report":true}"#)
         check(current.destination == .current, "reference to current window")
+        // Holo may give both a place and its app.
+        let both = "In the background, add milk to the list in TextEdit"
+        check(
+            try route(both, #"{"target":"document","app":"TextEdit","report":false,"then":[]}"#).destination == .app("TextEdit"),
+            "a place and the app the user named")
+        check(try route(search, #"{"target":"web","app":"Safari","report":true,"then":[]}"#).destination == .place(.web), "a place and its own app")
+        check(
+            try route("Look up the Prado in Firefox, in the background", #"{"target":"web","app":"Firefox","report":true,"then":[]}"#).destination
+                == .app("Firefox"),
+            "a place and another app of its kind")
         // No app named: Holo says what kinds of places the words call for, and Hover chooses the apps.
         let flights = "In the background, check flights to Lisbon and write a summary document"
         let planned = try route(flights, #"{"target":"web","app":"","report":true,"then":["document","web","document"]}"#)
