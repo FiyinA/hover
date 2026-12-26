@@ -54,7 +54,7 @@ struct SetupRoot: View {
             HStack(spacing: 22) {
                 Step(number: 1, title: "Privacy", state: stepState(.terms))
                 Step(number: 2, title: "Permissions", state: stepState(.permissions))
-                Step(number: 3, title: "Account", state: stepState(.vault))
+                Step(number: 3, title: "Model", state: stepState(.vault))
                 Step(number: 4, title: "Voice", state: stepState(.speech))
                 Step(number: 5, title: "Ready", state: stepState(.ready))
             }
@@ -87,9 +87,9 @@ struct SetupRoot: View {
                 Button("Continue") { model.next() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
                     .disabled(!model.permissionsReady)
             case .vault:
-                if model.hasHoloKey {
+                if model.hasModel {
                     Button("Continue") { model.next() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
-                } else if !model.signingIn {
+                } else if !model.signingIn && model.sourceInUse == nil {
                     Button("Later") { model.next() }.buttonStyle(LinkButton())
                 }
             case .speech:
@@ -194,7 +194,7 @@ struct WelcomePage: View {
                 .anchorPreference(key: WelcomeAnchors.self, value: .bounds) { ["button": $0] }
                 .padding(.top, 14)
                 .arrive(0.15)
-            Text("A few minutes: three permissions, your H account and your voice.")
+            Text("A few minutes: three permissions, a model and your voice.")
                 .font(SetupTheme.sans(12.5)).foregroundStyle(p.faint).padding(.top, 18).arrive(0.2)
             Spacer()
         }
@@ -367,6 +367,7 @@ struct UpdateRow: View {
     @Environment(\.palette) private var p
     private var explanation: String {
         guard Updater.available else { return "This build comes from the source: it does not update itself." }
+        if model.localOnly && model.updateReady == nil { return "Off: nothing leaves this Mac. Check for Updates… in the menu asks GitHub once." }
         return model.updateReady.map { "Hover \($0) is installed when you quit." } ?? "Hover checks GitHub daily and updates when you quit."
     }
     var body: some View {
@@ -381,8 +382,8 @@ struct UpdateRow: View {
                 Button("Restart for \(version)") { model.onRestartToUpdate?() }.buttonStyle(QuietButton()).fixedSize()
                     .help("Install Hover \(version) and open it")
             }
-            Toggle("Automatic updates", isOn: Binding(get: { model.checksForUpdates }, set: { model.setUpdateChecks($0) }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(p.accent).disabled(!Updater.available)
+            Toggle("Automatic updates", isOn: Binding(get: { model.checksForUpdates && !model.localOnly }, set: { model.setUpdateChecks($0) }))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(p.accent).disabled(!Updater.available || model.localOnly)
         }
         .padding(.horizontal, 14).frame(height: 64)
     }
@@ -395,26 +396,63 @@ struct VaultPage: View {
     @State private var advanced = false
 
     var body: some View {
-        VStack(spacing: compact ? 12 : 20) {
+        Group {
+            if compact {
+                // Everything rarely fits at once with a server on another machine and cloud voices connected.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content.padding(.bottom, 16) }.scrollIndicators(.never)
+                }
+            } else {
+                content
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.top, compact ? 0 : 4)
+        .onChange(of: model.hasHoloKey) { _, _ in advanced = false }
+        .onAppear { model.listOwnModels() }
+        .onDisappear { model.leaveVault() }
+    }
+
+    private var content: some View {
+        VStack(spacing: compact ? 12 : 16) {
             if !compact {
-                VStack(spacing: 8) {
-                    HoverMark(size: 76)
-                        .background(RoundedRectangle(cornerRadius: 19, style: .continuous).fill(p.panel))
-                        .background(DotGrid().frame(width: 350, height: 128))
-                        .padding(.bottom, 12)
-                    Text(model.hasHoloKey ? "Your H account" : "Connect your H account")
-                        .font(SetupTheme.sans(24, .semibold)).foregroundStyle(p.ink)
-                    if model.hasHoloKey && !advanced {
-                        VaultStatus(model: model, item: Vault.hModels)
-                    } else if !model.hasHoloKey {
-                        Text("Use Holo models to answer questions and take action on your Mac.")
-                            .font(SetupTheme.sans(14)).foregroundStyle(p.soft)
+                PageTitle(title: "Where should the model run?", lead: "It reads your screen and decides each click. This choice decides where your data goes.")
+                    .arrive(0)
+            }
+            ServerChoice(model: model, compact: compact)
+            if model.source == .own { OwnServerPanel(model: model) } else { hAccount }
+            // Not under the form: the page would scroll, and the field lose the keyboard, as the address is typed.
+            if compact, model.source == .h || model.ownServer != nil {
+                LocalVoiceCard(model: model)
+                if !model.localOnly {
+                    ForEach(Vault.items.filter { !$0.required }) { item in
+                        SpeechConnectionCard(model: model, item: item)
                     }
                 }
-                .arrive(0)
             }
-            if model.hasHoloKey && !compact && !advanced {
-                Button("Manage connection") { advanced = true }.buttonStyle(LinkButton())
+        }
+        .padding(.horizontal, 48)
+    }
+
+    @ViewBuilder private var hAccount: some View {
+        Group {
+            if let server = model.ownServer {
+                HStack(spacing: 16) {
+                    Text("Hover runs on your own server, \(server.host ?? ""). Nothing goes to H.")
+                        .font(SetupTheme.sans(13)).foregroundStyle(p.ink).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Use H instead") {
+                        model.leaveOwnServer()
+                    }.buttonStyle(QuietButton()).help("Your requests and screen images will go to H’s servers")
+                }
+                .padding(16).panel()
+            } else if model.hasHoloKey && !compact && !advanced {
+                VStack(spacing: 14) {
+                    VaultStatus(model: model, item: Vault.hModels)
+                    Button("Manage connection") { advanced = true }.buttonStyle(LinkButton())
+                }
+                .padding(.top, 24)
             } else if model.hasHoloKey || advanced {
                 VaultCard(model: model, item: Vault.hModels)
                 if advanced {
@@ -440,18 +478,9 @@ struct VaultPage: View {
                     loginActions
                     loginDetail.multilineTextAlignment(.center).frame(maxWidth: 420)
                 }
-            }
-            if compact {
-                LocalVoiceCard(model: model)
-                ForEach(Vault.items.filter { !$0.required }) { item in
-                    SpeechConnectionCard(model: model, item: item)
-                }
+                .padding(.top, 24)
             }
         }
-        .frame(maxHeight: .infinity, alignment: compact ? .top : .center)
-        .padding(.horizontal, 48)
-        .onChange(of: model.hasHoloKey) { _, _ in advanced = false }
-        .onDisappear { model.leaveVault() }
     }
 
     @ViewBuilder private var loginDetail: some View {
@@ -497,10 +526,15 @@ struct SpeechPage: View {
 
     var body: some View {
         VStack(spacing: 22) {
-            PageTitle(title: "How should Hover hear you?", lead: "Choose what turns your voice into text. You can change it later in Settings.")
-                .arrive(0)
+            PageTitle(
+                title: "How should Hover hear you?",
+                lead: model.localOnly
+                    ? "Nothing leaves this Mac, so cloud voices are off. Your voice is turned into text here."
+                    : "Choose what turns your voice into text. You can change it later in Settings."
+            )
+            .arrive(0)
             VStack(spacing: 12) {
-                SpeechConnectionCard(model: model, item: Vault.elevenLabs)
+                if !model.localOnly { SpeechConnectionCard(model: model, item: Vault.elevenLabs) }
                 LocalVoiceCard(model: model)
             }
             .arrive(0.08)
@@ -546,6 +580,8 @@ private struct LocalVoiceCard: View {
             Text("Downloading, \(Int(share * Double(megabytes))) of \(megabytes) MB. You can go on meanwhile.")
         case .preparing: Text("Getting it ready for this Mac. This takes up to a minute, once.")
         case .failed(let reason): Text(reason).foregroundStyle(p.bad)
+        case .absent where model.localOnly:
+            Text("NVIDIA’s Parakeet hears ten European languages here. The download comes from Hugging Face, once; your audio never leaves this Mac.")
         case .absent, .ready: Text("NVIDIA’s Parakeet hears English, French and eight more European languages here. Your audio never leaves this Mac.")
         }
     }
