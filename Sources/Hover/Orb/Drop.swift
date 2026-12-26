@@ -14,12 +14,25 @@ class DropPage: NSView {
     var isDone: Bool { true }
     /// True while something inside still moves.
     func tick(_ dt: CGFloat) -> Bool { false }
+    /// When the pointer unfolds it, it stays on its last lines: a conversation.
+    var keepsEnd: Bool { false }
+    /// How much of the fade at its lower edge shows: not over what is on its way there.
+    var veil: CGFloat { 1 }
+    /// What stays under it, at the lower edge of the drop, while the page scrolls: the field of an answer. And its height, 0 while closed.
+    var foot: NSView? { nil }
+    var footHeight: CGFloat { 0 }
+    /// Lays the foot out in the place it has now.
+    func arrangeFoot(_ place: NSRect) {}
     /// Its first line shown is `y` down.
     func scrolled(to y: CGFloat) {}
+    /// Everything is at rest: only a caret blinks.
+    func blink(_ dt: CGFloat) {}
     /// The pointer is on it: what is still being shown can come at once.
     func hurry() {}
     /// What is under the pointer: a button, or nil for the drop itself.
     func target(_ p: NSPoint) -> NSView? { nil }
+    /// The same in the foot, at a point of the drop.
+    func footTarget(_ p: NSPoint) -> NSView? { nil }
 }
 
 /// It leaves the orb by a neck that thins and breaks, holds words, and goes back the same way.
@@ -53,7 +66,9 @@ class DropPage: NSView {
     /// Back in the orb: nothing of it is left.
     private(set) var isGone = false
 
-    private let x, edge, width, height, content, scroll: Spring
+    private let x, edge, width, height, content, scroll, foot: Spring
+    /// Above the foot: the page, which scrolls and fades there.
+    private let sheet = FlippedView()
     private let fade = Fade()
     private var up = false
     /// The pointer rests on it: it shows all of its page.
@@ -68,7 +83,7 @@ class DropPage: NSView {
     private var tallest: CGFloat = 0
     /// The page of the drop it took over from, until it has faded.
     private var before: (page: DropPage, alpha: Spring)?
-    private var all: [Spring] { [x, edge, width, height, content, scroll] + (before.map { [$0.alpha] } ?? []) }
+    private var all: [Spring] { [x, edge, width, height, content, scroll, foot] + (before.map { [$0.alpha] } ?? []) }
 
     /// `taking`: a drop on its way back. This one goes on from where it is, instead of crossing it.
     init(_ page: DropPage, from source: Source, taking old: Drop? = nil) {
@@ -80,14 +95,19 @@ class DropPage: NSView {
         height = old?.height ?? Spring(18, 0.42, 0.82)
         content = Spring(0, 0.3, 1)
         scroll = Spring(0, 0.42, 1)
+        foot = Spring(0, 0.42, 0.82)
         view.wantsLayer = true
         view.layer?.masksToBounds = true
-        view.layer?.mask = fade
-        view.addSubview(page)
+        sheet.wantsLayer = true
+        sheet.layer?.masksToBounds = true
+        sheet.layer?.mask = fade
+        view.addSubview(sheet)
+        sheet.addSubview(page)
+        if let foot = page.foot { view.addSubview(foot) }
         page.alphaValue = 0
         if let old, old.content.x > 0.05 {
             old.content.tune(0.16, 1).to = 0
-            view.addSubview(old.page)
+            sheet.addSubview(old.page)
             before = (old.page, old.content)
         }
         view.onClick = { [weak self] _ in self?.onClick?() }
@@ -97,6 +117,9 @@ class DropPage: NSView {
     func close() { isLive = false; onChange?() }
     /// Its page has other words.
     func refresh() { fitted = nil; onChange?() }
+    /// The page takes what was in the foot, at the place it had.
+    func takeFoot() { foot.jump(0); refresh() }
+    func blink(_ dt: CGFloat) { if isLive { page.blink(dt) } }
 
     // MARK: where it is
 
@@ -138,14 +161,19 @@ class DropPage: NSView {
         left = pointed ? 0 : left + dt
         if pointed { page.hurry() }
         let wanted = page.isDone && page.folded != nil && left < 0.2
-        if wanted != open { open = wanted; scroll.to = 0 }
+        if wanted != open {
+            open = wanted
+            if !page.keepsEnd { scroll.to = 0 }
+        }
         let rest = page.folded ?? size.height
         tallest = max(tallest, min(rest, size.height))
-        height.tune(0.42, 0.82).to = min(source.room, open ? size.height : tallest)
+        // The same spring for both: the words above do not move while the foot opens.
+        foot.tune(0.42, 0.82).to = page.footHeight
+        height.tune(0.42, 0.82).to = min(source.room, (open ? size.height : tallest) + foot.to)
         width.tune(0.48, 0.78).to = max(width.to > 40 && !page.isDone ? width.to : 0, min(size.width, most))
         x.tune(0.44, 0.8).to = source.left.clamped(source.span.lowerBound, source.span.upperBound - width.to)
         edge.tune(0.46, 0.7).to = source.edge + (source.up ? -Self.gap : Self.gap)
-        let hidden = max(0, size.height - height.to)
+        let hidden = max(0, size.height - (height.to - foot.to))
         scroll.to = open || !page.showsEnd ? min(scroll.to, hidden) : hidden
         // The words come once there is room for them, and hide while it passes the orb.
         arrived = arrived || width.x > width.to * 0.72
@@ -159,35 +187,44 @@ class DropPage: NSView {
         content.tune(0.16, 1).to = 0
         width.tune(0.34, 0.95).to = 26
         height.tune(0.3, 0.95).to = 16
+        foot.tune(0.3, 0.95).to = 0
         x.tune(0.34, 0.95).to = source.x - 13
         edge.tune(0.36, 0.95).to = source.edge + (source.up ? 20 : -20)
     }
 
     private func scroll(by delta: CGFloat) {
-        guard isLive, size.height > height.to else { return }
-        scroll.jump((scroll.to - delta).clamped(0, size.height - height.to))
+        let hidden = size.height - (height.to - foot.to)
+        guard isLive, hidden > 0 else { return }
+        scroll.jump((scroll.to - delta).clamped(0, hidden))
     }
 
     // MARK: drawing
 
     /// Lays out the words and returns the outline.
     func arrange() -> CGPath {
-        let frame = frame
+        let frame = frame, low = foot.x.clamped(0, frame.height)
+        // With a foot, its corners follow those of the field inside, as the orb's do.
+        let radius = Self.radius + (StatusOrb.height / 2 - Self.radius) * ramp(low, 0, 30)
         view.frame = frame
-        view.layer?.cornerRadius = min(Self.radius, frame.height / 2)
+        view.layer?.cornerRadius = min(radius, frame.height / 2)
+        sheet.frame = NSRect(x: 0, y: 0, width: frame.width, height: frame.height - low)
         let hidden = max(0, scroll.x)
         page.frame = NSRect(origin: NSPoint(x: 0, y: -hidden), size: size)
         page.scrolled(to: hidden)
         page.alphaValue = content.x.clamped(0, 1)
         if let before { before.page.alphaValue = before.alpha.x.clamped(0, 1) }
-        fade.cut(frame.size, above: hidden, below: isLive ? size.height - hidden - frame.height : 0)
+        fade.cut(sheet.frame.size, above: hidden, below: isLive ? (size.height - hidden - sheet.frame.height) * page.veil : 0)
+        page.arrangeFoot(NSRect(x: 0, y: frame.height - low, width: frame.width, height: low))
+        page.foot?.alphaValue = content.x.clamped(0, 1) * ramp(low, 6, 30)
         return Outline.body(
-            frame, radius: Self.radius, rx: Motion.pace(width.v) * 0.7, ry: Motion.pace(height.v, half: 500), up: up)
+            frame, radius: radius, rx: Motion.pace(width.v) * 0.7, ry: Motion.pace(height.v, half: 500), up: up)
     }
 
     /// A button of the page, or the drop itself, at a point of the world.
     func target(_ p: CGPoint) -> NSView? {
         guard isLive, frame.contains(p) else { return nil }
-        return page.target(CGPoint(x: p.x - frame.minX, y: p.y - frame.minY + max(0, scroll.x))) ?? view
+        let at = CGPoint(x: p.x - frame.minX, y: p.y - frame.minY)
+        if page.footHeight > 0, at.y >= frame.height - foot.x { return page.footTarget(at) ?? view }
+        return page.target(CGPoint(x: at.x, y: at.y + max(0, scroll.x))) ?? view
     }
 }

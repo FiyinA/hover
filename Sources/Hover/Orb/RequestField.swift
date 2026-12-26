@@ -19,7 +19,16 @@ final class RequestField: Grab, NSTextViewDelegate {
     /// A long request wraps and the field grows to this many lines, then the text scrolls.
     static let maxLines = 6
     static let height: CGFloat = 28
-    private static let left: CGFloat = 12, top: CGFloat = 4
+    static let left: CGFloat = 12, top: CGFloat = 4
+    /// How its words look, in it and once they are sent.
+    static var ink: [NSAttributedString.Key: Any] {
+        let style = NSMutableParagraphStyle(), font = H.sans(14, 500)
+        style.minimumLineHeight = line; style.maximumLineHeight = line
+        return [
+            .font: font, .foregroundColor: H.paper, .paragraphStyle: style,
+            .baselineOffset: ((line - font.ascender + font.descender) / 2).rounded(.down),
+        ]
+    }
 
     private let scroll = NSScrollView()
     private let text = Text(usingTextLayoutManager: false)
@@ -27,25 +36,23 @@ final class RequestField: Grab, NSTextViewDelegate {
     private let hint = NSTextField(labelWithString: "")
     private let keys = NSTextField(labelWithString: "⌃⌘H")
     private let caret = CALayer()
-    private var history = Preferences.launcherHistory
+    /// The orb's field and the one under an answer share it.
+    private var history: [String] {
+        get { Preferences.launcherHistory }
+        set { Preferences.launcherHistory = newValue }
+    }
     private var historyIndex: Int?
 
     private let caretX = Spring(0, 0.16, 0.86), caretY = Spring(0, 0.16, 0.86), hinted = Spring(0, 0.4, 1)
     /// Since the caret last moved: it does not blink while it does.
     private var blink: CGFloat = 0
 
-    init() {
+    init(_ label: String = "Ask Hover") {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Self.height / 2; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
-        let line = NSMutableParagraphStyle()
-        line.minimumLineHeight = Self.line; line.maximumLineHeight = Self.line
-        let font = H.sans(14, 500)
-        text.typingAttributes = [
-            .font: font, .foregroundColor: H.paper, .paragraphStyle: line,
-            .baselineOffset: ((Self.line - font.ascender + font.descender) / 2).rounded(.down),
-        ]
-        text.defaultParagraphStyle = line
+        text.typingAttributes = Self.ink
+        text.defaultParagraphStyle = Self.ink[.paragraphStyle] as? NSParagraphStyle
         text.isRichText = false; text.importsGraphics = false; text.allowsUndo = true
         text.drawsBackground = false; text.insertionPointColor = .clear; text.focusRingType = .none
         text.textContainerInset = .zero; text.textContainer?.lineFragmentPadding = 0
@@ -54,7 +61,7 @@ final class RequestField: Grab, NSTextViewDelegate {
         text.isAutomaticQuoteSubstitutionEnabled = false; text.isAutomaticDashSubstitutionEnabled = false
         text.isAutomaticTextReplacementEnabled = false; text.isAutomaticSpellingCorrectionEnabled = false
         text.appearance = NSAppearance(named: .darkAqua)
-        text.setAccessibilityLabel("Ask Hover")
+        text.setAccessibilityLabel(Phrases.shown(label))
         text.delegate = self
         scroll.drawsBackground = false; scroll.documentView = text
         scroll.verticalScrollElasticity = .none; scroll.horizontalScrollElasticity = .none
@@ -113,12 +120,9 @@ final class RequestField: Grab, NSTextViewDelegate {
         case #selector(insertNewline(_:)):
             let request = view.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !request.isEmpty else { return true }
-            history.removeAll { $0 == request }
-            history.append(request)
-            if history.count > 50 { history.removeFirst(history.count - 50) }
-            Preferences.launcherHistory = history
-            clear()
+            history = Array((history.filter { $0 != request } + [request]).suffix(50))
             onSubmit?(request)
+            clear()
         case #selector(cancelOperation(_:)):
             clear()
             onCancel?()

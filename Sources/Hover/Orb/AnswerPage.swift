@@ -24,6 +24,9 @@ final class AnswerPage: NSView {
     private var due: CGFloat = 0
     private var complete = false
     private let pen = Spring(0, 0.3, 0.7)
+    /// The pen shows before the first word: the answer to what was just asked under another one.
+    var waits = false
+    private var waited: CGFloat = 0
     private(set) var plain = ""
 
     override var isFlipped: Bool { true }
@@ -75,7 +78,9 @@ final class AnswerPage: NSView {
             ages.append(0)
         }
         due = max(due, 0)
-        pen.to = isWritten || ages.isEmpty ? 0 : 1
+        let waiting = waits && ages.isEmpty
+        pen.to = isWritten || ages.isEmpty && !waiting ? 0 : 1
+        waited = waiting ? waited + dt : 0
         let writes = Motion.step([pen], dt)
         // Only the last ones are still fading in.
         var fades = false
@@ -83,7 +88,7 @@ final class AnswerPage: NSView {
             if ages[i] >= Self.fade { break }
             ages[i] += dt; fades = true
         }
-        if fades || writes { needsDisplay = true }
+        if fades || writes || waiting { needsDisplay = true }
         return fades || writes || !isWritten
     }
 
@@ -180,10 +185,13 @@ final class AnswerPage: NSView {
                 context.setAlpha(1)
             }
         }
-        if pen.x > 0.02, let last = words.indices.contains(ages.count - 1) ? words[ages.count - 1] : nil {
-            let r = 3 * pen.x
-            context.setFillColor(H.iris200.cgColor)
-            context.fillEllipse(in: CGRect(x: last.end + 8 - r, y: rows[last.row].y + Self.line / 2 - r, width: 2 * r, height: 2 * r))
-        }
+        guard pen.x > 0.02 else { return }
+        let last = words.indices.contains(ages.count - 1) ? words[ages.count - 1] : nil
+        guard last != nil || waits else { return }
+        // It breathes while it waits.
+        let r = 3 * pen.x * (1 - 0.16 * (1 - cos(waited * 4)))
+        let at = CGPoint(x: last.map { $0.end + 8 } ?? 4, y: (last.map { rows[$0.row].y } ?? 0) + Self.line / 2)
+        context.setFillColor(H.iris200.cgColor)
+        context.fillEllipse(in: CGRect(x: at.x - r, y: at.y - r, width: 2 * r, height: 2 * r))
     }
 }
