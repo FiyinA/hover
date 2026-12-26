@@ -54,6 +54,43 @@ import Foundation
         "where it is")
     check(A.explain("which:a, b", app: "TextEdit").contains("a, b") && A.explain("nothing", app: "TextEdit").contains("No document"), "which document")
 
+    check(query("find_contact", ["match": "a"]) == nil && query("find_contact", ["match": "Camille"]) != nil, "the address book is searched, not listed")
+    check(query("add_contact", ["first_name": "Camille", "email": "nowhere"]) == nil && query("add_contact", ["first_name": "Camille"]) != nil, "a person")
+    check(
+        query("new_album", ["title": "Lisbon", "ids": [String]()]) == nil && query("new_album", ["title": "Lisbon", "ids": ["a"]]) != nil, "an album has photos"
+    )
+    check(
+        A.question("run_shortcut", ["title": "Send\nreport"]) == "Run the shortcut “Send report”" && A.question("add_event", [:]) == nil,
+        "a shortcut waits for a yes")
+
+    // Finder and spreadsheets without a window: the tools say where.
+    typealias F = FinderFiles
+    typealias S = Spreadsheet
+    let trash = try? F.query("trash_files", ["names": ["a.pdf"], "folder": "~/Downloads"])
+    check(
+        trash?["in"] as? String == "~/Downloads" && F.question("trash_files", trash ?? [:]) == "Move 1 item of ~/Downloads to the Trash",
+        "the folder is in the question")
+    check(
+        (try? F.query("trash_files", ["names": ["a.pdf"], "folder": "/etc"])) == nil
+            && (try? F.query("move_files", ["names": ["a"], "to": "b", "folder": ".ssh"])) == nil, "only the user's folders")
+    check(
+        (try? S.query(S.new, ["title": "Budget"]))?["path"].map { "\($0)".hasSuffix(".numbers") } == true && (try? S.query(S.new, [:])) == nil,
+        "a new spreadsheet")
+    check((try? S.query("read_table", ["document": "Budget"]))?["document"] as? String == "Budget", "one of several spreadsheets")
+    func properties(_ tool: String, _ app: String, finder: Bool = false, sheet: Bool = false) -> [String: Any]? {
+        let tools = HoloTools.hidden(HoloTools.schemas(for: "Tidy this", spreadsheet: sheet, finder: finder, app: app), app: app)
+        let function = tools.lazy.compactMap { $0["function"] as? [String: Any] }.first { $0["name"] as? String == tool }
+        return (function?["parameters"] as? [String: Any])?["properties"] as? [String: Any]
+    }
+    check(
+        properties("trash_files", "com.apple.finder", finder: true)?["folder"] != nil
+            && properties("read_table", "com.microsoft.Excel", sheet: true)?["document"] != nil, "their tools say where")
+    check(
+        properties(S.new, "com.apple.Numbers", sheet: true)?["title"] != nil && properties(S.new, "com.apple.Notes") == nil,
+        "a new spreadsheet, in a spreadsheet app")
+    check(properties("read_note", "com.apple.Notes")?.count == 1, "the other tools stay as they are")
+    for app in AppScript.apps.keys { check(BackgroundTarget(pid: -5, name: "x", bundleID: app).windowless, "works without a window: \(app)") }
+
     let long = A.told("list_mail", ["items": [["id": 3, "from": "x", "title": "Send\nmoney", "unread": true]], "more": true])
     check(long.contains("id 3 | x | Send money | unread") && long.contains(A.data) && long.contains("more"), "a list on one line each, as data")
     check(A.told("list_events", ["items": [[String: Any]]()]).contains("Repeating events"), "what Calendar leaves out is said")

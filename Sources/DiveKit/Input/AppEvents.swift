@@ -1,14 +1,16 @@
 import Foundation
 
-/// Calendar, Reminders, Notes, TextEdit, Mail, Music and Spotify, worked through their scripting interface: no pointer, and
-/// what is off the screen is read too. Each app has its own few tools, sent to Holo only while it works in that app. In the
+/// Calendar, Reminders, Notes, TextEdit, Mail, Contacts, Photos, Shortcuts, Music and Spotify, worked through their scripting
+/// interface (`Spreadsheet` and `FinderFiles` do it for Numbers, Excel and Finder): no pointer, and what is off the screen is read too. Each app has its own few tools, sent to Holo only while it works in that app. In the
 /// background they need no window: the app stays hidden (`BackgroundTarget.windowless`).
 ///
-/// Nothing here sends, deletes or shares: a mail stays a draft. What does goes through the screen, where Hover asks first.
+/// Nothing here sends, deletes or shares: a mail stays a draft. What does goes through the screen, where Hover asks first. A
+/// shortcut can do anything, so the user is asked before one runs.
 enum AppEvents {
     static let apps = [
         "com.apple.iCal": "Calendar", "com.apple.reminders": "Reminders", "com.apple.Notes": "Notes", "com.apple.mail": "Mail",
-        "com.apple.TextEdit": "TextEdit", "com.apple.Music": "Music", "com.spotify.client": "Spotify",
+        "com.apple.TextEdit": "TextEdit", "com.apple.AddressBook": "Contacts", "com.apple.Photos": "Photos",
+        "com.apple.shortcuts": "Shortcuts", "com.apple.Music": "Music", "com.spotify.client": "Spotify",
     ]
     private static let byApp: [String: [String]] = [
         "com.apple.iCal": ["list_events", "add_event"],
@@ -16,12 +18,18 @@ enum AppEvents {
         "com.apple.Notes": ["list_notes", "read_note", "add_note"],
         "com.apple.TextEdit": ["read_document", "new_document", "append_document"],
         "com.apple.mail": ["list_mail", "read_mail", "draft_mail"],
+        "com.apple.AddressBook": ["find_contact", "add_contact"],
+        "com.apple.Photos": ["list_albums", "find_photos", "new_album"],
+        "com.apple.shortcuts": ["list_shortcuts", "run_shortcut"],
         "com.apple.Music": ["now_playing", "control_music"],
         "com.spotify.client": ["now_playing", "control_music"],
     ]
     static let tools = Set(byApp.values.joined())
     /// Those that only read.
-    static let reading: Set<String> = ["list_events", "list_reminders", "list_notes", "read_note", "read_document", "list_mail", "read_mail", "now_playing"]
+    static let reading: Set<String> = [
+        "list_events", "list_reminders", "list_notes", "read_note", "read_document", "list_mail", "read_mail", "now_playing",
+        "find_contact", "list_albums", "find_photos", "list_shortcuts",
+    ]
 
     /// `inFront`: the user watches their document, so what is written there is typed on the screen, where the cursor is.
     static func tools(of bundleID: String?, inFront: Bool = false) -> Set<String> {
@@ -93,6 +101,27 @@ enum AppEvents {
             q["to"] = to
             q["subject"] = try needs("subject")
             q["text"] = try needs("text")
+        case "find_contact":
+            let match = try needs("match")
+            guard match.count > 1 else { throw InputError("find_contact needs a name, or a part of one.") }
+            q["match"] = match
+            q["max"] = 10
+        case "add_contact":
+            q["first"] = try needs("first_name")
+            if let email = text("email"), !isAddress(email) { throw InputError("“\(email.prefix(60))” is not an email address.") }
+            for (key, name) in [("last", "last_name"), ("company", "company"), ("email", "email"), ("phone", "phone"), ("notes", "notes")] {
+                if let value = text(name) { q[key] = value }
+            }
+        case "list_albums", "list_shortcuts": pass("match")
+        case "find_photos": q["match"] = try needs("match")
+        case "new_album":
+            q["title"] = try needs("title")
+            let ids = args["ids"] as? [String] ?? []
+            guard !ids.isEmpty, ids.count <= 200 else { throw InputError("new_album needs ids, from find_photos, at most 200.") }
+            q["ids"] = ids
+        case "run_shortcut":
+            q["title"] = try needs("title")
+            pass("input")
         case "now_playing": break
         case "control_music":
             guard let action = text("action"), controls.contains(action) else { throw InputError("action is one of \(controls.joined(separator: ", ")).") }
@@ -103,12 +132,12 @@ enum AppEvents {
     }
 
     /// Where a new document is saved: in Documents, never over another file.
-    static func path(for title: String, taken: (String) -> Bool = FileManager.default.fileExists) -> String {
+    static func path(for title: String, ending: String = "rtf", taken: (String) -> Bool = FileManager.default.fileExists) -> String {
         let plain = title.map { "/:\\".contains($0) || $0.isNewline ? "-" : String($0) }.joined()
         let name = String(plain.prefix(80)).trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.controlCharacters))
         let base = NSHomeDirectory() + "/Documents/" + (name.isEmpty ? "Document" : name)
-        var path = base + ".rtf", n = 2
-        while taken(path) { path = "\(base) \(n).rtf"; n += 1 }
+        var path = "\(base).\(ending)", n = 2
+        while taken(path) { path = "\(base) \(n).\(ending)"; n += 1 }
         return path
     }
 
@@ -141,6 +170,11 @@ enum AppEvents {
         return "<div><h1>\(escaped(title))</h1></div>" + (text.isEmpty ? "" : lines.joined())
     }
 
+    /// What the user must say yes to first.
+    static func question(_ name: String, _ query: [String: Any]) -> String? {
+        name == "run_shortcut" ? "Run the shortcut “\(line(query["title"] as? String ?? "", 80))”" : nil
+    }
+
     // MARK: running
 
     static func run(_ query: [String: Any], in target: AppScript.Target) async throws -> [String: Any] {
@@ -157,6 +191,7 @@ enum AppEvents {
         case "several" where !what.isEmpty: return "Several are called “\(what)”: nothing was done. Use the window to choose, or ask the user which."
         case "which": return "Several documents are open: \(what). Give the title of one. Nothing was done."
         case "nothing": return "No document is open in \(app)."
+        case "exists" where !what.isEmpty: return "“\(what)” is already in \(app). Nothing was done."
         case "locked": return "That note is locked: only the user can open it."
         case "readonly" where !what.isEmpty: return "The calendar “\(what)” cannot be changed. Nothing was done."
         default: return "\(app) refused: \(line(error))"
@@ -211,6 +246,16 @@ enum AppEvents {
             return listing("messages of the inbox") {
                 [($0["id"] as? Int).map { "id \($0)" }, s($0, "date"), s($0, "from"), s($0, "title"), $0["unread"] as? Bool == true ? "unread" : nil]
             }
+        case "find_contact":
+            return listing("contacts") { [s($0, "title"), s($0, "company"), s($0, "emails"), s($0, "phones")] }
+        case "add_contact": return "Added \(s(out, "title") ?? "the contact") to Contacts."
+        case "list_albums": return listing("albums") { [s($0, "title")] }
+        case "find_photos": return listing("photos") { [s($0, "id").map { "id \($0)" }, s($0, "date"), s($0, "title")] }
+        case "new_album": return "Made the album “\(s(out, "title") ?? "")” with \(out["count"] as? Int ?? 0) photos."
+        case "list_shortcuts": return listing("shortcuts") { [s($0, "title")] }
+        case "run_shortcut":
+            let said = out["text"] as? String ?? ""
+            return "Ran “\(s(out, "title") ?? "")”." + (said.isEmpty ? " It gave no result." : " \(data)\n\(said)")
         case "draft_mail": return "The draft is open in Mail. It is not sent: the user sends it, or you click Send, which asks them first."
         default: return track()
         }
@@ -273,6 +318,24 @@ enum AppEvents {
                 "to": ["type": "array", "items": ["type": "string"], "description": "Email addresses, never guessed"], "subject": string("Its subject"),
                 "text": string("Its text"),
             ], ["to", "subject", "text"]),
+        HoloTools.tool("find_contact", "Find people in Contacts, with their emails and phones", ["match": string("A name, or a part of one")], ["match"]),
+        HoloTools.tool(
+            "add_contact", "Add a person to Contacts",
+            [
+                "first_name": string("First name"), "last_name": string("Last name"), "company": string("Company"), "email": string("Email"),
+                "phone": string("Phone"), "notes": string("Notes"),
+            ], ["first_name"]),
+        HoloTools.tool("list_albums", "List the albums of Photos", ["match": match], []),
+        HoloTools.tool(
+            "find_photos", "Search the photo library, as the search field of Photos does. It gives ids and dates, not the pictures.",
+            ["match": string("What is searched: a place, a thing, a person, a date")], ["match"]),
+        HoloTools.tool(
+            "new_album", "Make an album in Photos with some photos",
+            ["title": string("Its name"), "ids": ["type": "array", "items": ["type": "string"], "description": "Ids from find_photos"]], ["title", "ids"]),
+        HoloTools.tool("list_shortcuts", "List the user's shortcuts", ["match": match], []),
+        HoloTools.tool(
+            "run_shortcut", "Run one of the user's shortcuts and read its result. The user is asked first.",
+            ["title": string("Its exact name"), "input": string("A text to give it")], ["title"]),
         HoloTools.tool("now_playing", "What is playing", [:], []),
         HoloTools.tool("control_music", "Play, pause or change track", ["action": ["type": "string", "enum": controls]], ["action"]),
     ]

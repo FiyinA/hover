@@ -75,6 +75,31 @@ public enum HoloTools {
             + AppEvents.schemas(of: app, inFront: inFront)
     }
 
+    /// Without a window there is no folder and no spreadsheet "in front": their tools say which one.
+    static func hidden(_ tools: [[String: Any]], app: String?) -> [[String: Any]] {
+        let mine = AppScript.hiddenTools(of: app), sheets = app.map { Spreadsheet.apps[$0] != nil } ?? false
+        let place: [String: Any] =
+            sheets
+            ? ["type": "string", "description": "The spreadsheet's name, when several are open"]
+            : ["type": "string", "description": "The folder to work in, e.g. ~/Downloads (default: the desktop)"]
+        let told = tools.map { tool -> [String: Any] in
+            guard var function = tool["function"] as? [String: Any], let name = function["name"] as? String, mine.contains(name),
+                sheets || FinderFiles.tools.contains(name), var parameters = function["parameters"] as? [String: Any],
+                var properties = parameters["properties"] as? [String: Any]
+            else { return tool }
+            properties[sheets ? "document" : "folder"] = place
+            parameters["properties"] = properties
+            function["parameters"] = parameters
+            return ["type": "function", "function": function]
+        }
+        guard sheets else { return told }
+        return told + [
+            tool(
+                Spreadsheet.new, "Make a new empty spreadsheet, saved in Documents. Then fill it with write_cells.",
+                ["title": ["type": "string", "description": "Its file name"]], ["title"])
+        ]
+    }
+
     public static let schemas: [[String: Any]] = [
         tool(
             "click", "Click at (x, y) coordinates",

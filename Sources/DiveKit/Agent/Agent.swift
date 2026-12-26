@@ -1479,6 +1479,7 @@ import ImageIO
     private func work(_ request: String, gen: Int, start: TimeInterval, gate: Gate?) async -> Outcome {
         guard isCurrent(gen), !Task.isCancelled else { return .aborted }
         changed = false
+        workedIn = []
         if backgroundApp == nil, let order = BackgroundRequest(request) ?? BackgroundRequest(request, to: backgroundQuestion) {
             // Even opening a window must wait for the final words and the hands-free verdict.
             if let gate, !(await gate.wait()) { return .aborted }
@@ -1548,7 +1549,8 @@ import ImageIO
         {
             await executor.input.move(to: pointerStart)
         }
-        if case .aborted = outcome {} else { answeredIn = executor.background }
+        if case .aborted = outcome {} else { answeredIn = executor.background; answeredKnown = [] }
+        if case .answered = outcome, let target = executor.background { workedIn = [target] }
         // Stopped before its answer: what Holo noted is not lost.
         if case .failed(let why) = outcome, let found { return .failed(why + Notebook.partial + found) }
         return outcome
@@ -2739,7 +2741,8 @@ import ImageIO
                 return .next
             }
             if let app = opened, let backgroundTurn {
-                guard backgroundTurn.order.mayOpen(app, known: backgroundTurn.apps + backgroundTurn.planned) else {
+                guard await mayGoOn(in: app, backgroundTurn) else {
+                    guard isCurrent(run.gen), !Task.isCancelled else { return .end(.aborted) }
                     turn.outputs.append("✗ The user's request does not call for \(app.prefix(40)). Go on in \(target.name), or ask them.")
                     turn.failed = true
                     return .next
@@ -2848,6 +2851,7 @@ import ImageIO
         }
         if Spreadsheet.tools.contains(call.name) { return await scriptedTool(call, spreadsheetWork(call), frame: frame, &run, &turn) }
         if FinderFiles.tools.contains(call.name) { return await scriptedTool(call, finderWork(call), frame: frame, &run, &turn) }
+        if call.name == Spreadsheet.new { return await scriptedTool(call, spreadsheetWork(call), frame: frame, &run, &turn) }
         if AppEvents.tools.contains(call.name) { return await appTool(call, frame: frame, &run, &turn) }
         return nil
     }
@@ -3392,6 +3396,7 @@ import ImageIO
             missing: "No spreadsheet you can see is in front. Open it first.", inFront: sheetApp,
             prepare: { target in
                 var query = try Spreadsheet.query(call.name, call.args)
+                if self.executor.background?.windowless == true { query["hidden"] = true }
                 guard call.name == "write_cells" else { return (query, nil) }
                 var look = query
                 look["do"] = "peek"
@@ -3404,6 +3409,7 @@ import ImageIO
             run: { query, target in
                 let out = try await Spreadsheet.run(query, in: target)
                 switch call.name {
+                case Spreadsheet.new: return Spreadsheet.made(out)
                 case "read_table":
                     let filled = (out["cells"] as? [Any])?.count ?? 0
                     return Spreadsheet.reading(out) + (self.settings.makesTools && filled > 20 ? MadeTool.listHint : "")
@@ -3424,7 +3430,9 @@ import ImageIO
                 var query = try FinderFiles.query(call.name, call.args)
                 guard let question = FinderFiles.question(call.name, query) else { return (query, nil) }
                 // The user is only asked about files that are there, and only that folder is touched after their yes.
-                let look = try await FinderFiles.run(["do": "check", "names": query["names"] ?? []], in: target)
+                var check = query
+                check["do"] = "check"
+                let look = try await FinderFiles.run(check, in: target)
                 query["names"] = look["names"]
                 query["at"] = look["at"]
                 return (query, question)
@@ -3457,7 +3465,8 @@ import ImageIO
                 guard AppEvents.tools(of: target.bundleID, inFront: inFront).contains(call.name) else {
                     throw InputError("\(target.name) has no \(call.name).")
                 }
-                return (try AppEvents.query(call.name, call.args), nil)
+                let query = try AppEvents.query(call.name, call.args)
+                return (query, AppEvents.question(call.name, query))
             },
             run: { query, target in AppEvents.told(call.name, try await AppEvents.run(query, in: target)) })
     }
@@ -3492,6 +3501,7 @@ import ImageIO
             let text = try await work.run(query, target)
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
             log?.event(work.name, metrics: .init(step: step, ok: true), debug: ["tool": call.name])
+            if changes, executor.background?.windowless == true { turn.unseen = true }
             run.readings.append(text)
             turn.outputs.append(text)
             return .next
@@ -4249,13 +4259,15 @@ import ImageIO
 
     /// What Holo can still use in an app that has no window on screen.
     nonisolated static func needsNoWindow(_ tool: String, app: String?) -> Bool {
-        AppEvents.tools(of: app).contains(tool) || ["open_app", "wait", "answer", Notebook.name].contains(tool)
+        AppScript.hiddenTools(of: app).contains(tool) || ["open_app", "wait", "answer", Notebook.name].contains(tool)
     }
 
     private func stepTools(_ request: String) -> [[String: Any]] {
         let tools = allTools(request)
         guard let target = executor.background, target.windowless else { return tools }
-        return tools.filter { Self.needsNoWindow(($0["function"] as? [String: Any])?["name"] as? String ?? "", app: target.bundleID) }
+        return HoloTools.hidden(tools, app: target.bundleID).filter {
+            Self.needsNoWindow(($0["function"] as? [String: Any])?["name"] as? String ?? "", app: target.bundleID)
+        }
     }
 
     private func allTools(_ request: String) -> [[String: Any]] {
@@ -4491,8 +4503,13 @@ import ImageIO
         let history: [Message]
         let order: BackgroundRequest
         var request: String { order.text }
-        /// The apps it has worked in, and those its route goes on in, by name.
-        var apps: [String] = [], planned: [String] = []
+        /// The apps it has worked in.
+        var targets: [BackgroundTarget] = []
+        var apps: [String] { targets.map(\.name) }
+        /// The apps its route goes on in, by name.
+        var planned: [String] = []
+        /// The request with what the user has said during the task, once the route was read again for it.
+        var added: (words: String, order: BackgroundRequest)?
         /// What the request gave, put back in the session's history with `historyRecord`.
         var result: String?
         let conversation: String
@@ -4500,8 +4517,34 @@ import ImageIO
     private var backgroundTurn: BackgroundTurn?
     /// Where the last request was done, when that was in the background.
     private var answeredIn: BackgroundTarget?
+    private var answeredKnown: [String] = []
+    /// Where the request that just ended was done, when that was in the background: the user saw none of it.
+    private var workedIn: [BackgroundTarget] = []
+    /// Read once, when the task ends.
+    public func takeWorkedIn() -> [BackgroundTarget] {
+        defer { workedIn = [] }
+        return workedIn
+    }
+
+    /// Whether the background task may go on in this app: its route or the user's words call for it. What the user said since
+    /// the route was read can add places to it. Nothing else can.
+    private func mayGoOn(in app: String, _ turn: BackgroundTurn) async -> Bool {
+        if (turn.added?.order ?? turn.order).mayOpen(app, known: turn.apps + turn.planned) { return true }
+        let said = steerLog
+        guard said != turn.added?.words ?? "", let client else { return false }
+        let order = turn.order.adding(said)
+        let route = try? await order.route(client: client, model: activeModel)
+        guard backgroundTurn?.id == turn.id, !Task.isCancelled else { return false }
+        var places = route?.then ?? []
+        if case .place(let place)? = route?.destination { places.append(place) }
+        let planned = turn.planned + places.compactMap(\.app)
+        backgroundTurn?.added = (said, order)
+        backgroundTurn?.planned = planned
+        return order.mayOpen(app, known: turn.apps + planned)
+    }
+
     private var backgroundQuestion: BackgroundRequest.Question? {
-        answeredIn.map { .init(app: $0, request: openRequests.last ?? "", text: wait.reply) }
+        answeredIn.map { .init(app: $0, request: openRequests.last ?? "", text: wait.reply, known: answeredKnown) }
     }
 
     private func endBackgroundTurn() {
@@ -4547,15 +4590,15 @@ import ImageIO
             executor.openedTab = false
             AXTarget.warm(target.pid)
             observed = display
-            backgroundTurn?.apps = [target.name]
-            let next = route.then.compactMap { place in place.app.map { (place, $0) } }, missing = route.then.filter { $0.app == nil }
-            backgroundTurn?.planned = next.map(\.1)
+            backgroundTurn?.targets = [target]
+            let next = route.then.compactMap(\.told), missing = route.then.filter { $0.app == nil }
+            backgroundTurn?.planned = route.then.compactMap(\.app) + (order.question?.known ?? [])
             log?.event("backgroundTurn", ["app": target.name, "report": route.report])
             emit(gen, .caption("Background · \(target.name)"))
             replyPolicy = ReplyPolicy(order.text, requestedReport: route.report)
             let instructions = """
                 This request runs in the background, in \(target.name), which is already open. \
-                \(next.isEmpty ? "" : "It goes on in " + next.map { "\($0.1) (\($0.0.rawValue))" }.joined(separator: ", then ") + ". ")\
+                \(next.isEmpty ? "" : "It goes on in " + next.joined(separator: ", then in ") + ". ")\
                 \(missing.isEmpty ? "" : "There is no app here for \(missing.map(\.rawValue).joined(separator: ", ")): say so in your answer. ")\
                 Use open_app only to go on in an app listed here or named in the request, or to show the window of an app \
                 that has none on screen. Finish in one app before the next, and keep the facts you need from it. \
@@ -4569,7 +4612,11 @@ import ImageIO
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
             guard screen?.app == target.pid || target.windowless, executor.background == target else { return .failed(target.whyUnavailable) }
             let outcome = await workLoop(order.text, gen: gen, start: start, gate: nil)
-            if case .answered = outcome { answeredIn = executor.background ?? target }
+            if case .answered = outcome {
+                answeredIn = executor.background ?? target
+                answeredKnown = (backgroundTurn?.apps ?? []) + (backgroundTurn?.planned ?? [])
+                workedIn = backgroundTurn?.targets ?? [target]
+            }
             if backgroundTurn?.id == turn.id {
                 let places = (backgroundTurn?.apps ?? [target.name]).joined(separator: ", ")
                 switch outcome {
@@ -4637,7 +4684,11 @@ import ImageIO
     /// The background app's windows, from a stream framed on them (restarted when the app or its windows change).
     private func backgroundFrame(_ target: BackgroundTarget) async -> Frame? {
         guard target.available else { return nil }
-        if backgroundTurn?.apps.contains(target.name) == false { backgroundTurn?.apps.append(target.name) }
+        // The last one is where the task is now.
+        if backgroundTurn != nil, backgroundTurn?.targets.last != target {
+            backgroundTurn?.targets.removeAll { $0 == target }
+            backgroundTurn?.targets.append(target)
+        }
         if target.windowless {
             screen?.stop(); screen = nil
             backgroundWindows = nil

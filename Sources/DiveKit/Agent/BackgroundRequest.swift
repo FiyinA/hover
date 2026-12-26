@@ -3,8 +3,8 @@ import AppKit
 /// An explicit instruction applies only to the current utterance. Keep the original
 /// request in the plan so resuming a task can never lose the background constraint.
 struct BackgroundRequest {
-    let text: String
-    private let unquoted: String
+    private(set) var text: String
+    private var unquoted: String
 
     init?(_ request: String) {
         let current = request.components(separatedBy: "\n(Before this").first ?? request
@@ -47,6 +47,16 @@ struct BackgroundRequest {
         let app: BackgroundTarget
         let request: String
         let text: String
+        /// The apps that request goes through, by name.
+        var known: [String] = []
+    }
+
+    /// The request with what the user said since.
+    func adding(_ words: String) -> BackgroundRequest {
+        var more = self
+        more.text += "\nThe user then said: " + words
+        more.unquoted += " " + ReplyPolicy.unquoted(words)
+        return more
     }
     private(set) var question: Question?
 
@@ -69,7 +79,7 @@ struct BackgroundRequest {
     /// What a task needs when the user names no app ("check flights and write a summary"). Holo chooses these from the user's
     /// words alone, before it sees any page, and the app of each is chosen here: nothing it reads later can add one.
     enum Place: String, CaseIterable {
-        case web, document, notes, calendar, reminders, mail, spreadsheet, files, music
+        case web, document, notes, calendar, reminders, mail, spreadsheet, files, contacts, photos, shortcuts, music
 
         var bundleIDs: [String] {
             switch self {
@@ -81,6 +91,9 @@ struct BackgroundRequest {
             case .mail: return ["com.apple.mail"]
             case .spreadsheet: return ["com.apple.Numbers", "com.apple.iWork.Numbers", "com.microsoft.Excel"]
             case .files: return ["com.apple.finder"]
+            case .contacts: return ["com.apple.AddressBook"]
+            case .photos: return ["com.apple.Photos"]
+            case .shortcuts: return ["com.apple.shortcuts"]
             case .music: return ["com.spotify.client", "com.apple.Music"]
             }
         }
@@ -94,6 +107,12 @@ struct BackgroundRequest {
             return bundleIDs.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
         }
         var app: String? { url?.deletingPathExtension().lastPathComponent }
+        /// The app and the tools it has, for Holo.
+        var told: String? {
+            guard let url, let app else { return nil }
+            let tools = AppScript.hiddenTools(of: Bundle(url: url)?.bundleIdentifier).sorted()
+            return "\(app) for the \(rawValue)" + (tools.isEmpty ? "" : " (there you get \(tools.joined(separator: ", ")))")
+        }
     }
 
     enum Destination: Equatable { case place(Place), app(String), current }
@@ -127,7 +146,8 @@ struct BackgroundRequest {
             Use app when the user explicitly names the application to operate, including a named browser. \
             Copy its name verbatim. Use current only for an explicit reference to the current app or window. \
             Without a named application, choose the kind of place: web for online research, searches, prices and websites, \
-            document for a text to write, notes, calendar, reminders, mail, spreadsheet, files or music. \
+            document for a text to write, notes, calendar, reminders, mail, spreadsheet, files, contacts, photos, \
+            shortcuts (the user's own automations) or music. \
             When the task goes through several places, choose the one to start in, and list the others in then. \
             "Check flights and write a summary document" starts in web, then document. An answer to give the user needs no place. \
             Only list what the request needs, and leave out applications that the user names. \
@@ -193,13 +213,15 @@ struct BackgroundRequest {
         guard !app.isEmpty else { return false }
         if known.contains(where: { Agent.normalize($0) == app }) { return true }
         // The answer to a question goes on with the request it was asked about.
-        let asked = unquoted + " " + ReplyPolicy.unquoted(question?.request ?? "")
+        var asked = unquoted + " " + ReplyPolicy.unquoted(question?.request ?? "")
+        // A yes to "Shall I add it to Mail?" is a yes to Mail.
+        if let question, OrderGate.approves(text) { asked += " " + question.text }
         return (" " + Agent.normalize(asked) + " ").contains(" " + app + " ")
     }
 
     // Apply the same restrictions to advertised tools and actual model calls. `app`: the bundle ID of the app worked in.
     static func permits(_ name: String, browser: Bool, app: String? = nil) -> Bool {
-        if Spreadsheet.tools.contains(name) { return app.map { Spreadsheet.apps[$0] != nil } ?? false }
+        if name == Spreadsheet.new || Spreadsheet.tools.contains(name) { return app.map { Spreadsheet.apps[$0] != nil } ?? false }
         if FinderFiles.tools.contains(name) { return app.map { FinderFiles.apps[$0] != nil } ?? false }
         if AppEvents.tools.contains(name) { return AppEvents.tools(of: app).contains(name) }
         switch name {

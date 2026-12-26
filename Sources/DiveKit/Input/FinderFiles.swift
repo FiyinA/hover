@@ -17,6 +17,12 @@ enum FinderFiles {
 
     /// The script's input for a call, checked. Throws what Holo must correct.
     static func query(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
+        var q = try asked(name, args)
+        if name != "list_files", let folder = args["folder"] as? String, !folder.isEmpty { q["in"] = try place(folder) }
+        return q
+    }
+
+    private static func asked(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
         func names(_ value: Any?, example: String) throws -> [String] {
             guard let list = value as? [String], !list.isEmpty else { throw InputError("\(name) needs names, e.g. \(example).") }
             guard list.count <= maxItems else { throw InputError("At most \(maxItems) items per call: do it in several calls.") }
@@ -74,7 +80,7 @@ enum FinderFiles {
     static func question(_ name: String, _ query: [String: Any]) -> String? {
         let names = query["names"] as? [String] ?? [], n = names.count, items = "\(n) item\(n == 1 ? "" : "s")"
         switch name {
-        case "trash_files": return "Move \(items) to the Trash"
+        case "trash_files": return "Move \(items)" + ((query["in"] as? String).map { " of \(line($0))" } ?? "") + " to the Trash"
         case "move_files" where n > fewItems:
             let to = (query["to"] as? String ?? "").split(separator: "/").last ?? ""
             return "Move \(items) to \(["..", "~", "."].contains(to) ? "another folder" : String(to))"

@@ -30,6 +30,15 @@ import Foundation
     let onward = BackgroundRequest.Question(app: safari, request: "In the background, find a train and add it to Calendar", text: "The 9:04 or the 10:12?")
     check(BackgroundRequest("the second one", to: onward)?.mayOpen("Calendar", known: ["Safari"]) == true, "an answer goes on with the apps of its request")
 
+    // What the user says later counts, and so does the route of the request they were asked about.
+    let later = both?.adding("Send it with Mail too, and type \"Slack\"")
+    check(later?.mayOpen("Mail", known: []) == true && later?.mayOpen("Slack", known: []) == false, "an app named during the task")
+    let shared = BackgroundRequest.Question(app: safari, request: "In the background, check flights", text: "Shall I also put it in Mail?", known: ["TextEdit"])
+    check(BackgroundRequest("yes", to: shared)?.mayOpen("Mail", known: shared.known) == true, "a yes to an app")
+    check(BackgroundRequest("only the first one", to: shared)?.mayOpen("Mail", known: shared.known) == false, "no yes, no app")
+    check(BackgroundRequest("only the first one", to: shared)?.mayOpen("TextEdit", known: shared.known) == true, "the route goes on after a question")
+    check(Phrases.done(in: ["Safari", "Notes", "TextEdit"]).contains("Safari, Notes") && Phrases.done(in: ["Notes"]).contains("Notes."), "the end is told")
+
     let chrome = BackgroundTarget(pid: 1, name: "Google Chrome", bundleID: "com.google.Chrome")
     check(chrome.whyUnavailable.contains("Chrome works only in front") && chrome.whyUnavailable.contains("Safari"), "Chrome: why, and what to use")
     check(BackgroundTarget(pid: -5, name: "Notes", bundleID: "com.apple.Notes").whyUnavailable.contains("Notes has quit"), "an app that has quit is named")

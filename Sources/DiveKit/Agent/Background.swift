@@ -40,15 +40,23 @@ public struct BackgroundTarget: Sendable, Equatable {
         return windowsFrame() != nil || scripted
     }
 
-    /// It has tools of its own (`AppEvents`), which need no window.
-    var scripted: Bool { AppEvents.apps[bundleID ?? ""] != nil }
+    /// It has tools of its own, which need no window.
+    var scripted: Bool { AppScript.apps[bundleID ?? ""] != nil }
     /// Worked through these tools alone: its window is hidden, closed, minimized or on another desktop.
     var windowless: Bool { scripted && windowsFrame() == nil }
+
+    /// Brings what was done to the front, once the user asks to see it.
+    @MainActor public func show() {
+        guard let url = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config)
+    }
 
     /// Opens an app behind the user's windows. One with tools of its own is left as it is, or starts hidden, so that nothing
     /// appears on the user's screen; `showing` brings up its window, still behind theirs.
     @MainActor static func open(_ url: URL, showing: Bool = false) async throws -> BackgroundTarget? {
-        let id = Bundle(url: url)?.bundleIdentifier ?? "", quiet = AppEvents.apps[id] != nil && !showing
+        let id = Bundle(url: url)?.bundleIdentifier ?? "", quiet = AppScript.apps[id] != nil && !showing
         if quiet, let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first { return BackgroundTarget(app) }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false

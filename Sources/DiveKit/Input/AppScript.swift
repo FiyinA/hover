@@ -5,6 +5,16 @@ import Foundation
 enum AppScript {
     struct Target: Sendable, Equatable { let bundleID: String, name: String, pid: pid_t }
 
+    /// Every app with tools of its own.
+    static let apps = AppEvents.apps.merging(Spreadsheet.apps) { $1 }.merging(FinderFiles.apps) { $1 }
+
+    /// The tools of an app that has no window on screen.
+    static func hiddenTools(of bundleID: String?) -> Set<String> {
+        guard let bundleID else { return [] }
+        if Spreadsheet.apps[bundleID] != nil { return Spreadsheet.tools.union([Spreadsheet.new]) }
+        return FinderFiles.apps[bundleID] != nil ? FinderFiles.tools : AppEvents.tools(of: bundleID)
+    }
+
     /// The app in front if it is one of these, unless its window or the app is hidden from Holo.
     static func inFront(_ apps: [String: String]) -> Target? {
         guard let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier, let name = apps[id],

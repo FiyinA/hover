@@ -7,6 +7,7 @@ enum SpreadsheetScript {
             const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
             const q = JSON.parse($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js);
             try {
+                if (q.do === 'create') return JSON.stringify(create(q));
                 const book = q.app === 'com.microsoft.Excel' ? excel(q) : numbers(q);
                 if (q.at && ['id', 'sheet', 'table'].some(k => q.at[k] !== book.at[k])) throw new Error('changed');
                 return JSON.stringify(Object.assign({ at: book.at, rows: book.rows, columns: book.columns }, book[q.do]()));
@@ -49,11 +50,33 @@ enum SpreadsheetScript {
         }
         const list = now => Object.entries(now).map(([a, x]) => ({ a, v: x.v, f: x.f }));
 
+        /** The open document of this name, with or without its extension; without a name, the only one. */
+        function pick(items, name) {
+            const names = items.name(), bare = n => n.replace(/\.[^.]+$/, '');
+            if (name) {
+                const at = names.findIndex(n => n === name || bare(n) === bare(name));
+                if (at < 0) throw new Error('document:' + names.join(', '));
+                return items[at];
+            }
+            if (!names.length) throw new Error('empty');
+            if (names.length > 1) throw new Error('which:' + names.join(', '));
+            return items[0];
+        }
+        function create(q) {
+            const app = Application(q.app);
+            // Excel may ask the user before it saves in a folder: its new workbook stays unsaved.
+            if (q.app === 'com.microsoft.Excel') { app.make({ new: 'workbook' }); return { document: app.activeWorkbook.name() }; }
+            const before = app.documents.id();
+            app.documents.push(app.Document());
+            const id = app.documents.id().find(x => !before.includes(x)), doc = app.documents.byId(id);
+            try { doc.save({ in: Path(q.path) }); return { document: q.path.split('/').pop(), path: q.path }; } catch (e) { return { document: doc.name() }; }
+        }
+
         function numbers(q) {
             const app = Application(q.app);
             // Numbers does not always list the document in front first: its window on the screen tells.
             const ids = app.windows.id(), front = q.windows.find(n => ids.includes(n));
-            const shown = front === undefined ? null : app.windows[ids.indexOf(front)].document();
+            const shown = q.document || (q.hidden && front === undefined) ? pick(app.documents, q.document) : front === undefined ? null : app.windows[ids.indexOf(front)].document();
             if (!shown) throw new Error('empty');
             const doc = app.documents.byId(shown.id()), sheet = doc.activeSheet, names = sheet.tables.name();
             if (!names.length) throw new Error('empty');
@@ -107,7 +130,7 @@ enum SpreadsheetScript {
         function excel(q) {
             const app = Application(q.app);
             if (!app.workbooks.length) throw new Error('empty');
-            const sheet = app.activeSheet, one = a => sheet.ranges[a];
+            const book = q.document ? pick(app.workbooks, q.document) : app.activeWorkbook, sheet = q.document ? book.activeSheet : app.activeSheet, one = a => sheet.ranges[a];
             const used = sheet.usedRange.getAddress().replace(/\$/g, '').split(':').pop().match(/^([A-Z]+)(\d+)$/);
             const columns = [...used[1]].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0), rows = Number(used[2]);
             const look = b => {
@@ -121,7 +144,7 @@ enum SpreadsheetScript {
                 return out;
             };
             return {
-                at: { id: app.activeWorkbook.fullName(), document: app.activeWorkbook.name(), sheet: sheet.name(), table: '' }, rows, columns,
+                at: { id: book.fullName(), document: book.name(), sheet: sheet.name(), table: '' }, rows, columns,
                 read() {
                     const c = clip(q, rows, columns);
                     return Object.assign(c, { cells: c.empty ? [] : list(look(c.box)) });

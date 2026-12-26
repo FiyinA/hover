@@ -130,17 +130,19 @@ Start with the first one.
    - “In the background, add milk to the list in TextEdit”
    - “En arrière-plan, cherche les horaires de train entre Paris et Lyon”: the web goes to Safari
    - “In the background, summarize this window”: the window in front of you
-3. Go on with your work. A question or some research ends with an answer on screen, a simple action ends silently.
+3. Go on with your work. A question or some research ends with an answer on screen, a simple action with “Done in Notes”.
 
 One request can go through several apps, named or not: “In the background, check flights to Lisbon and write a summary
 document”. Hover chooses the apps from your words before it looks at any page, and works in one after the other: Safari for the
-web, TextEdit for a document, Notes, Calendar, Reminders, Mail, Numbers or Excel, Finder, Spotify or Music. To use another app,
-name it. What a page says cannot open one.
+web, TextEdit for a document, Notes, Calendar, Reminders, Mail, Numbers or Excel, Finder, Contacts, Photos, Shortcuts, Spotify or
+Music. To use another app, name it, also while the task runs. What a page says cannot open one.
+
+At the end Hover tells you where the work was done, with a **Show** button that brings that app to the front.
 
 If you click, scroll or type in the app Hover is working in, it pauses, and goes on from a new look about two seconds after you
 stop. Moving the pointer over it does not count. In your other apps, do what you like.
 
-Calendar, Reminders, Notes, TextEdit, Mail, Music and Spotify can stay hidden meanwhile: Hover works them through
+Except for Safari, these apps can stay hidden meanwhile: Hover works them through
 [their own scripting interface](#apps-worked-without-clicking) and opens no window. When that is not enough, it shows the app's window behind yours. Every other app, Safari included,
 needs a window on the desktop you are on, which yours may cover.
 
@@ -226,14 +228,16 @@ screenshots”. It sees every file, also those off the screen.
 
 ## Apps worked without clicking
 
-In Calendar, Reminders, Notes, TextEdit, Mail, Music and Spotify, Hover uses the app's own scripting interface when it can, in front
-as in the background. It reads what is off the screen, and adds an event, a reminder or a note without clicking.
+In Calendar, Reminders, Notes, TextEdit, Mail, Contacts, Photos, Shortcuts, Music and Spotify, Hover uses the app's own scripting
+interface when it can, in front as in the background. [Numbers and Excel](#spreadsheets) and [Finder](#files-in-finder) work the same way. It reads what is off the screen, and adds an event, a reminder or a note without clicking.
 
 - macOS asks once for each app whether Hover may control it. If you refuse, Hover works with the screen.
 - What it reads there goes to the model, as screenshots do.
 - It writes a mail as a draft and never sends it that way. It adds no guest to an event, and deletes nothing.
 - In the background, a new document is saved in your Documents folder. In front, Hover types in the document you see.
 - Repeating events can be missing from what it reads in Calendar.
+- In Photos it searches and makes albums, but does not see the pictures.
+- A shortcut can do anything, so Hover asks before it runs one.
 
 ## Window controls and app preferences
 

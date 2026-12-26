@@ -155,6 +155,47 @@ enum AppEventsScript {
                 for (const address of q.to) m.toRecipients.push(app.Recipient({ address }));
                 return {};
             },
+            find_contact(app, q) {
+                const found = app.people.whose({ _or: [{ name: { _contains: q.match } }, { organization: { _contains: q.match } }] })();
+                const items = found.slice(0, q.max).map(p => ({
+                    title: p.name(), company: p.organization() || '', emails: p.emails.value().join(', '), phones: p.phones.value().join(', ')
+                }));
+                return { items, more: found.length > q.max };
+            },
+            add_contact(app, q) {
+                const name = [q.first, q.last].filter(x => x).join(' ');
+                if (app.people.whose({ name })().length) throw new Error('exists:' + name);
+                const p = { firstName: q.first };
+                if (q.last) p.lastName = q.last;
+                if (q.company) p.organization = q.company;
+                if (q.notes) p.note = q.notes;
+                const person = app.Person(p);
+                app.people.push(person);
+                if (q.email) person.emails.push(app.Email({ label: 'work', value: q.email }));
+                if (q.phone) person.phones.push(app.Phone({ label: 'mobile', value: q.phone }));
+                app.save();
+                return { title: person.name() };
+            },
+            list_albums: (app, q) => cut(app.albums.name().filter(n => holds(n, q.match)).map(title => ({ title })), q),
+            find_photos(app, q) {
+                const found = app.search({ for: q.match }) || [];
+                const items = found.slice(0, q.max).map(p => ({ id: p.id(), title: p.name() || p.filename(), date: when(p.date()) }));
+                return { items, more: found.length > q.max };
+            },
+            new_album(app, q) {
+                if (app.albums.name().includes(q.title)) throw new Error('exists:' + q.title);
+                const photos = q.ids.map(id => app.mediaItems.byId(id));
+                photos.forEach(p => p.id());
+                const album = app.make({ new: 'album', named: q.title });
+                app.add(photos, { to: album });
+                return { title: album.name(), count: album.mediaItems.length };
+            },
+            list_shortcuts: (app, q) => cut(app.shortcuts.name().filter(n => holds(n, q.match)).map(title => ({ title })), q),
+            run_shortcut(app, q) {
+                const s = named(app.shortcuts, q.title), out = q.input ? s.run({ withInput: q.input }) : s.run();
+                const text = out === null || out === undefined ? '' : (Array.isArray(out) ? out : [out]).map(String).join('\n');
+                return { title: q.title, text: text.slice(0, q.maxText) };
+            },
             now_playing: app => playing(app),
             control_music(app, q) {
                 ({ play: () => app.play(), pause: () => app.pause(), next: () => app.nextTrack(), previous: () => app.previousTrack() })[q.action]();

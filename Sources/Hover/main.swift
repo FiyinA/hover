@@ -526,11 +526,12 @@ import DiveKit
             orb.say("“" + text + "”", detail: agent.busy ? "paused" : nil)
         case .said: break
         case .completed:
-            // No success card, bubble or synthetic "Done" in the activity list.
-            answerBubble.taskMoved()
+            // No success card, bubble or synthetic "Done" in the activity list, except for what was done out of sight.
+            let places = agent.takeWorkedIn(), done = places.isEmpty ? nil : Phrases.done(in: places.map(\.name))
+            if let done { answerBubble.update(done, final: true, show: { places.last?.show() }) } else { answerBubble.taskMoved() }
             companion.finish()
             record {
-                $0.outcome = nil; $0.failed = false; $0.now = nil
+                $0.outcome = done; $0.failed = false; $0.now = nil
             }
             workText = nil
             orb.hideCard()
@@ -546,8 +547,13 @@ import DiveKit
             orb.hideCard()
             // A question, the one before an order included, stays until the user answers it.
             question = ReplyPolicy.asksBack(answer)
+            let place = agent.takeWorkedIn().last
             // The open list already shows an answer.
-            if orb.listed, !question { answerBubble.dismiss() } else { answerBubble.update(answer, final: true, stays: question) }
+            if orb.listed, !question {
+                answerBubble.dismiss()
+            } else {
+                answerBubble.update(answer, final: true, stays: question, show: place.map { place in { place.show() } })
+            }
             taskStartedAt = nil
             if live { orb.say(nil); orb.state = .done; orb.ink = .iris }
             // A typed request: the field opens once the question is written, and the sphere waits until then.
