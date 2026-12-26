@@ -192,10 +192,10 @@ func call(_ name: String, _ args: [String: Any]) -> Step { { _, _ in (name, args
             if taken == 1, let then { await then() }
             taken += 1
             if taken > 1 { print("  \(taken - 1): \(result.prefix(300))") }
-            guard let pid = agent.executor.background?.pid, let r = agent.executor.background?.windowsFrame(), !steps.isEmpty else {
+            guard let target = agent.executor.background, !steps.isEmpty else {
                 return ("answer", ["content": "No background app, or nothing left to do."])
             }
-            let step = steps.removeFirst()
+            let step = steps.removeFirst(), pid = target.pid, r = target.windowsFrame() ?? CGRect(x: 0, y: 0, width: 1000, height: 1000)
             return step(pid, Frame(jpeg: Data(), pixelSize: .zero, bounds: r, displayID: CGMainDisplayID())) ?? ("answer", ["content": "Control not found."])
         }
     }
@@ -344,6 +344,8 @@ for (name, change) in [
         print("  \(String(describing: run.ended)); TextEdit holds: \(shown(pid).contains("Milk") ? "Milk" : "nothing new")")
         if name == "moved" {
             check(shown(pid).contains("Milk"), "moved: the task goes on")
+        } else if name != "quit" {
+            check(!shown(pid).contains("Milk"), "\(name): nothing is typed in a window that cannot be seen")
         } else {
             check(run.told.last?.contains("TextEdit") == true, "\(name): the user is told what happened to TextEdit")
         }

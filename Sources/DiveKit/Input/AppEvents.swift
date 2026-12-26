@@ -1,28 +1,32 @@
 import Foundation
 
-/// Calendar, Reminders, Notes, Mail, Music and Spotify, worked through their scripting interface in background mode: no
-/// pointer, no window brought to the front, and what is off the screen is read too. Each app has its own few tools, sent to
-/// Holo only while it works in that app.
+/// Calendar, Reminders, Notes, TextEdit, Mail, Music and Spotify, worked through their scripting interface: no pointer, and
+/// what is off the screen is read too. Each app has its own few tools, sent to Holo only while it works in that app. In the
+/// background they need no window: the app stays hidden (`BackgroundTarget.windowless`).
 ///
 /// Nothing here sends, deletes or shares: a mail stays a draft. What does goes through the screen, where Hover asks first.
 enum AppEvents {
     static let apps = [
         "com.apple.iCal": "Calendar", "com.apple.reminders": "Reminders", "com.apple.Notes": "Notes", "com.apple.mail": "Mail",
-        "com.apple.Music": "Music", "com.spotify.client": "Spotify",
+        "com.apple.TextEdit": "TextEdit", "com.apple.Music": "Music", "com.spotify.client": "Spotify",
     ]
     private static let byApp: [String: [String]] = [
         "com.apple.iCal": ["list_events", "add_event"],
         "com.apple.reminders": ["list_reminders", "add_reminder", "complete_reminder"],
         "com.apple.Notes": ["list_notes", "read_note", "add_note"],
+        "com.apple.TextEdit": ["read_document", "new_document", "append_document"],
         "com.apple.mail": ["list_mail", "read_mail", "draft_mail"],
         "com.apple.Music": ["now_playing", "control_music"],
         "com.spotify.client": ["now_playing", "control_music"],
     ]
     static let tools = Set(byApp.values.joined())
     /// Those that only read.
-    static let reading: Set<String> = ["list_events", "list_reminders", "list_notes", "read_note", "list_mail", "read_mail", "now_playing"]
+    static let reading: Set<String> = ["list_events", "list_reminders", "list_notes", "read_note", "read_document", "list_mail", "read_mail", "now_playing"]
 
-    static func tools(of bundleID: String?) -> Set<String> { Set(bundleID.flatMap { byApp[$0] } ?? []) }
+    /// `inFront`: the user watches their document, so what is written there is typed on the screen, where the cursor is.
+    static func tools(of bundleID: String?, inFront: Bool = false) -> Set<String> {
+        Set(bundleID.flatMap { byApp[$0] } ?? []).subtracting(inFront ? ["new_document", "append_document"] : [])
+    }
 
     // MARK: what Holo asks for
 
@@ -67,6 +71,13 @@ enum AppEvents {
         case "read_note": q["title"] = try needs("title")
         case "add_note":
             q["html"] = html(title: try needs("title"), text: text("text") ?? "")
+        case "read_document": pass("title")
+        case "new_document":
+            q["path"] = path(for: try needs("title"))
+            q["text"] = try needs("text")
+        case "append_document":
+            q["text"] = try needs("text")
+            pass("title")
         case "list_mail":
             q["max"] = maxMails
             q["unread"] = args["unread_only"] as? Bool ?? false
@@ -89,6 +100,16 @@ enum AppEvents {
         default: throw InputError("Unknown tool \(name).")
         }
         return q
+    }
+
+    /// Where a new document is saved: in Documents, never over another file.
+    static func path(for title: String, taken: (String) -> Bool = FileManager.default.fileExists) -> String {
+        let plain = title.map { "/:\\".contains($0) || $0.isNewline ? "-" : String($0) }.joined()
+        let name = String(plain.prefix(80)).trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.controlCharacters))
+        let base = NSHomeDirectory() + "/Documents/" + (name.isEmpty ? "Document" : name)
+        var path = base + ".rtf", n = 2
+        while taken(path) { path = "\(base) \(n).rtf"; n += 1 }
+        return path
     }
 
     static func isAddress(_ text: String) -> Bool { text.range(of: #"^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$"#, options: .regularExpression) != nil }
@@ -134,6 +155,8 @@ enum AppEvents {
         switch parts.first {
         case "none" where !what.isEmpty: return "\(app) has no “\(what)”. Nothing was done. List them for the exact name."
         case "several" where !what.isEmpty: return "Several are called “\(what)”: nothing was done. Use the window to choose, or ask the user which."
+        case "which": return "Several documents are open: \(what). Give the title of one. Nothing was done."
+        case "nothing": return "No document is open in \(app)."
         case "locked": return "That note is locked: only the user can open it."
         case "readonly" where !what.isEmpty: return "The calendar “\(what)” cannot be changed. Nothing was done."
         default: return "\(app) refused: \(line(error))"
@@ -175,11 +198,15 @@ enum AppEvents {
             return "Added “\(s(out, "title") ?? "")”" + (s(out, "due").map { ", due \($0)" } ?? "") + ", in the list \(s(out, "list") ?? "")."
         case "complete_reminder": return "Marked “\(s(out, "title") ?? "")” as done."
         case "list_notes": return listing("notes") { [s($0, "title"), s($0, "changed").map { "changed \($0)" }, s($0, "folder")] }
-        case "read_note", "read_mail":
+        case "read_note", "read_mail", "read_document":
             let body = out["text"] as? String ?? ""
             let head = [s(out, "title"), s(out, "from").map { "from \($0)" }, s(out, "date")].compactMap { $0 }.joined(separator: " | ")
             return "\(head). \(data)\n\(body)" + (out["more"] as? Bool == true ? "\n… (cut)" : "")
         case "add_note": return "Added the note “\(s(out, "title") ?? "")”."
+        case "new_document":
+            guard let path = s(out, "path") else { return "The document is open in TextEdit, but could not be saved: tell the user." }
+            return "Saved as “\((path as NSString).lastPathComponent)” in Documents, and open in TextEdit."
+        case "append_document": return "Added at the end of “\(s(out, "title") ?? "")”."
         case "list_mail":
             return listing("messages of the inbox") {
                 [($0["id"] as? Int).map { "id \($0)" }, s($0, "date"), s($0, "from"), s($0, "title"), $0["unread"] as? Bool == true ? "unread" : nil]
@@ -191,8 +218,8 @@ enum AppEvents {
 
     // MARK: the tools, as Holo sees them
 
-    static func schemas(of bundleID: String?) -> [[String: Any]] {
-        let mine = tools(of: bundleID)
+    static func schemas(of bundleID: String?, inFront: Bool = false) -> [[String: Any]] {
+        let mine = tools(of: bundleID, inFront: inFront)
         return all.filter { mine.contains(($0["function"] as? [String: Any])?["name"] as? String ?? "") }
     }
 
@@ -227,6 +254,15 @@ enum AppEvents {
         HoloTools.tool(
             "add_note", "Make a new note. To add to a note that exists, open it in the window and write there.",
             ["title": string("Its title"), "text": string("Its text, without the title")], ["title"]),
+        HoloTools.tool(
+            "new_document", "Make a new text document with its whole text at once, and save it in Documents. Plain text.",
+            ["title": string("Its file name"), "text": string("Its whole text")], ["title", "text"]),
+        HoloTools.tool(
+            "read_document", "Read the whole text of an open document, also what is off the screen",
+            ["title": string("Its exact title, when several are open")], []),
+        HoloTools.tool(
+            "append_document", "Add text at the end of an open document",
+            ["text": string("The text to add"), "title": string("Its exact title, when several are open")], ["text"]),
         HoloTools.tool(
             "list_mail", "List the newest messages of the inbox, with their ids",
             ["match": string("Only messages whose subject or sender contains this"), "unread_only": ["type": "boolean", "description": "Only unread ones"]], []),

@@ -66,10 +66,42 @@ struct BackgroundRequest {
         return (1...8).contains(words.count) && !Agent.isNewTask(said) && !starts.contains(words[0])
     }
 
-    enum Destination: Equatable { case web, app(String), current }
+    /// What a task needs when the user names no app ("check flights and write a summary"). Holo chooses these from the user's
+    /// words alone, before it sees any page, and the app of each is chosen here: nothing it reads later can add one.
+    enum Place: String, CaseIterable {
+        case web, document, notes, calendar, reminders, mail, spreadsheet, files, music
+
+        var bundleIDs: [String] {
+            switch self {
+            case .web: return ["com.apple.Safari"]
+            case .document: return ["com.apple.TextEdit"]
+            case .notes: return ["com.apple.Notes"]
+            case .calendar: return ["com.apple.iCal"]
+            case .reminders: return ["com.apple.reminders"]
+            case .mail: return ["com.apple.mail"]
+            case .spreadsheet: return ["com.apple.Numbers", "com.apple.iWork.Numbers", "com.microsoft.Excel"]
+            case .files: return ["com.apple.finder"]
+            case .music: return ["com.spotify.client", "com.apple.Music"]
+            }
+        }
+        /// The first one installed. Mail only for those who use it: another mail app has no account there.
+        var url: URL? {
+            if self == .mail, let used = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "mailto:")!),
+                Bundle(url: used)?.bundleIdentifier != bundleIDs[0]
+            {
+                return nil
+            }
+            return bundleIDs.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
+        }
+        var app: String? { url?.deletingPathExtension().lastPathComponent }
+    }
+
+    enum Destination: Equatable { case place(Place), app(String), current }
     struct Route: Equatable {
         let destination: Destination
         let report: Bool
+        /// Where the task goes on, in order.
+        var then: [Place] = []
     }
 
     static let unclear = InputError("I couldn't select a background app. Name one supported app or ask for a web search.")
@@ -77,21 +109,28 @@ struct BackgroundRequest {
         HoloTools.tool(
             "background_target", "Choose one target for this background task.",
             [
-                "target": ["type": "string", "enum": ["web", "app", "current", "unclear"]],
+                "target": ["type": "string", "enum": ["app", "current", "unclear"] + Place.allCases.map(\.rawValue)],
                 "app": ["type": "string", "description": "Exact app name from the request for app, empty otherwise."],
                 "report": ["type": "boolean", "description": "True for research or a requested answer, false for a simple action."],
-            ], ["target", "app", "report"])
+                "then": [
+                    "type": "array", "items": ["type": "string", "enum": Place.allCases.map(\.rawValue)],
+                    "description": "The other places the task goes on in, in order. Empty when one is enough.",
+                ],
+            ], ["target", "app", "report", "then"])
     ]
 
     // Only the utterance goes to the router. No desktop frame, installed apps,
     // previous turns, or window titles. Ordinary requests skip this call entirely.
     func route(client: HoloClient, model: String) async throws -> Route {
         let instructions = """
-            Select a single background destination for the user's request. Call background_target once. \
+            Select where the user's background request starts, and where it goes on. Call background_target once. \
             Use app when the user explicitly names the application to operate, including a named browser. \
-            Copy its name verbatim. Use web for online research, searches and websites without a named browser. \
-            Use current only for an explicit reference to the current app or window. \
-            When the task goes through several applications, choose the one to start in. \
+            Copy its name verbatim. Use current only for an explicit reference to the current app or window. \
+            Without a named application, choose the kind of place: web for online research, searches, prices and websites, \
+            document for a text to write, notes, calendar, reminders, mail, spreadsheet, files or music. \
+            When the task goes through several places, choose the one to start in, and list the others in then. \
+            "Check flights and write a summary document" starts in web, then document. An answer to give the user needs no place. \
+            Only list what the request needs, and leave out applications that the user names. \
             Use unclear for ambiguous or unsupported tasks, and for mere discussion of background work. \
             Set report for information the user wants back, including research. Never infer app names from topics.
             """
@@ -117,13 +156,13 @@ struct BackgroundRequest {
 
     func parse(_ call: HoloClient.ToolCall) throws -> Route {
         let args = call.args
-        guard call.name == "background_target", args.count == 3,
+        guard call.name == "background_target", Set(args.keys).isSubset(of: ["target", "app", "report", "then"]),
+            let then = (args["then"] ?? [String]()) as? [String], then.allSatisfy({ Place(rawValue: $0) != nil }),
             let name = args["app"] as? String, let report = args["report"] as? NSNumber,
             CFGetTypeID(report) == CFBooleanGetTypeID()
         else { throw Self.unclear }
         let destination: Destination
         switch args["target"] as? String {
-        case "web" where name.isEmpty: destination = .web
         case "current" where name.isEmpty:
             // A mistaken current-app prediction must not expose an unrelated foreground window.
             let words = Agent.normalize(unquoted)
@@ -137,17 +176,22 @@ struct BackgroundRequest {
             let plain = " " + Agent.normalize(unquoted) + " "
             guard !Agent.normalize(name).isEmpty, plain.contains(" " + Agent.normalize(name) + " ") else { throw Self.unclear }
             destination = .app(name)
-        default: throw Self.unclear
+        case let kind?:
+            guard let place = Place(rawValue: kind), name.isEmpty else { throw Self.unclear }
+            destination = .place(place)
+        case nil: throw Self.unclear
         }
-        return Route(destination: destination, report: report.boolValue)
+        var places: [Place] = []
+        for place in then.compactMap(Place.init) where !places.contains(place) && destination != .place(place) { places.append(place) }
+        return Route(destination: destination, report: report.boolValue, then: places)
     }
 
-    /// Another app the task may go on in: one the user named, or one it has already worked in (`used`). What a page or a
-    /// message says cannot open one.
-    func mayOpen(_ name: String, used: [String]) -> Bool {
+    /// Another app the task may go on in: one the user named, or one that is `known`, from the route or already worked in.
+    /// What a page or a message says cannot open one.
+    func mayOpen(_ name: String, known: [String]) -> Bool {
         let app = Agent.normalize(name)
         guard !app.isEmpty else { return false }
-        if used.contains(where: { Agent.normalize($0) == app }) { return true }
+        if known.contains(where: { Agent.normalize($0) == app }) { return true }
         // The answer to a question goes on with the request it was asked about.
         let asked = unquoted + " " + ReplyPolicy.unquoted(question?.request ?? "")
         return (" " + Agent.normalize(asked) + " ").contains(" " + app + " ")
@@ -176,7 +220,9 @@ struct BackgroundRequest {
         case .current:
             guard let current, current.available else { throw Self.unclear }
             return current
-        case .web: url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
+        case .place(let place):
+            url = place.url
+            if url == nil { throw InputError("I have no app for \(place.rawValue) that works in the background. Name the one to use.") }
         case .app(let name): url = AppLauncher.resolveExact(name)
         }
         guard let url, let id = Bundle(url: url)?.bundleIdentifier,
@@ -189,15 +235,8 @@ struct BackgroundRequest {
         {
             return target
         }
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = false
-        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
-        guard let target = BackgroundTarget(app), target.bundleID == id else { throw Self.unclear }
-        for _ in 0..<30 {
-            try Task.checkCancellation()
-            if target.available { return target }
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
+        guard let target = try await BackgroundTarget.open(url), target.bundleID == id else { throw Self.unclear }
+        if target.available { return target }
         throw InputError("Open a visible, non-minimized window in \(target.name) and try again.")
     }
 }

@@ -1,4 +1,4 @@
-/// The one script Hover runs in Calendar, Reminders, Notes, Mail, Music and Spotify. It never changes: what to do comes in as
+/// The one script Hover runs in the apps of `AppEvents`. It never changes: what to do comes in as
 /// JSON on standard input, so nothing Holo, a note or a mail says is ever run as code. It never brings the app to the front.
 enum AppEventsScript {
     static let source = #"""
@@ -21,6 +21,16 @@ enum AppEventsScript {
             if (!at.length) throw new Error('none:' + name);
             if (at.length > 1) throw new Error('several:' + name);
             return items[at[0]];
+        }
+        /** The open document of this title, or the only one with a text. */
+        function open(app, title) {
+            if (title) return named(app.documents, title);
+            const names = app.documents.name(), texts = app.documents.text();
+            // The blank document TextEdit starts with is nobody's.
+            const all = names.map((_, i) => i), filled = all.filter(i => texts[i]), at = filled.length ? filled : all;
+            if (!at.length) throw new Error('nothing');
+            if (at.length > 1) throw new Error('which:' + at.slice(0, 20).map(i => names[i]).join(', '));
+            return app.documents[at[0]];
         }
         const cut = (rows, q) => ({ items: rows.slice(0, q.max), more: rows.length > q.max });
         function playing(app) {
@@ -107,6 +117,21 @@ enum AppEventsScript {
                 const n = app.Note({ body: q.html });
                 app.defaultAccount().defaultFolder().notes.push(n);
                 return { title: n.name() };
+            },
+            read_document(app, q) {
+                const d = open(app, q.title), text = d.text();
+                return { title: d.name(), text: text.slice(0, q.maxText), more: text.length > q.maxText };
+            },
+            new_document(app, q) {
+                app.documents.push(app.Document({ text: q.text }));
+                const at = app.documents.text().indexOf(q.text);
+                if (at < 0) return {};
+                try { app.documents[at].save({ in: Path(q.path) }); return { path: q.path }; } catch (e) { return {}; }
+            },
+            append_document(app, q) {
+                const d = open(app, q.title), text = d.text();
+                d.text = text + (text && !text.endsWith('\n') ? '\n' : '') + q.text;
+                return { title: d.name() };
             },
             list_mail(app, q) {
                 const filters = [];

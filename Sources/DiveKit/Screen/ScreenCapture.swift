@@ -15,6 +15,25 @@ public struct Frame: Sendable {
         self.jpeg = jpeg; self.pixelSize = pixelSize; self.bounds = bounds; self.displayID = displayID
     }
 
+    /// In place of a picture, for an app worked without a window.
+    static func card(_ app: String, display: CGDirectDisplayID) -> Frame? {
+        let size = NSSize(width: 1000, height: 600)
+        guard
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 1000, pixelsHigh: 600, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(white: 0.93, alpha: 1).setFill()
+        NSRect(origin: .zero, size: size).fill()
+        ("\(app) has no window on screen." as NSString).draw(
+            at: NSPoint(x: 60, y: 290), withAttributes: [.font: NSFont.systemFont(ofSize: 34), .foregroundColor: NSColor.black])
+        guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { return nil }
+        return Frame(jpeg: jpeg, pixelSize: size, bounds: CGRect(origin: .zero, size: size), displayID: display)
+    }
+
     public func point(_ x: Double, _ y: Double) -> CGPoint {
         CGPoint(
             x: bounds.minX + min(bounds.width - 1, bounds.width * x / 1000),

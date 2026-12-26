@@ -37,7 +37,30 @@ public struct BackgroundTarget: Sendable, Equatable {
         guard drivable, !HiddenApps.hides(bundleID), let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
             bundleID == nil || app.bundleIdentifier == bundleID, !Self.screenLocked()
         else { return false }
-        return windowsFrame() != nil
+        return windowsFrame() != nil || scripted
+    }
+
+    /// It has tools of its own (`AppEvents`), which need no window.
+    var scripted: Bool { AppEvents.apps[bundleID ?? ""] != nil }
+    /// Worked through these tools alone: its window is hidden, closed, minimized or on another desktop.
+    var windowless: Bool { scripted && windowsFrame() == nil }
+
+    /// Opens an app behind the user's windows. One with tools of its own is left as it is, or starts hidden, so that nothing
+    /// appears on the user's screen; `showing` brings up its window, still behind theirs.
+    @MainActor static func open(_ url: URL, showing: Bool = false) async throws -> BackgroundTarget? {
+        let id = Bundle(url: url)?.bundleIdentifier ?? "", quiet = AppEvents.apps[id] != nil && !showing
+        if quiet, let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first { return BackgroundTarget(app) }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.hides = quiet
+        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        if showing { app.unhide() }
+        guard let target = BackgroundTarget(app) else { return nil }
+        // A just-launched app may still be starting, or opening its first window.
+        for _ in 0..<30 where quiet ? !app.isFinishedLaunching : target.windowsFrame() == nil {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return target
     }
 
     /// Behind the lock screen, Accessibility finds an app but nothing in its windows: clicks and fields miss, while keys
@@ -194,19 +217,17 @@ extension Executor {
         switch command {
         case .open(let name):
             guard let url = AppLauncher.resolve(name) else { throw InputError("No installed app matches \"\(name)\".") }
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = false
-            let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
-            guard let next = BackgroundTarget(app) else { throw InputError("\(name) did not start.") }
+            // Asked for the app it already works in, Hover shows its window.
+            let showing = Bundle(url: url)?.bundleIdentifier == target.bundleID
+            guard let next = try await BackgroundTarget.open(url, showing: showing) else { throw InputError("\(name) did not start.") }
             guard next.drivable else {
                 throw InputError("\(next.name) cannot be used in the background (it ignores input while it is not in front). Tell the user.")
             }
             try Task.checkCancellation()
             background = next
             AXTarget.warm(next.pid)
-            // A just-launched app may still be opening its first window.
-            for _ in 0..<30 where next.windowsFrame() == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
             focus = nil
+            if next.windowless { return "\(next.name) is ready, without a window: work with its own tools" }
             return "\(next.name) is open in the background; the next screenshot shows only its windows"
         case .url(let address):
             guard let url = Browser.backgroundURL(address) else { throw InputError("Background navigation requires a web address.") }

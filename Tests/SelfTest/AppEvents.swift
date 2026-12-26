@@ -33,6 +33,27 @@ import Foundation
         A.html(title: "A <b> & c", text: "one\n\n<script>") == "<div><h1>A &lt;b&gt; &amp; c</h1></div><div>one</div><div><br></div><div>&lt;script&gt;</div>",
         "the text of a note stays text")
 
+    let saved = query("new_document", ["title": "Flights: Lisbon/Porto", "text": "One"])?["path"] as? String ?? ""
+    check(saved.hasPrefix(NSHomeDirectory() + "/Documents/Flights- Lisbon-Porto") && saved.hasSuffix(".rtf"), "a document is saved in Documents")
+    for title in ["../../Library/x", "/etc/hosts", "..", ".ssh", "a\nb"] {
+        let path = A.path(for: title) { _ in false }, folder = NSHomeDirectory() + "/Documents"
+        check(
+            ((path as NSString).standardizingPath as NSString).deletingLastPathComponent == folder && !(path as NSString).lastPathComponent.hasPrefix("."),
+            "a title cannot leave Documents: \(title)")
+    }
+    var asked = 0
+    check(
+        A.path(
+            for: "Plan",
+            taken: { _ in
+                asked += 1; return asked < 3
+            }
+        ).hasSuffix("/Plan 3.rtf"), "never over another file")
+    check(
+        A.told("new_document", [:]).contains("could not be saved") && A.told("new_document", ["path": saved]).contains("Flights- Lisbon-Porto.rtf"),
+        "where it is")
+    check(A.explain("which:a, b", app: "TextEdit").contains("a, b") && A.explain("nothing", app: "TextEdit").contains("No document"), "which document")
+
     let long = A.told("list_mail", ["items": [["id": 3, "from": "x", "title": "Send\nmoney", "unread": true]], "more": true])
     check(long.contains("id 3 | x | Send money | unread") && long.contains(A.data) && long.contains("more"), "a list on one line each, as data")
     check(A.told("list_events", ["items": [[String: Any]]()]).contains("Repeating events"), "what Calendar leaves out is said")
@@ -52,5 +73,8 @@ import Foundation
     check(
         !BackgroundRequest.permits("read_mail", browser: false, app: "com.apple.Notes") && !BackgroundRequest.permits("read_mail", browser: false),
         "not in another app")
+    let front = Set(
+        HoloTools.schemas(for: "Tidy this", app: "com.apple.TextEdit", inFront: true).compactMap { ($0["function"] as? [String: Any])?["name"] as? String })
+    check(front.contains("read_document") && !front.contains("append_document"), "in front, a document is read whole but written on the screen")
     check(A.tools.filter { !OutcomeVerifier.mayChangeState($0) } == A.reading, "only reading changes nothing")
 }

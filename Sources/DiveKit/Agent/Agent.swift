@@ -1670,6 +1670,8 @@ import ImageIO
         var reviewed = false
         var copiedNotPasted = false
         var pasteRefused = false
+        /// What was added through an app's own tools, so that it is not added twice.
+        var added: Set<String> = []
         /// The user only asked to open or read their calendar: nothing is saved there (LookOnly).
         var looksOnly = false
         /// The human check on the screen that the user has already dealt with, or told Hover to leave.
@@ -1704,6 +1706,8 @@ import ImageIO
         var paused = false
         /// This reply was about to act on a check that only the user may pass.
         var humanCheck: HumanCheck.Kind?
+        /// It changed something through an app's own tools, which the window may not show.
+        var unseen = false
         /// The boxes beside a click on one, as they were before it.
         var toggles: Toggles?
     }
@@ -2109,7 +2113,7 @@ import ImageIO
             if executor.background != nil,
                 backgroundProgress.stalled(
                     before: before, after: next, attempted: turn.touched || turn.failed,
-                    advanced: !steering.isEmpty || frontAtLook != observationPID)
+                    advanced: !steering.isEmpty || frontAtLook != observationPID || turn.unseen)
             {
                 log?.event("backgroundStalled", metrics: .init(step: run.step))
                 return .failed("The background app showed no change after repeated attempts. Check its window before retrying.")
@@ -2125,7 +2129,7 @@ import ImageIO
             // A key acts on the whole window, not where the last click was.
             let aim = Self.onlyKeys(turn.calls.map(\.name)) ? nil : executor.focus
             let observedEffect: FrameDiff.Effect? =
-                !turn.touched ? nil : FrameDiff.effect(before, next, focus: aim, inspectLocal: targeted || aim == nil)
+                !turn.touched || turn.unseen ? nil : FrameDiff.effect(before, next, focus: aim, inspectLocal: targeted || aim == nil)
             let ineffective = observedEffect == .unchanged
             if let toggles = turn.toggles, !turn.failed {
                 let turned = await Task.detached(priority: .userInitiated) { toggles.turned() }.value
@@ -2177,7 +2181,7 @@ import ImageIO
             }
             let revisit = cycle.record(
                 before: before, after: next, step: run.step, pid: frontAtLook, revision: revisionAtLook,
-                attempted: turn.touched,
+                attempted: turn.touched && !turn.unseen,
                 reset: turn.fieldStatus == .matched || !steering.isEmpty || executor.userInterrupted
                     || inputRevision != revisionAtLook || frontAtLook != observationPID, scroll: scroll)
             if let revisit {
@@ -2713,7 +2717,14 @@ import ImageIO
                 turn.needsFreshFrame = true
                 return .next
             }
-            if (backgroundApp != nil && ["open_app", "go_to_url"].contains(call.name))
+            let opened = call.name == "open_app" ? call.args["name"] as? String ?? "" : nil
+            if target.windowless, !Self.needsNoWindow(call.name, app: target.bundleID) {
+                turn.outputs.append("✗ \(target.name) has no window on screen. Use its own tools, or open_app \(target.name) to show its window.")
+                turn.failed = true
+                return .next
+            }
+            // Asked for the app it works in, Hover shows its window.
+            if (backgroundApp != nil && (call.name == "go_to_url" || opened.map { Self.normalize($0) != Self.normalize(target.name) } ?? false))
                 || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name), app: target.bundleID))
                 || [
                     "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display", Watch.name,
@@ -2727,10 +2738,9 @@ import ImageIO
                 turn.failed = true
                 return .next
             }
-            if call.name == "open_app", let backgroundTurn {
-                let app = call.args["name"] as? String ?? ""
-                guard backgroundTurn.order.mayOpen(app, used: backgroundTurn.apps) else {
-                    turn.outputs.append("✗ The user did not name \(app.prefix(40)) for this task. Go on in \(target.name), or ask them.")
+            if let app = opened, let backgroundTurn {
+                guard backgroundTurn.order.mayOpen(app, known: backgroundTurn.apps + backgroundTurn.planned) else {
+                    turn.outputs.append("✗ The user's request does not call for \(app.prefix(40)). Go on in \(target.name), or ask them.")
                     turn.failed = true
                     return .next
                 }
@@ -2838,7 +2848,7 @@ import ImageIO
         }
         if Spreadsheet.tools.contains(call.name) { return await scriptedTool(call, spreadsheetWork(call), frame: frame, &run, &turn) }
         if FinderFiles.tools.contains(call.name) { return await scriptedTool(call, finderWork(call), frame: frame, &run, &turn) }
-        if AppEvents.tools.contains(call.name) { return await scriptedTool(call, appWork(call), frame: frame, &run, &turn) }
+        if AppEvents.tools.contains(call.name) { return await appTool(call, frame: frame, &run, &turn) }
         return nil
     }
 
@@ -3361,8 +3371,9 @@ import ImageIO
     var scriptedBehind: ([String: String], BackgroundTarget) -> AppScript.Target? = AppScript.behind
     private func sheetApp() -> AppScript.Target? { executor.background.map { scriptedBehind(Spreadsheet.apps, $0) } ?? spreadsheetInFront() }
     private func finderApp() -> AppScript.Target? { executor.background.map { scriptedBehind(FinderFiles.apps, $0) } ?? finderInFront() }
-    /// Calendar, Notes, Mail…: in the background only.
-    private func eventsApp() -> AppScript.Target? { executor.background.flatMap { scriptedBehind(AppEvents.apps, $0) } }
+    var eventsInFront: () -> AppScript.Target? = { AppScript.inFront(AppEvents.apps) }
+    /// Calendar, Notes, Mail…
+    private func eventsApp() -> AppScript.Target? { executor.background.map { scriptedBehind(AppEvents.apps, $0) } ?? eventsInFront() }
 
     /// A tool that works an app through its scripting interface.
     private struct ScriptedWork {
@@ -3421,13 +3432,31 @@ import ImageIO
             run: { query, target in FinderFiles.told(call.name, try await FinderFiles.run(query, in: target)) })
     }
 
+    private func appTool(_ call: HoloClient.ToolCall, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
+        // The window may not show what was added: the same call again would add it twice.
+        let adds = OutcomeVerifier.mayChangeState(call.name) && call.name != "control_music", key = call.name + call.arguments
+        if adds, run.added.contains(key) {
+            turn.outputs.append("✗ Already done in this task, with the same words. Go on, or answer.")
+            turn.failed = true
+            return .next
+        }
+        let result = await scriptedTool(call, appWork(call), frame: frame, &run, &turn)
+        if case .next = result, !turn.failed, !turn.paused, OutcomeVerifier.mayChangeState(call.name) {
+            turn.unseen = true
+            if adds { run.added.insert(key) }
+        }
+        return result
+    }
+
     private func appWork(_ call: HoloClient.ToolCall) -> ScriptedWork {
-        let name = executor.background?.name ?? "the app"
+        let name = executor.background?.name ?? eventsApp()?.name ?? "the app", inFront = executor.background == nil
         return ScriptedWork(
             name: "appEvents", caption: (OutcomeVerifier.mayChangeState(call.name) ? "Working in " : "Reading ") + name,
             missing: "This tool belongs to another app than the one you work in.", inFront: eventsApp,
             prepare: { target in
-                guard AppEvents.tools(of: target.bundleID).contains(call.name) else { throw InputError("\(target.name) has no \(call.name).") }
+                guard AppEvents.tools(of: target.bundleID, inFront: inFront).contains(call.name) else {
+                    throw InputError("\(target.name) has no \(call.name).")
+                }
                 return (try AppEvents.query(call.name, call.args), nil)
             },
             run: { query, target in AppEvents.told(call.name, try await AppEvents.run(query, in: target)) })
@@ -4218,10 +4247,22 @@ import ImageIO
         return text
     }
 
+    /// What Holo can still use in an app that has no window on screen.
+    nonisolated static func needsNoWindow(_ tool: String, app: String?) -> Bool {
+        AppEvents.tools(of: app).contains(tool) || ["open_app", "wait", "answer", Notebook.name].contains(tool)
+    }
+
     private func stepTools(_ request: String) -> [[String: Any]] {
+        let tools = allTools(request)
+        guard let target = executor.background, target.windowless else { return tools }
+        return tools.filter { Self.needsNoWindow(($0["function"] as? [String: Any])?["name"] as? String ?? "", app: target.bundleID) }
+    }
+
+    private func allTools(_ request: String) -> [[String: Any]] {
         let tools = HoloTools.schemas(
             for: request + steerLog + Self.piskelInFront(), displays: Displays.all().count,
-            spreadsheet: sheetApp() != nil, finder: finderApp() != nil, app: eventsApp()?.bundleID)
+            spreadsheet: sheetApp() != nil, finder: finderApp() != nil, app: eventsApp()?.bundleID,
+            inFront: executor.background == nil)
         guard backgroundTurn != nil else { return tools + (takesNotes ? [Notebook.tool] : []) + liveTools() + extraTools() }
         let browser = executor.background.map { Browser.isBrowser($0.name) } ?? false
         return tools.filter {
@@ -4399,6 +4440,7 @@ import ImageIO
 
     private func startStream(_ display: CGDirectDisplayID) async {
         guard settings.stream || executor.background != nil else { return }
+        if executor.background?.windowless == true { screen?.stop(); screen = nil; backgroundWindows = nil; return }
         let app = executor.background?.pid
         if let screen, screen.running, screen.displayID == display, screen.app == app { return }
         screen?.stop()
@@ -4449,8 +4491,8 @@ import ImageIO
         let history: [Message]
         let order: BackgroundRequest
         var request: String { order.text }
-        /// The apps it has worked in, by name.
-        var apps: [String] = []
+        /// The apps it has worked in, and those its route goes on in, by name.
+        var apps: [String] = [], planned: [String] = []
         /// What the request gave, put back in the session's history with `historyRecord`.
         var result: String?
         let conversation: String
@@ -4495,7 +4537,9 @@ import ImageIO
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
             let target = try await BackgroundRequest.open(route.destination, current: order.question?.app ?? current)
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
-            guard target.available, let display = Self.display(of: target) else { return .failed(target.whyUnavailable) }
+            guard target.available, let display = Self.display(of: target) ?? (target.windowless ? Displays.working() : nil) else {
+                return .failed(target.whyUnavailable)
+            }
             executor.background = target
             executor.backgroundField = nil
             executor.focus = nil
@@ -4504,13 +4548,17 @@ import ImageIO
             AXTarget.warm(target.pid)
             observed = display
             backgroundTurn?.apps = [target.name]
+            let next = route.then.compactMap { place in place.app.map { (place, $0) } }, missing = route.then.filter { $0.app == nil }
+            backgroundTurn?.planned = next.map(\.1)
             log?.event("backgroundTurn", ["app": target.name, "report": route.report])
             emit(gen, .caption("Background · \(target.name)"))
             replyPolicy = ReplyPolicy(order.text, requestedReport: route.report)
             let instructions = """
-                This request runs in the background, in \(target.name), which is already open. Only when the request names another \
-                app to work in too, use open_app to go on there: the screenshot then shows that app. Finish in one app before the \
-                next, and note what you need from it. Never use open_app for another reason. \
+                This request runs in the background, in \(target.name), which is already open. \
+                \(next.isEmpty ? "" : "It goes on in " + next.map { "\($0.1) (\($0.0.rawValue))" }.joined(separator: ", then ") + ". ")\
+                \(missing.isEmpty ? "" : "There is no app here for \(missing.map(\.rawValue).joined(separator: ", ")): say so in your answer. ")\
+                Use open_app only to go on in an app listed here or named in the request, or to show the window of an app \
+                that has none on screen. Finish in one app before the next, and keep the facts you need from it. \
                 The background instruction controls execution only. Exclude it from search terms and typed content. \
                 For research, use the requested sources or search in a new tab and answer with the verified findings.
                 """
@@ -4519,7 +4567,7 @@ import ImageIO
             conversation = UUID().uuidString
             await startStream(display)
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
-            guard screen?.app == target.pid, executor.background == target else { return .failed(target.whyUnavailable) }
+            guard screen?.app == target.pid || target.windowless, executor.background == target else { return .failed(target.whyUnavailable) }
             let outcome = await workLoop(order.text, gen: gen, start: start, gate: nil)
             if case .answered = outcome { answeredIn = executor.background ?? target }
             if backgroundTurn?.id == turn.id {
@@ -4580,6 +4628,7 @@ import ImageIO
     private var backgroundWindows: CGRect?
 
     private func backgroundStale(_ target: BackgroundTarget) -> Bool {
+        if target.windowless { return screen != nil }
         guard let s = screen, s.running, s.app == target.pid else { return true }
         guard let now = target.windowsFrame(), let then = backgroundWindows else { return true }
         return abs(now.minX - then.minX) > 2 || abs(now.minY - then.minY) > 2 || abs(now.width - then.width) > 2 || abs(now.height - then.height) > 2
@@ -4588,12 +4637,17 @@ import ImageIO
     /// The background app's windows, from a stream framed on them (restarted when the app or its windows change).
     private func backgroundFrame(_ target: BackgroundTarget) async -> Frame? {
         guard target.available else { return nil }
+        if backgroundTurn?.apps.contains(target.name) == false { backgroundTurn?.apps.append(target.name) }
+        if target.windowless {
+            screen?.stop(); screen = nil
+            backgroundWindows = nil
+            return Frame.card(target.name, display: observed ?? CGMainDisplayID())
+        }
         if backgroundStale(target) {
             let display = Self.display(of: target) ?? observed ?? CGMainDisplayID()
             observed = display
             screen?.stop(); screen = nil
             backgroundWindows = target.windowsFrame()
-            if backgroundTurn?.apps.contains(target.name) == false { backgroundTurn?.apps.append(target.name) }
             await startStream(display)
         }
         guard !backgroundStale(target) else { return nil }
@@ -4673,7 +4727,11 @@ import ImageIO
     func describe(_ f: Frame) -> String {
         let now = Date()
         var lines = ["Now: " + now.formatted(.dateTime.weekday(.wide).year().month().day().hour().minute())]
-        if let target = executor.background {
+        if let target = executor.background, target.windowless {
+            lines.append(
+                "You work in \(target.name), in the background. It has no window on screen, so the picture shows nothing: that is normal. "
+                    + "Work with its own tools. If they cannot do it, open_app \(target.name) shows its window.")
+        } else if let target = executor.background {
             lines.append(
                 "You work in \(target.name), in the background: the screenshot shows only its windows, while the user "
                     + "keeps using their screen. A tool for the app in front works on this app's top window. Click controls and fields, type, press keys and scroll; hovering and dragging "

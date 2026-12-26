@@ -36,7 +36,7 @@ import Foundation
         }
         let web = try route(search, #"{"target":"web","app":"","report":true}"#)
         check(
-            web.destination == .web && ReplyPolicy(search, requestedReport: web.report).completion("Result") == .finished("Result"),
+            web.destination == .place(.web) && web.then.isEmpty && ReplyPolicy(search, requestedReport: web.report).completion("Result") == .finished("Result"),
             "background research surfaces the result")
         let action = "Open Notes in the background"
         let named = try route(action, #"{"target":"app","app":"Notes","report":false}"#)
@@ -45,7 +45,21 @@ import Foundation
             "simple actions stay silent")
         let current = try route("Read this window in the background", #"{"target":"current","app":"","report":true}"#)
         check(current.destination == .current, "reference to current window")
+        // No app named: Holo says what kinds of places the words call for, and Hover chooses the apps.
+        let flights = "In the background, check flights to Lisbon and write a summary document"
+        let planned = try route(flights, #"{"target":"web","app":"","report":true,"then":["document","web","document"]}"#)
+        check(planned.destination == .place(.web) && planned.then == [.document], "a general request goes through several places, each once")
+        check(
+            try route("Remind me to call Camille, in the background", #"{"target":"reminders","app":"","report":false,"then":[]}"#).destination
+                == .place(.reminders), "a place without its app's name")
+        check(BackgroundRequest.Place.web.app == "Safari" && BackgroundRequest.Place.document.app == "TextEdit", "the app of a place")
+        let order = BackgroundRequest(flights), known = ["Safari"] + planned.then.compactMap(\.app)
+        check(
+            order?.mayOpen("TextEdit", known: known) == true && order?.mayOpen("Mail", known: known) == false,
+            "the route opens its own apps, not one a page asks for")
         for invalid in [
+            #"{"target":"web","app":"","report":true,"then":["terminal"]}"#, #"{"target":"web","app":"","report":true,"then":"document"}"#,
+            #"{"target":"document","app":"Mail","report":true,"then":[]}"#,
             #"{"target":"web","app":"Notes","report":true}"#, #"{"target":"app","app":"Mail","report":false}"#,
             #"{"target":"app","app":"Note","report":true}"#, #"{"target":"app","app":"","report":false}"#,
             #"{"target":"unclear","app":"","report":false}"#, #"{"target":"desktop","app":"","report":true}"#,
@@ -74,6 +88,20 @@ import Foundation
             "no background navigation into other apps")
         check(LocalIntent.isStop("Arrête !") && LocalIntent.isStop("annule"), "French stop words")
     } catch { check(false, "background routing \(error)") }
+
+    // An app with tools of its own needs no window. Nothing else is offered then.
+    let hidden = BackgroundTarget(pid: -5, name: "Notes", bundleID: "com.apple.Notes")
+    check(
+        hidden.windowless && !BackgroundTarget(pid: -5, name: "Calculator", bundleID: "com.apple.calculator").windowless,
+        "Notes works without a window, Calculator does not")
+    check(
+        ["add_note", "open_app", "wait", "answer"].allSatisfy { Agent.needsNoWindow($0, app: "com.apple.Notes") }
+            && !["click", "write", "press_keys", "scroll", "add_event"].contains { Agent.needsNoWindow($0, app: "com.apple.Notes") },
+        "without a window, only its own tools")
+    let card = Frame.card("Notes", display: 1)
+    check(
+        card?.jpeg.isEmpty == false && card?.jpeg == Frame.card("Notes", display: 1)?.jpeg && card?.jpeg != Frame.card("Mail", display: 1)?.jpeg,
+        "a picture that says so")
 
     // Background: Chromium browsers cannot be driven there.
     check(
