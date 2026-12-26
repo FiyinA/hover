@@ -68,6 +68,7 @@ import DiveKit
         micKeys.alignment = .center
         for view in [ball, words, history, field, micKeys, mic, stop] as [NSView] { body.addSubview(view) }
         ball.frame = NSRect(x: 0, y: 0, width: Self.height, height: Self.height)
+        dress()
 
         root.find = { [weak self] in self?.target($0) }
         body.setAccessibilityElement(true)
@@ -508,6 +509,12 @@ import DiveKit
     private var moves = true
     private func wake() { awake = true; moves = true }
 
+    /// Its dots, or pixel art (`pixelArt`).
+    func dress() {
+        let pixels = Preferences.pixelArt
+        ball.pixels = pixels;
+    }
+
     /// The body, in the world.
     private var bodyFrame: CGRect {
         let h = max(Self.height - 2, s.h.x)
@@ -529,7 +536,9 @@ import DiveKit
         if before != (hovered, onField, onMicrophone) || dodge > 0 { wake() }
         let nearby = pointer.map { ramp(-hypot($0.x - s.x.x - 22, $0.y - s.y.x - 22), -70, -20) } ?? 0
         if abs(nearby - s.near.to) > 0.01, !opened { wake() }
-        ball.sphere.pointer = pointer.map { [Double($0.x - s.x.x - 22) / 18, -Double($0.y - s.y.x - 22) / 18] }
+        let toward = { [s] (p: CGPoint) in SIMD2(Double(p.x - s.x.x - 22) / 18, -Double(p.y - s.y.x - 22) / 18) }
+        ball.sphere.pointer = pointer.map(toward)
+        ball.sphere.gaze = (pointer ?? agentPoint.map(local)).map(toward)
 
         if awake {
             CATransaction.begin(); CATransaction.setDisableActions(true)
