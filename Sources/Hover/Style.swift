@@ -92,17 +92,17 @@ struct Mark {
         box = CGSize(width: whole.width * k, height: whole.height * k)
     }
 
-    /// In pixel art, `cell` the side of a square.
+    /// In pixel art, `cell` the side of a square: an upright arrow, the ball for its stem.
     init(cell: CGFloat) {
-        let drawing = Self.squares.map(Array.init), side = drawing.count
-        func part(_ ink: Character) -> CGPath { Pixels.path(cell: cell, columns: 0..<side, rows: 0..<side) { drawing[$1][$0] == ink } }
+        let drawing = Self.squares.map(Array.init), columns = drawing[0].count, rows = drawing.count
+        func part(_ ink: Character) -> CGPath { Pixels.path(cell: cell, columns: 0..<columns, rows: 0..<rows) { drawing[$1][$0] == ink } }
         tip = part("#"); ball = part("o")
-        box = CGSize(width: CGFloat(side) * cell, height: CGFloat(side) * cell)
+        box = CGSize(width: CGFloat(columns) * cell, height: CGFloat(rows) * cell)
     }
 
     private static let squares = [
-        "##..........", "####........", ".######.....", ".########...", "..#########.", "..##########",
-        "..#####.....", "...###..ooo.", "...###.ooooo", "....##.ooooo", "....##.ooooo", ".....#..ooo.",
+        "#........", "##.......", "###......", "####.....", "#####....", "######...", "#######..", "########.",
+        "#########", "###......", "##..ooo..", "#..ooooo.", "...ooooo.", "...ooooo.", "....ooo..",
     ]
 }
 
