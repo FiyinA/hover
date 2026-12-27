@@ -35,7 +35,9 @@ import DiveKit
         guard sheets[act] == nil, reading.insert(act).inserted else { return }
         Task {
             // An act that cannot be read stays in `reading`: it is not tried at every frame.
-            guard let images = await Self.images(of: act) else { return NSLog("Hover has no images for \(act.rawValue)") }
+            guard let images = await Self.images(act.rawValue, count: OrbAct.count, columns: OrbAct.columns, side: OrbAct.side) else {
+                return NSLog("Hover has no images for \(act.rawValue)")
+            }
             reading.remove(act)
             sheets[act] = images
             order.append(act)
@@ -44,15 +46,14 @@ import DiveKit
     }
 
     /// Away from the main thread. An image cut from a packed sheet would unpack all of it each time it is shown.
-    private nonisolated static func images(of act: OrbAct) async -> [CGImage]? {
-        guard let url = Bundle.main.url(forResource: act.rawValue, withExtension: "heic", subdirectory: "Acts"),
+    nonisolated static func images(_ name: String, count: Int, columns: Int, side: Int) async -> [CGImage]? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "heic", subdirectory: "Acts"),
             let source = CGImageSourceCreateWithURL(url as CFURL, nil), let packed = CGImageSourceCreateImageAtIndex(source, 0, nil),
             let sheet = unpack(packed)
         else { return nil }
-        let side = OrbAct.side
         var images: [CGImage] = []
-        for i in 0..<OrbAct.count {
-            let cell = CGRect(x: i % OrbAct.columns * side, y: i / OrbAct.columns * side, width: side, height: side)
+        for i in 0..<count {
+            let cell = CGRect(x: i % columns * side, y: i / columns * side, width: side, height: side)
             guard let image = sheet.cropping(to: cell).flatMap(unpack) else { return nil }
             images.append(image)
         }

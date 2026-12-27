@@ -1,7 +1,7 @@
 import AppKit
 import DiveKit
 
-/// The agent's hand on the mouse, and nothing else: a ring around the pointer, a wave where it presses, and a small tag that
+/// The agent's hand on the mouse, and nothing else: a ring around the pointer (or Hover's own arrow, of glass with `glassLook`), a wave where it presses, and a small tag that
 /// says what it touched.
 ///
 /// It shows only while Hover really moves the mouse; it goes as soon as the agent lets go (1.2 s without a move) or the user
@@ -28,7 +28,7 @@ import DiveKit
     func point(at quartz: CGPoint) {
         marks = false
         // With the ring, the real arrow is the one that shows.
-        let arrow = Preferences.agentPointer == "arrow"
+        let arrow = Preferences.glassLook || Preferences.agentPointer == "arrow"
         show(at: quartz, arrow: arrow)
         if arrow { SystemCursor.hidden = true }
         let work = DispatchWorkItem { [weak self] in self?.hide() }
@@ -116,7 +116,11 @@ import DiveKit
 /// What the hand looks like, in a view as large as the screen.
 private final class HandView: LayerView {
     private static let radius: CGFloat = 17
-    private let ring = CAShapeLayer(), wave = CAShapeLayer(), arrow = CALayer()
+    private let ring = CAShapeLayer(), wave = CAShapeLayer(), arrow = CALayer(), drawn = CALayer(), glass = CALayer()
+    /// The arrow of glass, its light turning: one loop, read the first time it shows.
+    private var light: [CGImage] = []
+    private var reading = false
+    private var clock: CGFloat = 0
     private let label = TagView(frame: .zero)
     /// The real arrow is ahead by less than a frame: the ring trails just enough to feel held by it.
     private let x = Spring(0, 0.12, 0.86), y = Spring(0, 0.12, 0.86)
@@ -146,8 +150,12 @@ private final class HandView: LayerView {
             shape.lineWidth = width; shape.lineJoin = .round
             // The mark has y down.
             shape.setAffineTransform(CGAffineTransform(scaleX: 1, y: -1))
-            arrow.addSublayer(shape)
+            drawn.addSublayer(shape)
         }
+        // The tip of the arrow in its image.
+        glass.anchorPoint = CGPoint(x: 0.18, y: 0.84)
+        glass.bounds = CGRect(x: 0, y: 0, width: H.Pointer.glass, height: H.Pointer.glass)
+        arrow.addSublayer(drawn); arrow.addSublayer(glass)
         arrow.shadowOpacity = 0.35; arrow.shadowRadius = 3; arrow.shadowOffset = CGSize(width: 0, height: -4)
         arrow.opacity = 0
         layer?.addSublayer(arrow)
@@ -157,11 +165,26 @@ private final class HandView: LayerView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// `jump`: it was not there. It grows where it is instead of coming from afar.
-    func go(to p: NSPoint, in visible: NSRect, arrow drawn: Bool, jump: Bool) {
+    func go(to p: NSPoint, in visible: NSRect, arrow shows: Bool, jump: Bool) {
         self.visible = visible
         if jump { x.jump(p.x); y.jump(p.y) } else { x.to = p.x; y.to = p.y }
         on.to = 1
-        arrow.isHidden = !drawn; ring.isHidden = drawn
+        arrow.isHidden = !shows; ring.isHidden = shows
+        if shows { dress() }
+    }
+
+    /// The drawn arrow stands in until the images are read.
+    private func dress() {
+        let wanted = Preferences.glassLook
+        glass.isHidden = !wanted || light.isEmpty; drawn.isHidden = !glass.isHidden
+        guard wanted, light.isEmpty, !reading else { return }
+        reading = true
+        Task {
+            guard let images = await Acts.images("pointer", count: 36, columns: 9, side: 120) else { return NSLog("Hover has no images for its pointer") }
+            light = images
+            glass.contents = images[0]
+            dress()
+        }
     }
 
     func press(saying text: String) {
@@ -193,6 +216,10 @@ private final class HandView: LayerView {
         ring.transform = shape; ring.opacity = Float(seen)
         arrow.transform = CATransform3DScale(CATransform3DRotate(CATransform3DMakeTranslation(x.x, y.x, 0), lean.x, 0, 0, 1), size, size, 1)
         arrow.opacity = Float(seen)
+        if !glass.isHidden, !Motion.still {
+            clock += dt
+            glass.contents = light[Int(clock * 15) % light.count]
+        }
 
         let k = (pressed / 0.6).clamped(0, 1), out = 1 - pow(1 - k, 3)
         wave.transform = CATransform3DScale(CATransform3DMakeTranslation(x.x, y.x, 0), 0.6 + 1.5 * out, 0.6 + 1.5 * out, 1)

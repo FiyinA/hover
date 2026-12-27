@@ -33,6 +33,8 @@ enum H {
         /// The microphone while it hears the user.
         static let spark = hex(0x7C3AED)
         static let size: CGFloat = 25, outline: CGFloat = 1.4
+        /// The image of the arrow of glass, with the room around it.
+        static let glass: CGFloat = 40
     }
 
     /// cubic-bezier(.23, 1, .32, 1): the house ease for every transition.
