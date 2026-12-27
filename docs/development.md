@@ -205,6 +205,22 @@ Where the tools help, a run takes 1 or 2 calls, against 33 to 36 without them. I
 45 obstacles on `runner` (2 runs each), and the right code for `export` in 3 or 4 calls. The pages were made for this bench, and
 the tools were improved on all but `gauge`: other pages will do worse.
 
+### Google Maps and Google Earth
+
+```bash
+bench/general/live.sh --build-only                # the prompt, the notes and the tools of the app
+node bench/maps/run.mjs                           # 22 tasks
+node bench/maps/run.mjs --holdout                 # 11 more
+node bench/maps/run.mjs --only earth --rounds 3
+```
+
+Real Holo on the real sites, in a Chrome without a window and without an account. A run is judged by the address of the page at the end,
+which says what is shown, and by the list of pins for a map of one's own. The app itself is not tested. The sites change, and Holo
+does not always answer the same: a run or two more or less means nothing.
+
+27 December 2026, one run of each task: 20 of 22, and 11 of 11 on the others. Before the notes on addresses, 8 of the first 12 tasks passed,
+in twice as many steps. The words about pins and about the side something is seen from were changed after a look at the 11.
+
 ### Background tasks and hands-free speech
 
 ```bash
