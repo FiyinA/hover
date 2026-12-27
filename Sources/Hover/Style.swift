@@ -15,6 +15,8 @@ enum H {
     /// The orb and everything that comes out of it.
     static let body = hex(0x131312)
     static let steel = hex(0x8A8A8A)
+    /// Steel, light enough to be read on glass over a white page.
+    static let mist = hex(0xB8B8B8)
     static let limestone = hex(0xE6E5E2)
     static let paper = NSColor.white
     /// Accent strokes, dots and progress on Ink.

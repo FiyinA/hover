@@ -84,11 +84,7 @@ import DiveKit
         }
         field.onCancel = { [weak self] in self?.fold() }
         field.onChange = { [weak self] in self?.wake() }
-        field.onSubmit = { [weak self] in
-            self?.fold()
-            self?.watchElsewhere()
-            self?.onSubmit?($0)
-        }
+        field.onSubmit = { [weak self] in self?.submit($0) }
         mic.action = { [weak self] in
             guard let self else { return }
             self.press()
@@ -114,6 +110,7 @@ import DiveKit
             MainActor.assumeIsolated {
                 self?.panel.takesKeys = false
                 if self?.typing == true, self?.field.isEmpty == true { self?.fold() }
+                self?.onKeysGone?()
             }
         }
     }
@@ -231,28 +228,68 @@ import DiveKit
 
     /// Opens the field for the answer to Hover's question. It takes the keyboard only after a request typed here, when the
     /// user has not typed or clicked in another app since: what they write there must not land here.
-    func typeForReply() { type(takingKeyboard: elsewhere != nil && !wentElsewhere) }
+    func typeForReply() { type(takingKeyboard: stayedHere) }
+    var stayedHere: Bool { elsewhere != nil && !wentElsewhere }
 
     private func type(takingKeyboard: Bool) {
         stopWatchingElsewhere()
         if !typing, !hovered { followMouseScreen() }
         typing = true
+        // Only one field at a time.
+        let gone = onKeysGone
+        onKeysGone = nil
+        gone?()
         wake()
-        guard takingKeyboard else { return }
-        panel.takesKeys = true
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(field.responder)
+        if takingKeyboard { takeKeys(field.responder) }
     }
 
-    /// Back to the orb: the field and the list close, and the keyboard goes back at once to the app that had it.
-    func fold() {
-        // The pointer may still be there: it opens the orb again once it has left it.
-        if typing || listed { muted = true }
-        typing = false; listed = false
+    private func takeKeys(_ responder: NSView) {
+        panel.takesKeys = true
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(responder)
+    }
+
+    /// The keyboard goes back at once to the app that had it.
+    private func giveKeysBack() {
         panel.takesKeys = false
         panel.makeFirstResponder(nil)
         // Only a window that leaves the screen gives the keyboard back.
         if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+    }
+
+    /// While a field under an answer is open: it lost the keyboard.
+    private var onKeysGone: (() -> Void)?
+
+    /// A field under an answer opens instead of the orb's own, with the keyboard or not. `gone`: it lost the keyboard, to another
+    /// app or to the orb's field.
+    func lend(_ field: RequestField, takingKeyboard: Bool, gone: @escaping () -> Void) {
+        stopWatchingElsewhere()
+        if typing || listed { typing = false; listed = false; muted = true }
+        onKeysGone = gone
+        if takingKeyboard { takeKeys(field.responder) }
+        wake()
+    }
+    func takeBack() {
+        guard onKeysGone != nil else { return }
+        onKeysGone = nil
+        giveKeysBack()
+    }
+    var hasKeys: Bool { panel.isKeyWindow }
+
+    /// A request typed here, or under an answer: the keyboard goes back to the user's app before Hover starts.
+    func submit(_ request: String) {
+        onKeysGone = nil
+        fold()
+        watchElsewhere()
+        onSubmit?(request)
+    }
+
+    /// Back to the orb: the field and the list close, and the keyboard goes back.
+    func fold() {
+        // The pointer may still be there: it opens the orb again once it has left it.
+        if typing || listed { muted = true }
+        typing = false; listed = false
+        giveKeysBack()
         wake()
     }
 
@@ -275,15 +312,20 @@ import DiveKit
     private var drops: [Drop] = []
     private var card: Drop?
 
-    /// Lets a drop fall from the orb. It takes over one that is on its way back.
-    @discardableResult func hang(_ page: DropPage) -> Drop {
-        let old = drops.first.flatMap { $0.isLive ? nil : $0 }
-        let drop = Drop(page, from: source(), taking: old)
-        if let old { old.view.removeFromSuperview(); drops.removeFirst() }
+    /// Lets a drop fall from the orb. It takes over one that is on its way back. `under`: it falls from that one instead.
+    @discardableResult func hang(_ page: DropPage, under other: Drop? = nil) -> Drop {
+        // Under it for the eye: past it when they hang down, before it when they hang up.
+        let place = other.flatMap { other in drops.firstIndex { $0 === other } }.map { opensUp ? $0 : $0 + 1 } ?? 0
+        let old = other == nil ? drops.first.flatMap { $0.isLive ? nil : $0 } : nil
+        var source = source()
+        if place > 0 { source.edge = drops[place - 1].far }
+        let drop = Drop(page, from: source, taking: old, under: other)
+        if let old { old.remove(); drops.removeFirst() }
         drop.onChange = { [weak self] in self?.wake() }
         drop.view.onDrag = { [weak self] in self?.drag(by: $0, ended: $1) }
         world.addSubview(drop.view, positioned: .below, relativeTo: body)
-        drops.insert(drop, at: 0)
+        if let bud = page.bud { world.addSubview(bud, positioned: .above, relativeTo: drop.view) }
+        drops.insert(drop, at: place)
         wake()
         return drop
     }
@@ -321,6 +363,8 @@ import DiveKit
     /// There is a task to stop.
     private var stoppable = false
     private weak var hot: HotView?
+    /// How much the pointer asks a bud to swell.
+    private var call: CGFloat = 0
     /// The user's pointer, in the world. nil: the agent has it.
     private var pointer: CGPoint?
     /// Where the agent last put the pointer, on screen.
@@ -344,7 +388,7 @@ import DiveKit
         wake()
     }
 
-    private var isPointed: (CGPoint) -> Bool { { [bodyFrame, drops] p in bodyFrame.contains(p) || drops.contains { $0.isLive && $0.frame.contains(p) } } }
+    private var isPointed: (CGPoint) -> Bool { { [bodyFrame, drops] p in bodyFrame.contains(p) || drops.contains { $0.holds(p) } } }
 
     /// The window takes every click in its frame, even where it is clear. So it takes the mouse only while the pointer is on
     /// something it shows; the rest of the time it gets no mouse events, and compares positions instead.
@@ -372,6 +416,8 @@ import DiveKit
         onMicrophone = first && (44..<77).contains(row.x)
         onField = first && row.x >= 77 && !isOnStop(row)
 
+        let call = drops.compactMap { $0.page.bud?.call(p) }.max() ?? 0
+        if call != self.call { self.call = call; wake() }
         let over = p.flatMap(target) as? HotView
         if over !== hot {
             hot?.hot = false; over?.hot = true
@@ -537,11 +583,12 @@ import DiveKit
             awake = move(dt, near: nearby)
             if due || moves { arrange() }
             CATransaction.commit()
-        } else if typing || hovered {
+        } else if typing || hovered || onKeysGone != nil {
             // Only the caret blinks.
             CATransaction.begin(); CATransaction.setDisableActions(true)
             if field.tick(dt, typing: typing, open: typing || listed) { wake() }
             field.arrange(typing: typing)
+            for drop in drops { drop.page.blink(dt) }
             CATransaction.commit()
         }
         if !Motion.still || !ball.sphere.isCalm { ball.tick(dt) }
@@ -568,17 +615,18 @@ import DiveKit
         let taken = drops.reduce(0) { $0 + $1.takes }, all = source.room
         for drop in drops {
             source.room = max(64, all - (taken - drop.takes))
-            let pointed = dodge == 0 && point.map { drop.isLive && drop.frame.insetBy(dx: -3, dy: -3).contains($0) } == true
-            if drop.tick(dt, from: source, carried: carried, pointed: pointed) { moving = true }
+            if drop.tick(dt, from: source, carried: carried, point: dodge == 0 ? point : nil) { moving = true }
             if drop.isLive { source.edge = drop.far }
             guard drop.isGone else { continue }
+            moving = true
+            if drop.under?.isLive == true { continue }
             // It is back: the sphere feels it.
             ball.sphere.kick(3)
             s.press.v += 0.8
-            moving = true
         }
         drops.removeAll(where: \.isGone)
-        moves = moving || dragStart != nil || dodge > 0
+        // The time of a drop can run out in this very frame: it still has to go.
+        moves = moving || dragStart != nil || dodge > 0 || drops.contains { !$0.isLive }
         return moves || drops.contains { $0.life != nil }
     }
 
@@ -631,7 +679,11 @@ import DiveKit
             s.x.tune(0.16, 0.8).to = dragged.x
             s.y.tune(0.16, 0.8).to = dragged.y
         } else {
-            opensUp = place.opensUpwards
+            if opensUp != place.opensUpwards {
+                opensUp.toggle()
+                // What is under another drop stays under it on the other side of the orb.
+                for i in drops.indices.dropLast() where drops[i].under === drops[i + 1] || drops[i + 1].under === drops[i] { drops.swapAt(i, i + 1) }
+            }
             // It slides left when it has no room to open.
             s.x.tune(0.42, 0.8).to = home.minX.clamped(v.minX + OrbPlace.margin, v.maxX - OrbPlace.margin - s.w.to)
             s.y.tune(0.42, 0.8).to = home.minY
@@ -689,8 +741,13 @@ import DiveKit
             CGRect(x: left, y: top, width: right - left, height: bottom - top), radius: Self.height / 2 + fat, rx: rx, ry: ry, up: up)
         let orb = outline.copy(using: &shrink) ?? outline
         var shape = orb, edge = up ? frame.minY : frame.maxY
+        var last: Drop?
         for drop in drops {
-            let skin = drop.arrange(), neck = Motion.still ? nil : Outline.neck(from: middle.x, edge: edge, to: drop.frame, up: up, gap: Drop.gap)
+            // What falls from a drop has its own thread to it.
+            let isPair = last != nil && (drop.under === last || last?.under === drop)
+            let skin = drop.arrange()
+            let neck = Motion.still || isPair ? nil : Outline.neck(from: middle.x, edge: edge, to: drop.frame, up: up, gap: Drop.gap)
+            last = drop
             if let neck { shape = shape.union(neck) }
             if neck != nil || shape.boundingBoxOfPath.intersects(drop.frame) {
                 shape = shape.union(skin)
@@ -700,6 +757,10 @@ import DiveKit
                 shape = both
             }
             if drop.isLive { edge = drop.far }
+        }
+        for drop in drops {
+            if let other = drop.under, !other.isGone, let web = Outline.web(other.frame, drop.frame, radius: Drop.radius) { shape = shape.union(web) }
+            if let bud = drop.page.bud, bud.isOut, let web = Outline.web(drop.frame, bud.place, radius: Drop.radius) { shape = shape.union(web) }
         }
         skin.show(shape, orb: orb, lit: s.edge.x.clamped(0, 1))
         world.alphaValue = 1 - gone

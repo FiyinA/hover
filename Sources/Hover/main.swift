@@ -54,7 +54,7 @@ import DiveKit
         agent.onUserPointer = { [weak self] in self?.companion.userMoved() }
         agent.onPause = { [weak self] on in self?.pause(on) }
         agent.onTurnTaken = { [weak self] in
-            self?.answerBubble.dismiss(); self?.showExample = false; self?.question = false
+            self?.answerBubble.wasSpoken(); self?.showExample = false; self?.question = false
             self?.orb.endNotice()
         }
         agent.onAnswerPreview = { [weak self] prefix in
@@ -160,7 +160,8 @@ import DiveKit
                 self.orb.say("Sign in with H to start", quiet: true, hold: 3)
                 return
             }
-            if self.agent.running { self.agent.steer(text) } else { self.agent.start(text) }
+            self.answerBubble.wasTyped()
+            if self.agent.running { self.agent.steer(text) } else { self.agent.start(text, replying: self.answerBubble.isTalk) }
         }
         prepare()  // open the connection to Holo now, not on the first request
         chooseServer()
@@ -408,12 +409,19 @@ import DiveKit
         "Blocked or interrupted by user input.": "You took the mouse or the keyboard.",
     ]
 
-    /// A question asked by keyboard is answered by keyboard: the field opens again.
+    /// A question asked by keyboard is answered by keyboard: the field opens again, under the question itself.
+    /// A conversation typed under the answers goes on there, unless the user went on to something else.
     private func openForReply() {
-        guard question, !agent.voiceActive else { return }
-        if !orb.typing { orb.typeForReply() }
+        guard question, !agent.voiceActive else {
+            if answerBubble.isTalk, orb.stayedHere { answerBubble.openField(takingKeyboard: true, passing: true) }
+            return
+        }
+        if !orb.typing, !answerBubble.openField(takingKeyboard: orb.stayedHere) { orb.typeForReply() }
         if !live { settle() }
     }
+
+    /// ⌃⌘H: the field under the answer on screen, else the one of the orb.
+    private func toggleTyping() { if !answerBubble.toggleField() { orb.toggleTyping() } }
 
     /// The orb's rest state: listening (Iris, with the voice) or the microphone off (graphite).
     private func settle(after seconds: Double = 0) {
@@ -443,8 +451,9 @@ import DiveKit
         }
     }
 
-    private func beginTask() {
-        answerBubble.taskMoved()
+    /// `acts`: Hover's hand is on the screen.
+    private func beginTask(acts: Bool = false) {
+        answerBubble.taskMoved(acts: acts)
         question = false
         let asked = agent.askedRequest
         // A new order can replace the running task: that is another story.
@@ -497,7 +506,7 @@ import DiveKit
             orb.state = thinkCount > 3 ? .planning : .thinking; orb.ink = .iris
             sayWork(Quip.pick(thinkCount > 3 ? Quip.thinkingHard : Quip.thinking, seed: seed + thinkCount))
         case .acting:
-            beginTask()
+            beginTask(acts: true)
             guard live else { break }
             if orb.state == .thinking || orb.state == .planning || orb.state == .waiting { orb.state = .working }
             orb.ink = .iris
@@ -877,7 +886,7 @@ import DiveKit
                     switch which {
                     case 2: app.stopFromShortcut()
                     case 3: app.toggleVoice()
-                    case 1: app.prepare(); app.orb.toggleTyping()
+                    case 1: app.prepare(); app.toggleTyping()
                     default: break
                     }
                 }
@@ -979,7 +988,7 @@ import DiveKit
                 try? data.write(to: TaskLog.root.appendingPathComponent("permissions.json"))
             }
             return
-        case "composer": orb.toggleTyping(); return
+        case "composer": toggleTyping(); return
         case "stop": confirm.finish(false); agent.stop("Stopped from the menu"); return
         case "run" where !scripting:
             guard let task = value("task").flatMap(LinkTask.init), NSApp.modalWindow == nil else { return }

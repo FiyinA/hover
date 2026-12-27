@@ -51,37 +51,44 @@ enum Outline {
 }
 
 /// The one material: the orb, its drops and what joins them are a single shape, with one edge and one shadow. It is Liquid
-/// Glass under a coat of Ink that keeps white text readable over a white page, and plain Ink before macOS 26.
+/// Glass, or the system's blur before macOS 26: what is behind is always blurred, never seen through as it is. The coat of Ink
+/// over it keeps white text readable over a white page.
 final class Skin: NSView {
     /// Room for the shadow around the shape.
     static let shadow: CGFloat = 32
     private let coat = CAShapeLayer(), edge = CAShapeLayer(), glow = CAShapeLayer()
-    /// Only where the glass does not cast its own.
+    /// Only where the glass does not cast its own. Kept out of the shape, which it would darken.
     private var shadows: [CAShapeLayer] = []
-    private var glass: NSView?
-    private var pour: ((CGPath) -> Void)?
+    private let around = CALayer(), hole = CAShapeLayer()
+    private let glass: NSView
+    private let pour: (CGPath) -> Void
 
     override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        appearance = NSAppearance(named: .darkAqua)
         if #available(macOS 26.0, *) {
             let form = GlassForm(), view = NSHostingView(rootView: GlassPane(form: form))
             view.sizingOptions = []
-            addSubview(view)
             glass = view
             pour = { form.path = $0 }
-            coat.fillColor = H.ink.withAlphaComponent(0.78).cgColor
         } else {
-            coat.fillColor = H.body.cgColor
+            let frost = Frost()
+            glass = frost
+            pour = { [unowned frost] in frost.pour($0) }
             shadows = [(Float(0.26), CGFloat(8), CGFloat(5)), (0.25, 1, 1)].map { opacity, radius, drop in
                 let layer = CAShapeLayer()
-                layer.fillColor = H.body.cgColor
+                layer.fillColor = nil
                 layer.shadowColor = NSColor.black.cgColor
                 layer.shadowOpacity = opacity; layer.shadowRadius = radius; layer.shadowOffset = CGSize(width: 0, height: drop)
                 return layer
             }
         }
+        super.init(frame: frame)
+        wantsLayer = true
+        appearance = NSAppearance(named: .darkAqua)
+        addSubview(glass)
+        coat.fillColor = H.ink.withAlphaComponent(0.45).cgColor
+        hole.fillRule = .evenOdd
+        around.mask = hole
+        for part in shadows { around.addSublayer(part) }
         edge.fillColor = nil; edge.lineWidth = 0.75; edge.strokeColor = NSColor(white: 1, alpha: 0.13).cgColor
         glow.fillColor = nil; glow.lineWidth = 1.25; glow.strokeColor = H.iris300.cgColor
         // Over the glass, which is a view.
@@ -89,21 +96,26 @@ final class Skin: NSView {
         over.wantsLayer = true
         over.autoresizingMask = [.width, .height]
         addSubview(over)
-        for part in parts { over.layer?.addSublayer(part) }
+        for part in [around, coat, edge, glow] { over.layer?.addSublayer(part) }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private var parts: [CAShapeLayer] { shadows + [coat, edge, glow] }
+    private var parts: [CAShapeLayer] { shadows + [hole, coat, edge, glow] }
 
     /// `lit`: how much of the Iris edge the orb shows, 0…1.
     func show(_ shape: CGPath, orb: CGPath, lit: CGFloat) {
-        for part in shadows { part.path = shape; part.shadowPath = shape }
+        if !shadows.isEmpty {
+            for part in shadows { part.shadowPath = shape }
+            let outside = CGMutablePath()
+            outside.addRect(shape.boundingBoxOfPath.insetBy(dx: -Self.shadow, dy: -Self.shadow))
+            outside.addPath(shape)
+            hole.path = outside
+        }
         coat.path = shape
         edge.path = shape
         glow.path = orb
         glow.opacity = Float(0.75 * lit)
-        guard let glass, let pour else { return }
         // No larger than what it covers: the glass samples all the screen behind it.
         let box = shape.boundingBoxOfPath.insetBy(dx: -4, dy: -4).integral
         var toBox = CGAffineTransform(translationX: -box.minX, y: -box.minY)
@@ -114,6 +126,23 @@ final class Skin: NSView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         for part in parts { part.contentsScale = window?.backingScaleFactor ?? 2 }
+    }
+}
+
+/// The blur of macOS 14 and 15, cut to the shape.
+private final class Frost: NSVisualEffectView {
+    init() {
+        super.init(frame: .zero)
+        material = .hudWindow; blendingMode = .behindWindow; state = .active
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func pour(_ path: CGPath) {
+        maskImage = NSImage(size: bounds.size, flipped: true) { _ in
+            guard let c = NSGraphicsContext.current?.cgContext else { return false }
+            c.addPath(path); c.fillPath()
+            return true
+        }
     }
 }
 
