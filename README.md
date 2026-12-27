@@ -1,17 +1,25 @@
-<p align="center">
-  <img src="Resources/HoverIcon.png" width="96" alt="">
-</p>
-
 <h1 align="center">Hover</h1>
 
-<p align="center">Control your Mac by voice or text.<br>
-Hover uses Holo models to answer questions about your screen, click and type.</p>
+<p align="center"><strong>Ask your Mac, by voice or text. It looks at the screen and does it.</strong></p>
 
 <p align="center">
   <a href="https://github.com/hcompai/hover/releases/latest"><strong>Download Hover</strong></a> ·
   <a href="docs/usage.md">User guide</a> ·
+  <a href="#how-it-works">How it works</a> ·
   <a href="docs/development.md">Build from source</a>
 </p>
+
+https://github.com/user-attachments/assets/08329759-a9ab-4cc5-8fff-41ee554b4a2c
+
+<p align="center"><sub>The launch film, with sound. Its scenes are drawn, not recorded.</sub></p>
+
+Hover sees your screen as you do, as a picture, and works it with the mouse and the keyboard. It runs on Holo 4, H's model for
+operating a computer. **No recorded script, no list of phrases to learn**: each step is decided from what is on the screen at that moment.
+
+- **Any app, any site.** The picture is enough. When an app describes its controls to macOS, Hover uses that too, to check its clicks.
+- **You can talk while it works.** Correct it, or ask it something else: it goes on.
+- **It asks before what cannot be undone.** Send, delete, buy, publish: it waits for your yes.
+- **It can stay on your Mac.** With [your own model server](docs/models.md#your-own-server) there, nothing Hover sends leaves it.
 
 ## Get started
 
@@ -19,14 +27,10 @@ You need an **Apple Silicon Mac running macOS 14 or later** and an [H account](h
 
 1. **Install Hover.** Open [Hover.dmg](https://github.com/hcompai/hover/releases/latest/download/Hover.dmg) and drag Hover into Applications.
 2. **Grant access.** Allow Accessibility, Screen Recording and Microphone during setup. Reopen the app when prompted.
-3. **Choose where the model runs.** Choose **Sign in with H** in **Model** and continue with Google in your browser. Hover saves a dedicated key on your Mac. To use an existing key, choose **Advanced**. Or choose **Your own server**: with one on this Mac, nothing Hover sends leaves it.
-4. **Choose how Hover hears you.** Connect ElevenLabs to talk in any of 15 languages, or download the voice model (483 MB, free, no account) to keep your audio on your Mac.
+3. **Choose the model.** **Sign in with H**, or give the address of **your own server**.
+4. **Choose the voice.** Connect ElevenLabs to talk in any of 15 languages, or download the voice model (483 MB, free, no account) to keep your audio on your Mac.
 
-## Your first task
-
-Open a web page, press **⌃H** and ask “What are the main points on this page?” Pause to send.
-Press **⌃H** again to turn off the microphone. Click the orb to review the task.
-It starts at the top of the screen; drag it anywhere if it covers something.
+Then open a web page, press <kbd>⌃</kbd> <kbd>H</kbd> and ask “What are the main points on this page?” Pause to send.
 
 | Shortcut | Action |
 | --- | --- |
@@ -34,172 +38,109 @@ It starts at the top of the screen; drag it anywhere if it covers something.
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>H</kbd> | Type a request |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>.</kbd> or <kbd>Esc</kbd> twice | **Stop the task** |
 
-Talk or type in English, French or [another language](docs/speech.md#languages), and change from one request to the next:
-there is nothing to set. Hover also supports [background requests](docs/usage.md#working-in-the-background).
+Hover also works [in the background](docs/usage.md#working-in-the-background), in one app, while you keep the pointer.
 
-## Privacy and control
+### Meet the octopus
 
-Hover acts on your desktop and sends requests and screenshots to the selected model.
-With [your own model server on this Mac](docs/models.md#where-your-data-goes), nothing Hover sends leaves it: no H, no cloud voice, no automatic update check.
-Keep sensitive windows out of view and supervise the task. Vault stores your keys in an encrypted file only your macOS user can read.
-Setup offers [a voice model on your Mac](docs/speech.md#on-this-mac), which keeps your audio there, or
-[ElevenLabs](docs/speech.md#connect-a-speech-account), which receives it.
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/images/readme/hears.webp" width="96" alt=""><br><sub>Hears you</sub></td>
+    <td align="center"><img src="docs/images/readme/works.webp" width="96" alt=""><br><sub>Works</sub></td>
+    <td align="center"><img src="docs/images/readme/asks.webp" width="96" alt=""><br><sub>Asks you</sub></td>
+    <td align="center"><img src="docs/images/readme/done.webp" width="96" alt=""><br><sub>Done</sub></td>
+    <td align="center"><img src="docs/images/readme/paused.webp" width="96" alt=""><br><sub>Paused</sub></td>
+    <td align="center"><img src="docs/images/readme/asleep.webp" width="96" alt=""><br><sub>Microphone off</sub></td>
+  </tr>
+</table>
 
-<details>
-<summary>Interruptions, click checks and replies</summary>
+Its arms say what Hover is doing. Turn it on in the menu: **Hover → Glass Look**.
 
-- **Taking over.** Move the pointer, scroll, click or type, and the task pauses at once. Two seconds after you let go, Hover
-  looks at the screen again and goes on. What you say or type meanwhile corrects the task.
-- **It asks first.** Before anything that cannot be undone or that reaches other people (send, delete, buy, publish, share, install,
-  accept, call, account settings), Hover stops, says what it is about to do and waits for your yes, however long it takes, even
-  if you asked for it. No countdown, no setting. See [what asks and what does not](docs/guardrails.md). Just before any click, Hover also
-  checks that the target still looks as it did in Holo's screenshot; if something moved, Holo looks again instead of clicking.
-- **Your bank, your passwords.** On a bank, tax or health record site, or in a password manager, Hover does nothing: it asks you to do the next
-  steps and goes on by itself once you have left.
-- **Orders and payments.** Hover never clicks a button that places an order or pays, nor presses return near one, until
-  it has told you the total and asked, you have said yes and nothing else, and the screen still shows that total. You
-  can ask something first ("how much is delivery?"): the order waits. One yes covers one order. This comes on top of
-  the check above and has no setting.
+## How it works
 
-- **Human checks.** A CAPTCHA, an “I'm not a robot” box or a “verify you are human” page is for you: Hover never clicks one.
-  It asks you to pass it, shows “Waiting for you”, and goes on by itself once the page has moved on. It recognises these
-  checks in English and in French.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/architecture-dark.svg">
+  <img src="docs/images/readme/architecture-light.svg" width="100%" alt="Hover looks at the live screen, Holo 4 decides from the picture, Hover checks the action, acts, and looks again. Beside this loop: the words said during a task, a memory that gets lighter, and a local eye.">
+</picture>
 
-- **Links.** A `hover://run?task=…` link never starts a task by itself: Hover shows everything the link wrote,
-  says it does not come from you, and runs it only if you click Run.
+Holo answers with actions, and each one runs as soon as it is written, while Holo is still writing the next. A few plain commands,
+such as “Open Safari” or “next tab”, need no model and run at once.
 
-- **Language.** Hover replies in the language of your request, whatever the language of the screen,
-  and can draft or translate text in the language you ask for. What it says by itself during a task is in English or French.
+### It checks a click before it makes it
 
-</details>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/click-dark.svg">
+  <img src="docs/images/readme/click-light.svg" width="100%" alt="The page moved between the screenshot and the click: Hover does not click, looks again, then clicks the right button.">
+</picture>
 
-## Reference
+A screen can move between the look and the click. Just before it presses, Hover compares the place it aims at with the screenshot
+Holo decided on. If it changed, there is no click: Holo looks again. When Holo aims a little beside a control, the click goes to the
+one that has the right name, if there is only one nearby.
 
-[Build and test](docs/development.md) · [Sites and apps tested](docs/sites.md) · [Speech options](docs/speech.md) · [Benchmarks](docs/development.md#benchmark) · [Models and your own server](docs/models.md)
+### It watches without asking the model
 
-<details>
-<summary>Models and advanced settings</summary>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/eye-dark.svg">
+  <img src="docs/images/readme/eye-light.svg" width="100%" alt="In a game of pong the Mac follows the ball by itself: 1 or 2 calls to the model in 45 seconds, against 33 to 36.">
+</picture>
 
-Hover runs on Holo 4, H's model for operating a computer, through the H Models API. There is nothing to choose: when the model
-is busy or slow to answer, Hover switches to another version of Holo 4 by itself.
-See [models and endpoints](docs/models.md) for the exact models or to use your own server.
+A model takes about a second to look: too slow for what moves, wasteful for what lasts. So Holo looks once and says what matters, and
+your Mac does the rest.
 
-## Configuration
+- **Wait:** “when the export is done, send it to me”. Hover watches that part of the screen for up to an hour, without a call.
+- **React:** Holo names the things to follow and writes a few lines of code. The Mac runs them many times a second, in a sandbox
+  without files or network. Off by default: turn on **Tools Hover Made → Let Hover Make Tools** in the menu.
 
-Run these from Terminal, then relaunch Hover. Use `defaults delete io.holodive.agent KEY`
-to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift) for the full list.
+<sub>45 s a run on pages made for this bench. It follows what glides, not what jumps from square to square. [Method and limits](docs/development.md#things-that-move-by-themselves).</sub>
 
-| `defaults write io.holodive.agent …` | Default | Purpose |
-|---|---|---|
-| `baseURL URL` | H Models API | [Your own OpenAI-compatible server](docs/models.md#your-own-server) (or `HOLO_BASE_URL=` in `.env.holo`), as in the Vault: one model, no per-minute limit, no race, and no call to H |
-| `model NAME` | `holo4-27b-hover` | The Holo 4 model asked first, or the name of a model on your own server |
-| `endpoints -dict ID URL …` | none | A model's server, e.g. `my-model http://127.0.0.1:8000/v1` (or `HOLO_ENDPOINTS=id=url,…` in `.env.holo`); a self-hosted one gets one model, no per-minute limit, no race |
-| `toolChoice auto\|required` | per server | Override the tool choice |
-| `fallbackModel NAME` | `holo4-27b` | The Holo 4 model asked next, when `model` is at its rate limit or slow to answer |
-| `thinking off\|auto\|task\|on` | `task` | Reasoning before a step. `task`: every step but the first, so the first action stays fast; a request to click something (“click Save”) reasons from the first. `auto`: only after a step that failed or changed nothing. With `auto` and `off`, a report that a check cannot confirm ends the task instead of going back to Holo |
-| `speculate -bool YES` | off | Hands-free: start the model call at a pause, before the end of your turn. Faster when the pause was the end; otherwise the call is dropped, and it counts against the per-minute limit |
-| `speechLocale en-GB` | `en-US` | The regional voice that reads English replies |
-| `spokenLanguage fr` | automatic | The only language to expect in speech (Hover → Spoken Input). Not set, each sentence is recognised in its own |
-| `silenceMs -int MS` | `550` | Base silence after a sentence. Short commands use a separate threshold. |
-| `turnSettleMs -int MS` | `400` | A spoken request acts no sooner than this after your turn ends; if you go on meanwhile, the whole sentence becomes one request |
-| `maxWidth -int PX` | `1920` | Largest width of the screenshots sent to Holo; a smaller screen is sent at one pixel per point. `1120` makes a step 0.1–0.2 s faster, but Holo misses more small text and small targets on a large screen |
-| `settle -float S` | `1.0` | Max wait for the screen to settle after actions |
-| `settleSustained -bool NO` | on | While waiting for the screen to settle, ignore only what keeps moving (a video, an ad); off, everything that changed in the 0.7 s before an action is ignored, a closing dialog included |
-| `warmRamp -bool NO` | on | Before a task, ramp the connection up with one 512 KB request the server turns down (first request of a task ~0.45 s faster from Europe) |
-| `voiceReplies -bool YES` | off | Speak answers aloud (the mic is muted meanwhile) |
-| `sileroVAD -bool NO` | on | Tell speech from music, typing and other sounds with the Silero model that comes with Hover; off, by loudness alone |
-| `smartTurn -bool YES` | off | Use the optional Smart Turn model to time the end of your turn without ElevenLabs |
-| `speechEngine elevenlabs\|gradium\|local\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | Choose the transcription engine in the Speech menu. ElevenLabs Scribe accepts browser sign-in or a key. Removing the selected speech connection restores automatic selection. See [speech options](docs/speech.md). |
-| `whisperURL URL` | `http://127.0.0.1:18004/v1` | The GPU Whisper endpoint (OpenAI-compatible `/audio/transcriptions`) |
-| `judgeRisky -bool NO` | on | Holo says what a click or a key would do before it happens; off, Hover asks you each time it would have asked Holo |
-| `touchTolerance -float PT` | `30` | Trackpad movement in half a second that counts as taking over; less is a resting hand. `0`: any movement pauses the task |
-| `touchPauses off\|touch` | on | Moving, scrolling, clicking or typing stops Hover at once, a drag or a text under way included; it goes on when you let go, from a new look at the screen. `off`: your input only delays the next action. `touch`: a finger that lands on the trackpad without moving does too (experimental) |
-| `touchResume -float S` | `2` | Seconds without your input before a task paused by `touchPauses` goes on |
-| `clickGuard -bool NO` | on | Do not click if the target changed since Holo's screenshot |
-| `liveCaptions -bool YES` | off | Show each word heard and each step in the orb's capsule, as **Hover → Show Live Captions**, instead of “Listening” and “Working” |
-| `glassLook -bool YES` | off | Draw the orb and the menu bar icon as an octopus of glass, which shows with its arms what Hover is doing, and point with an arrow of glass instead of a ring, as **Hover → Glass Look** (also in Settings → Advanced) |
-| `steadyCaption -bool NO` | on | With live captions, between two actions, keep showing the last one; "Thinking harder…" only while the model reasons |
-| `accessibility -bool NO` | on | Allow corrections to a unique, nearby control with the requested label |
-| `chromePages role\|enhanced\|off` | `role` | How Chrome is asked to show its pages to Accessibility: its basic mode, or screen reader mode (slower, can upset window managers) if fields in pages are not found |
-| `hybridControls -bool NO` | on | Bind foreground clicks to native controls and validate them again before dispatch |
-| `reuseTabs -bool NO` | on | Go to a tab that is already open for an address instead of opening it again |
-| `orderedArguments -bool NO` | on | Send tool arguments in a fixed order. Off: a random order at each launch, with which some arguments cannot be given |
-| `taskEvidence -bool NO` | on | Disable task reminders, enhanced tool guidance and local foreground edit and outcome checks |
-| `historyRecord -bool NO` | on | Where long tasks and sessions drop old steps or requests from Holo's context, leave one line per dropped tool call (its words and result), screen (its text) or request (its words and answer), and keep a background request's result in the session; measured with `bench/general/run.mjs --long` (6 long tasks: 5 passed with it, none without) |
-| `makesTools -bool YES` | off | Let Holo write its own JavaScript tools, run in a sandbox, and read pages and addresses directly (also in the menu of Hover's menu bar icon, Tools Hover Made) |
-| `background -bool YES` | off | Work in the app in front without your pointer or screen (also in the Hover menu) |
-| `addressedCheck -bool NO` | on | Hands-free: act only on sentences Holo judges said to Hover |
-| `addressedThreshold -float P` | `0.4` | Below this probability a sentence is left alone |
-| `asides -bool NO` | on | During a task, Holo sorts your words into a correction, a question answered beside the task, another task, or nothing to act on; off, word rules decide and every sentence steers |
-| `asideThreshold -float P` | `0.6` | How sure Holo must be that words are a question (or another task) before they leave the running task |
-| `hiddenApps -array ID …` | password managers | Bundle IDs of apps left out of every screenshot (also in the Hover menu, Hidden from Holo) |
-| `hiddenSites -array SITE …` | 69 password, bank, tax and health record sites | Websites whose browser window is left out of every screenshot, subdomains included (also in the menu) |
-| `hidePrivateWindows -bool NO` | on | Leave private browser windows out of every screenshot (also in the menu) |
-| `hideNotifications -bool NO` | on | Leave notifications and desktop widgets out of every screenshot (also in the menu) |
-| `checkForUpdates -bool NO` | on | When Hover opens, then once a day, ask GitHub for a newer version, and install it when Hover quits (also in Settings) |
-| `logLevel off\|metrics\|debug` | `metrics` | Task logs in `~/Library/Logs/Hover/`. `debug`, or **Hover → Record Tasks on This Mac**, also keeps your words, Holo's answers and the screenshots, for 3 days |
+### Its memory gets lighter, not shorter
 
-The `latency` event measures milliseconds from the end of your request to the first action.
-See [speech options](docs/speech.md) for the local voice model, GPU Whisper and speech detection.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/memory-dark.svg">
+  <img src="docs/images/readme/memory-light.svg" width="100%" alt="The last screenshot is whole, the two before are small, earlier ones leave their text, then one line for each step.">
+</picture>
 
-</details>
+Screenshots are heavy, and a long task has many. Hover keeps the last one sharp and lets the others fade: small, then only their
+text, read on your Mac, then one line for each step. In [six long tasks](docs/configuration.md#preferences), five passed with these lines, none without.
 
-<details>
-<summary>What each mode shares</summary>
+### You can talk while it works
 
-- With your own server, all that follows goes to it instead of H. On this Mac, nothing Hover sends leaves the Mac.
-- Desktop model requests include the request, screenshots of the display under the pointer, relevant
-  observations and any matching app preference. A native control label can accompany pointer references.
-- **Hidden from Holo.** Some windows are cut out of every screenshot on your Mac, before anything is sent, and Holo cannot
-  click or type in them. Edit the list in the menu, Hidden from Holo. By default:
-  - password managers (Passwords, Keychain Access, 1Password, Bitwarden, LastPass, KeePassXC, MacPass, Keeper, Proton Pass,
-    Enpass, NordPass);
-  - browser windows whose open tab is one of a [short list](Sources/DiveKit/Screen/HiddenSites.swift) of password, bank, tax and
-    health record sites, or the browser's own password page;
-  - private browser windows;
-  - notifications and desktop widgets.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/words-dark.svg">
+  <img src="docs/images/readme/words-light.svg" width="100%" alt="What you say during a task is sorted: a correction, a question, another task, or not for Hover.">
+</picture>
 
-  An address never opens in one of these windows: Hover opens an ordinary window for it, or tells you if it can't.
+One very short call to Holo sorts your words in 0.11 s, while the current action runs. In doubt, they are a correction.
 
-  Holo is still told which app is in front. Other banks and health sites, the titles of other tabs, and the same information in
-  a document or an email are not hidden. Checked with Safari, Chrome and Firefox; in a browser that does not give its
-  page's address to Accessibility, sites are not recognized.
-- **Background Task…** sends the typed request, available control names and toggle states, completed action
-  descriptions and any matching preference to the configured model service. Existing editable values
-  are compared locally. No screenshots are taken in this mode. Control labels may contain personal data.
-  On the hosted H service a second, one-token target check can receive the request and control list.
-- **Words said or typed during a task** go to H with the task's request and the app name to be sorted. A question asked
-  then is answered from the task's context and a fresh screenshot.
-- **Work in the Background** and one-off background requests send screenshots of the chosen app’s windows, task context
-  and request to the model. Hosted hands-free checks can send the transcript, app name
-  and previous request to H, including words ultimately classified as conversation.
-  For a one-off request, the target selection call sends only instructions and the
-  current request. Voice prediction can send a desktop observation before a late
-  background instruction is heard. Say “in the background” first to avoid this.
-- **Speech.** Parakeet transcribes on your Mac. Gradium and ElevenLabs receive the audio
-  the voice filter accepts. Selecting `whisper-gpu` sends that audio to your configured Whisper server.
-- **Updates.** When it opens, then once a day, Hover asks GitHub for its latest version, and downloads it when it is newer. Without an answer, it tries again an hour later. GitHub sees your IP address.
-- **Logs.** Task logs stay on your Mac. By default they include timings, command names and errors.
-  **Hover → Record Tasks on This Mac** also keeps your words, Holo's answers and the screenshots, for 3 days.
+## Measured
 
-</details>
+| | | How |
+| --- | --- | --- |
+| First action | **0.59 s** | Median of 6 runs, `holo4-27b`, on a test screen |
+| Your words sorted, during a task | **0.11 s** | Median of 91 |
+| An answer beside the task | **0.66 s** | Median of 20 |
+| A look at the live screen | **2 ms** | Against 52 ms for a new capture |
 
-<details>
-<summary>Source map</summary>
+They depend on the network and the load of the server. [How each was measured](docs/development.md#latency), and the
+[benches to run them again](docs/development.md#benchmark). [Sites and apps tried](docs/sites.md) lists what works, and what failed.
 
-| Path | Contents |
-|---|---|
-| `Sources/DiveKit/Model` | Holo client (streamed tool calls), Holo tools → commands, credentials, Vault, models and endpoints |
-| `Sources/DiveKit/Audio` | Ears (on-device recognition and endpointing), microphone |
-| `Sources/DiveKit/Agent` | Agent (sessions, speculation, work loop), executor, task log |
-| `Sources/DiveKit/Commands`, `Input`, `Screen` | Command parsing, keyboard and pointer input with CGEvent, screen capture with ScreenCaptureKit |
-| `Sources/Hover` | The app: companion, drawings, menus, `hover://` URLs |
-| `Sources/Hover/Orb` | The orb and what drops from it: sphere, text field, past requests, answers, questions |
-| `Sources/Hover/Setup` | Setup and Settings window: permissions, Vault, shortcuts, the Hover menu |
-| `Sources/HoverBench` | `hover-bench` |
-| `scripts` | Build, try a change (`dev.sh`), test, DMG (`dmg.sh` and `dmg/`) |
+## You stay in control
 
-</details>
+- **Your hand wins.** Move the pointer, scroll, click or type, and the task pauses at once. It goes on two seconds after you let go.
+- **It asks first.** Before it sends, deletes, buys, publishes, shares or installs, Hover says what it is about to do and waits, even if
+  you asked for it. There is no setting to turn this off. [What asks, and what does not](docs/guardrails.md).
+- **Some places are yours alone.** On a bank, tax or health record site it knows, or in a password manager, Hover does nothing and waits for you.
+  These windows, and private ones, are cut out of every screenshot before it is sent.
+- **You choose where things go.** By default your requests and screenshots go to H. [What each mode shares](docs/privacy.md).
+
+Hover acts on your real desktop, and it can be wrong. Keep sensitive windows out of view and supervise the task.
+
+## Learn more
+
+| Use it | Set it up | Build it |
+| --- | --- | --- |
+| [User guide](docs/usage.md) | [Configuration](docs/configuration.md) | [Build and test](docs/development.md) |
+| [What asks first](docs/guardrails.md) | [Models and your own server](docs/models.md) | [Source map](docs/development.md#source-map) |
+| [What Hover shares](docs/privacy.md) | [Speech and languages](docs/speech.md) | [Benchmarks](docs/development.md#benchmark) |
 
 ---
 

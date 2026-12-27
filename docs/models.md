@@ -36,7 +36,7 @@ With a server on this Mac, Hover closes everything else it could send:
 
 - no call to H: no model, sign-in or key check;
 - no ElevenLabs or Gradium, even if they are connected: your voice is transcribed by [the model on this Mac](speech.md#on-this-mac);
-- no address read by [a tool Holo made](../README.md#reference);
+- no address read by [a tool Holo made](configuration.md#preferences);
 - no automatic update check. **Check for Updates…** asks you first, then contacts GitHub once.
 
 Requests to the server ignore the proxy of the network settings, and Hover does not follow a redirection to another machine.
