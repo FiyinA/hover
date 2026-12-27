@@ -17,18 +17,36 @@ import DiveKit
         item.menu = menu
     }
 
-    /// The mark as it is, or in pixel art (`pixelArt`).
-    func dress() { item.button?.image = Self.mark(pixels: Preferences.pixelArt) }
+    /// The app's mark, or the pixel ball (`pixelArt`).
+    func dress() { item.button?.image = Preferences.pixelArt ? Self.ball() : Self.mark() }
 
     func menuNeedsUpdate(_ menu: NSMenu) { menu.items = lines() }
 
     /// The app's mark. A template image: macOS draws it light or dark to suit the menu bar.
-    static func mark(pixels: Bool) -> NSImage {
+    static func mark() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            let mark = pixels ? Mark(cell: 1) : Mark(15)
+            let mark = Mark(15)
             context.translateBy(x: bounds.midX - mark.box.width / 2, y: bounds.midY - mark.box.height / 2)
             context.addPath(mark.tip); context.addPath(mark.ball)
+            context.fillPath()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Hover"
+        return image
+    }
+
+    /// The orb in pixel art, its eyes left clear. A template image too.
+    private static func ball() -> NSImage {
+        let half = 5, eyes = [-3, -2, 1, 2]
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.translateBy(x: bounds.midX, y: bounds.midY)
+            let squares = Pixels.path(cell: 1.5, columns: -half..<half, rows: -half..<half) { x, y in
+                hypot(Double(x) + 0.5, Double(y) + 0.5) <= Double(half) && !(eyes.contains(x) && (-2...0).contains(y))
+            }
+            context.addPath(squares)
             context.fillPath()
             return true
         }
