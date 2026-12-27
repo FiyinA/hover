@@ -282,13 +282,14 @@ struct TermsPage: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 7) {
                     Image(systemName: "lock.shield.fill").font(.system(size: 15))
-                    Text("Run Hover 100% on this Mac, and nothing leaves it").font(SetupTheme.sans(15.5, .semibold))
+                    Text("Run both models on this Mac, and nothing leaves it").font(SetupTheme.sans(15.5, .semibold))
                 }
-                Text(
-                    "Choose your own model server on this Mac in step 3. No H account, no cloud voice, no update check. "
-                        + "Only the websites and apps Hover uses for you go online."
-                )
-                .font(SetupTheme.sans(12.5)).opacity(0.88).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("**Vision (VLM)**: your own model server, on this Mac. Choose it in step 3.")
+                    Text("**Speech (STT)**: the on-device model. Choose it in step 4, or only type.")
+                    Text("Only the websites and apps Hover uses for you go online.")
+                }
+                .font(SetupTheme.sans(12.5)).opacity(0.9)
             }
             .foregroundStyle(p.onAccent)
             Spacer(minLength: 0)
