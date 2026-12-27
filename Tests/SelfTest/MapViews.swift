@@ -32,6 +32,8 @@ import Foundation
     for request in ["Get directions on OpenStreetMap", "Look straight down", "What on earth is this page about?"] {
         check(!notes(request).contains("api=1") && !notes(request).contains("earth.google.com"), "no address of a map: \(request)")
     }
+    check(notes("Mets un repère sur chaque musée dans Google Earth").contains("Local KML file"), "how to make a map with pins")
+    check(!notes("Show me Rome on Google Earth").contains("KML"), "only when pins are asked for")
     let tools = HoloTools.schemas(for: "Get closer" + MapView.words("Google Earth")).compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
     check(tools.contains("zoom"), "Google Earth in front brings the zoom")
 }

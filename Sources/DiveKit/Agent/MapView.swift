@@ -37,7 +37,7 @@ enum MapView {
     /// `request`: normalized, between spaces.
     static func hints(_ request: String) -> [String] {
         func has(_ words: [String]) -> Bool { words.contains { request.contains($0) } }
-        if has([" google earth ", " earth google "]) { return [earth] }
+        if has([" google earth ", " earth google "]) { return [earth] + (has([" pin ", " pins ", " placemark", " kml "]) ? [pins] : []) }
         return has([" maps ", " map ", " street view ", " directions "]) && !has(["openstreetmap", " apple maps "]) ? [maps] : []
     }
 
@@ -65,5 +65,12 @@ enum MapView {
         It takes about 5 seconds to show: wait. If a window about news is in the way, close it. \
         If a search shows several pins or a whole region, search again with the full name in English and the country. \
         A region or a long valley has its middle anywhere: search a viewpoint or a peak in it instead.
+        """
+    private static let pins = """
+        To make a map with pins on Google Earth without an account: open the first place with its search address, press Save to project in its card, \
+        choose Local KML file, then Done. Find each next place with the search field of the page, top left (dismiss what covers it), never with an address, \
+        which would lose the names of the pins, and press Save to project again. Without a card, press the pin in the toolbar, click the place, \
+        and write its name. At the end, check in the list on the left that each place is there with its name. \
+        Save the file on the Mac only if the user asks for it.
         """
 }
