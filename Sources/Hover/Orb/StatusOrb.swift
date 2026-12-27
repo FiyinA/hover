@@ -555,11 +555,8 @@ import DiveKit
     private var moves = true
     private func wake() { awake = true; moves = true }
 
-    /// Its dots, or pixel art (`pixelArt`).
-    func dress() {
-        let pixels = Preferences.pixelArt
-        ball.pixels = pixels; mic.pixels = pixels; stop.pixels = pixels
-    }
+    /// Its dots, or glass (`glassLook`).
+    func dress() { ball.glass = Preferences.glassLook }
 
     /// The body, in the world.
     private var bodyFrame: CGRect {

@@ -221,10 +221,10 @@ public enum Preferences {
 
     public static var agentPointer: String { store.string(forKey: "agentPointer") ?? "halo" }
 
-    /// Draw the orb, its buttons, Hover's pointer and its menu bar icon in pixel art (also in the Hover menu)
-    public static var pixelArt: Bool {
-        get { store.bool(forKey: "pixelArt") }
-        set { store.set(newValue, forKey: "pixelArt") }
+    /// Draw the orb and the menu bar icon as a ball of glass with two eyes (also in the Hover menu)
+    public static var glassLook: Bool {
+        get { store.bool(forKey: "glassLook") }
+        set { store.set(newValue, forKey: "glassLook") }
     }
 
     /// Where the orb sits on the screen (set by dragging it), at the top centre until then
