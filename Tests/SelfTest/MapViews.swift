@@ -16,6 +16,10 @@ import Foundation
     }
     check(MapView.site(URL(string: "https://maps.google.fr/?q=Lyon")) == .maps, "Google Maps in another country")
 
+    check(MapView.replaces(earth, with: "https://earth.google.com/web/@45.8,6.8,4700a,15000d,35y,180h,65t,0r"), "another view of Google Earth takes its tab")
+    check(!MapView.replaces(earth, with: maps.absoluteString) && !MapView.replaces(maps, with: "https://en.wikipedia.org/wiki/Paris"), "another site does not")
+    check(!MapView.replaces(nil, with: maps.absoluteString), "nor does a map when no map is in front")
+
     func notes(_ request: String) -> String { Agent.hints(for: request).joined() }
     for request in ["Show me Lyon on Google Maps", "Show me the Louvre in Street View", "Donne-moi l’itinéraire de Lyon à Nice"] {
         check(notes(request).contains("maps/dir/?api=1") && !notes(request).contains("earth.google.com"), "the addresses of Google Maps: \(request)")

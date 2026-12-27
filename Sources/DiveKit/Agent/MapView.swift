@@ -22,6 +22,12 @@ enum MapView {
         return address
     }
 
+    /// Another view of the site in front: it takes the place of this one, not a new tab.
+    static func replaces(_ open: URL?, with address: String) -> Bool {
+        guard let site = site(open) else { return false }
+        return site == self.site(Browser.url(address))
+    }
+
     /// What the title of the window in front adds to a request such as "turn to the east".
     static func words(_ title: String?) -> String {
         let title = title?.lowercased() ?? ""
