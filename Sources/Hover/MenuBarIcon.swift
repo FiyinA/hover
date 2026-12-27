@@ -17,8 +17,8 @@ import DiveKit
         item.menu = menu
     }
 
-    /// The app's mark, or the pixel ball (`pixelArt`).
-    func dress() { item.button?.image = Preferences.pixelArt ? Self.ball() : Self.mark() }
+    /// The app's mark, or the glass ball (`glassLook`).
+    func dress() { item.button?.image = Preferences.glassLook ? Self.ball() : Self.mark() }
 
     func menuNeedsUpdate(_ menu: NSMenu) { menu.items = lines() }
 
@@ -37,17 +37,14 @@ import DiveKit
         return image
     }
 
-    /// The orb in pixel art, its eyes left clear. A template image too.
+    /// The glass ball, its eyes left clear. A template image too.
     private static func ball() -> NSImage {
-        let half = 5, eyes = [-3, -2, 1, 2]
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.translateBy(x: bounds.midX, y: bounds.midY)
-            let squares = Pixels.path(cell: 1.5, columns: -half..<half, rows: -half..<half) { x, y in
-                hypot(Double(x) + 0.5, Double(y) + 0.5) <= Double(half) && !(eyes.contains(x) && (-2...0).contains(y))
-            }
-            context.addPath(squares)
-            context.fillPath()
+            context.addEllipse(in: CGRect(x: -7.5, y: -7.5, width: 15, height: 15))
+            for x in [-3.5, 1.1] { context.addEllipse(in: CGRect(x: x, y: -2.9, width: 2.4, height: 4.4)) }
+            context.fillPath(using: .evenOdd)
             return true
         }
         image.isTemplate = true

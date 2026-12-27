@@ -162,7 +162,7 @@ public final class CABasicAnimation {
         if let cast { return cast }
         cast = sublayers?.compactMap { layer -> CGPath? in
             var t = layer.place
-            return layer.outline?.copy(using: &t)
+            return (layer.outline ?? layer.silhouette)?.copy(using: &t)
         }.reduce(CGPath?.none) { $0?.union($1) ?? $1 }
         return cast
     }

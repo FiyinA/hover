@@ -54,7 +54,7 @@ import ImageIO
         /// Prepare a dependent step during intermediate outcome verification.
         /// Opt in separately from predictions during screen settling.
         /// Screenshot width sent to the model.
-        public var maxWidth = Preferences.maxWidth  // 1120: clicks as precise as 1280 (24/30), ~150 ms faster
+        public var maxWidth = Preferences.maxWidth
         /// Screenshots kept in context (Holo is trained on 3).
         public var images = 3
         /// Keep a live capture of the display during a session (faster observations and settling).
@@ -1813,7 +1813,7 @@ import ImageIO
                 pointerHint = ControlHints.hint(probe.identity, frame: frame, pid: pid, at: cursor)
             }
         }
-        var notes0 = Self.hints(for: request + Self.piskelInFront())
+        var notes0 = Self.hints(for: request + Self.pageInFront())
         let looksOnly = LookOnly.asks(request, after: messages)
         if looksOnly { notes0.insert(LookOnly.hint, at: 0) }
         if settings.makesTools, executor.background == nil {
@@ -4110,6 +4110,7 @@ import ImageIO
             turn.pointer = pointer
             run.pointers.record(pointer)
         }
+        if call.name == "write", batch.touchedDesktop, !batch.failed { run.pointers.wrote(call.args["text"] as? String ?? "") }
         var report = batch.report.isEmpty ? "✓" : batch.report
         if checkInput, call.name == "click", !batch.failed, let witness = click.witness, witness.identity.isToggle {
             let receipt = await Task.detached(priority: .userInitiated) {
@@ -4208,7 +4209,7 @@ import ImageIO
 
     private func stepTools(_ request: String) -> [[String: Any]] {
         let tools = HoloTools.schemas(
-            for: request + steerLog + Self.piskelInFront(), displays: Displays.all().count,
+            for: request + steerLog + Self.pageInFront(), displays: Displays.all().count,
             spreadsheet: executor.background == nil && spreadsheetInFront() != nil,
             finder: executor.background == nil && finderInFront() != nil)
         guard backgroundTurn != nil else { return tools + (takesNotes ? [Notebook.tool] : []) + liveTools() + extraTools() }
@@ -4647,6 +4648,7 @@ import ImageIO
 
     /// Only an address with values to change: the browser cuts it and hides its "www.".
     nonisolated static func addressNote(_ url: URL?) -> String? {
+        if let view = MapView.address(url) { return "Full address of this page: \(view)" }
         guard let address = PageTable.address(url), address.contains("?") else { return nil }
         return "Full address of this page: \(address)"
     }
@@ -4666,8 +4668,10 @@ import ImageIO
                 "In front: \(hidden). It is hidden from you for the user's privacy: it is not in the screenshot, and you cannot "
                     + "click or type there. Open the app or page you need. If the task needs what is hidden, tell the user to do that part.")
         } else if let front = NSWorkspace.shared.frontmostApplication?.localizedName {
-            lines.append("Frontmost app: \(front)." + (Self.frontWindowTitle().map { " Window: \($0.prefix(80))." } ?? ""))
-            if givesAddress, Browser.frontmostIsBrowser, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            let title = Self.frontWindowTitle()
+            lines.append("Frontmost app: \(front)." + (title.map { " Window: \($0.prefix(80))." } ?? ""))
+            if givesAddress || Self.isMap(title ?? ""), Browser.frontmostIsBrowser,
+                let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
                 let note = Self.addressNote(BrowserTabs.page(in: pid))
             {
                 lines.append(note)
@@ -4863,6 +4867,7 @@ import ImageIO
                 "To zoom on a place (a map, an image), call zoom at that place: + and - buttons zoom on the centre and lose it. To show where the user is on Google Maps, click \"Show your location\" (the target icon, bottom right) and check with the user before granting a permission."
             )
         }
+        out += MapView.hints(t)
         if Seek.asks(request) { out.append(Seek.hint) }
         if has(["full screen", "fullscreen", "full view"]) { out.append("Full screen: ctrl+cmd+f (or the green window button).") }
         let (points, list) = draws ? (false, false) : pointsAway(t)  // read_diagram looks at the camera itself
@@ -5244,6 +5249,8 @@ import ImageIO
     /// The last pixel art painted, to change it.
     private var lastPixelArt: PixelArt?
 
+    /// What the page in front adds to the request, for its notes and its tools.
+    private nonisolated static func pageInFront() -> String { piskelInFront() + MapView.words(frontWindowTitle()) }
     /// "Add sunglasses", said in front of Piskel, is about the drawing there.
     private nonisolated static func piskelInFront() -> String {
         frontWindowTitle()?.lowercased().contains("piskel") == true ? " piskel" : ""

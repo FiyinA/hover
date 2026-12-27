@@ -48,7 +48,7 @@
             icon = TrayIcon(
                 tip: "Hover",
                 draw: { c, side, dark in
-                    guard !Preferences.pixelArt else { return Self.ball(c, side, dark ? H.paper : H.ink) }
+                    guard !Preferences.glassLook else { return Self.ball(c, side, dark ? H.paper : H.ink) }
                     let mark = Mark(side * 0.94)
                     c.translateBy(x: (side - mark.box.width) / 2, y: (side - mark.box.height) / 2)
                     c.setFillColor((dark ? H.paper : H.ink).cgColor)
@@ -57,21 +57,22 @@
                     c.addPath(mark.ball); c.fillPath()
                 }, pressed: { NSMenu(lines()).popUp() })
         }
-        /// The app's mark, or the pixel ball (`pixelArt`).
+        /// The app's mark, or the glass ball (`glassLook`).
         func dress() { icon.redraw() }
         func remove() { icon.remove() }
 
-        /// The orb in pixel art, its eyes left clear: twelve squares a side, whole pixels each.
+        /// The glass ball, its eyes left clear, as in the Mac's menu bar.
         private static func ball(_ c: CGContext, _ side: CGFloat, _ ink: NSColor) {
-            let half = 5, eyes = [-3, -2, 1, 2], cell = max(1, (side / CGFloat(2 * half)).rounded(.down))
-            c.translateBy(x: (side / 2).rounded(), y: (side / 2).rounded())
-            c.setShouldAntialias(false)
+            c.translateBy(x: side / 2, y: side / 2)
+            c.scaleBy(x: side / 16, y: side / 16)
             c.setFillColor(ink.cgColor)
-            c.addPath(
-                Pixels.path(cell: cell, columns: -half..<half, rows: -half..<half) { x, y in
-                    hypot(Double(x) + 0.5, Double(y) + 0.5) <= Double(half) && !(eyes.contains(x) && (-2...0).contains(y))
-                })
-            c.fillPath()
+            c.fillEllipse(in: CGRect(x: -7.5, y: -7.5, width: 15, height: 15))
+            c.setBlendMode(.clear); c.setLineCap(.round); c.setLineWidth(2.4)
+            for x in [-2.3, 2.3] {
+                c.move(to: CGPoint(x: x, y: -1.7)); c.addLine(to: CGPoint(x: x, y: 0.3))
+                c.strokePath()
+            }
+            c.setBlendMode(.normal)
         }
     }
 
@@ -120,7 +121,7 @@
                 NSMenuItem("Spoken Input", menu: languageMenu()),
                 NSMenuItem("Work in the Background", on: agent.settings.background) { [weak self] in self?.toggleBackground() },
                 NSMenuItem("Show Live Captions", on: live) { [weak self] in self?.toggleLiveCaptions() },
-                NSMenuItem("Pixel Art Look", on: Preferences.pixelArt) { [weak self] in self?.togglePixelArt() },
+                NSMenuItem("Glass Look", on: Preferences.glassLook) { [weak self] in self?.toggleGlassLook() },
                 NSMenuItem("Tools Hover Made", menu: madeToolsMenu()), NSMenuItem("Hidden from Holo", menu: hiddenMenu()), .separator(),
                 NSMenuItem("Uninstall Hover…") { [weak self] in self?.uninstallHover() },
             ]

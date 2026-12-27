@@ -77,9 +77,9 @@ extension AppDelegate: NSApplicationDelegate {
         let captions = NSMenuItem(title: "Show Live Captions", action: #selector(toggleLiveCaptions), keyEquivalent: "")
         captions.state = live ? .on : .off
         app.addItem(captions)
-        let pixels = NSMenuItem(title: "Pixel Art Look", action: #selector(togglePixelArt), keyEquivalent: "")
-        pixels.state = Preferences.pixelArt ? .on : .off
-        app.addItem(pixels)
+        let glass = NSMenuItem(title: "Glass Look", action: #selector(toggleGlassLook), keyEquivalent: "")
+        glass.state = Preferences.glassLook ? .on : .off
+        app.addItem(glass)
         let tools = NSMenuItem(title: "Tools Hover Made", action: nil, keyEquivalent: "")
         tools.submenu = madeToolsMenu()
         app.addItem(tools)

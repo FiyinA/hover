@@ -343,8 +343,8 @@ import DiveKit
         if agent.busy { hover(is: .working) } else { settle() }
     }
 
-    func togglePixelArt() {
-        Preferences.pixelArt.toggle()
+    func toggleGlassLook() {
+        Preferences.glassLook.toggle()
         buildMenu()
         orb.dress()
         menuBarIcon?.dress()

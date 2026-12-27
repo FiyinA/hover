@@ -33,6 +33,8 @@ enum H {
         /// The microphone while it hears the user.
         static let spark = hex(0x7C3AED)
         static let size: CGFloat = 25, outline: CGFloat = 1.4
+        /// The image of the arrow of glass, with the room around it.
+        static let glass: CGFloat = 40
     }
 
     /// cubic-bezier(.23, 1, .32, 1): the house ease for every transition.
@@ -101,19 +103,6 @@ struct Mark {
         ball = circle.copy(using: &place)!
         box = CGSize(width: whole.width * k, height: whole.height * k)
     }
-
-    /// In pixel art, `cell` the side of a square: an upright arrow, the ball for its stem.
-    init(cell: CGFloat) {
-        let drawing = Self.squares.map(Array.init), columns = drawing[0].count, rows = drawing.count
-        func part(_ ink: Character) -> CGPath { Pixels.path(cell: cell, columns: 0..<columns, rows: 0..<rows) { drawing[$1][$0] == ink } }
-        tip = part("#"); ball = part("o")
-        box = CGSize(width: CGFloat(columns) * cell, height: CGFloat(rows) * cell)
-    }
-
-    private static let squares = [
-        "#........", "##.......", "###......", "####.....", "#####....", "######...", "#######..", "########.",
-        "#########", "###......", "##..ooo..", "#..ooooo.", "...ooooo.", "...ooooo.", "....ooo..",
-    ]
 }
 
 /// A layer-backed view whose layers follow the screen's scale.

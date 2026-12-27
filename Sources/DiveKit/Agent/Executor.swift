@@ -457,8 +457,12 @@ public enum InkEvent: Sendable {
             }
             // The user's own tab stays as it was: the first address of a task opens a new tab.
             if !openedTab, Preferences.reuseTabs, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
-                // Unless Holo has just opened one itself.
-                openedTab = await Task.detached(priority: .userInitiated) { BrowserTabs.page(in: pid).map(BrowserTabs.isBlank) ?? false }.value
+                // Unless Holo has just opened one itself, or to turn the map in front.
+                openedTab =
+                    await Task.detached(priority: .userInitiated) {
+                        let page = BrowserTabs.page(in: pid)
+                        return page.map(BrowserTabs.isBlank) ?? false || MapView.replaces(page, with: address)
+                    }.value
             }
             if !openedTab { try await input.press(["cmd", "t"]); openedTab = true; try? await Task.sleep(nanoseconds: 120_000_000) }
             let browser = NSWorkspace.shared.frontmostApplication?.processIdentifier

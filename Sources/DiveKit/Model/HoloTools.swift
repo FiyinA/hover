@@ -56,7 +56,7 @@ public enum HoloTools {
         func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
         var skip: Set<String> = []
         if displays < 2 { skip.insert("look_at_display") }
-        if !has(["zoom", "map", "where i am", "image", "photo", "picture"]) { skip.insert("zoom") }
+        if !has(["zoom", "map", "google earth", "street view", "where i am", "image", "photo", "picture"]) { skip.insert("zoom") }
         if !has(["copy", "screenshot", "capture", "snapshot", "paste", "put it in"]) { skip.formUnion(["copy_part", "copy_region"]) }
         if !wantsTable(request) { skip.insert("copy_table") }
         if !has(["end", "bottom", "top"]) { skip.insert("scroll_to_end") }

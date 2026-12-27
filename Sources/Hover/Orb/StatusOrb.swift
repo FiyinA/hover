@@ -564,11 +564,8 @@ import DiveKit
     private var moves = true
     private func wake() { awake = true; moves = true }
 
-    /// Its dots, or pixel art (`pixelArt`).
-    func dress() {
-        let pixels = Preferences.pixelArt
-        ball.pixels = pixels; mic.pixels = pixels; stop.pixels = pixels
-    }
+    /// Its dots, or glass (`glassLook`).
+    func dress() { ball.glass = Preferences.glassLook }
 
     /// The body, in the world.
     private var bodyFrame: CGRect {
@@ -652,6 +649,7 @@ import DiveKit
         ball.sphere.show(shown.state)
         ball.sphere.ink = shown.ink
         ball.sphere.level = Double(voice)
+        ball.hearing = micState == .hearing
         if let words = shown.words, says { speak(words.text, words.detail, quiet: words.quiet, room: open - Self.wordsX - Self.wordsEnd) }
         if says { self.words.shimmer(shown.state == .thinking || shown.state == .planning) }
 

@@ -12,8 +12,6 @@ final class MicGlyph: HotView {
     }
     var shown = Look() { didSet { if shown != oldValue { needsDisplay = true } } }
 
-    var pixels = false { didSet { if pixels != oldValue { needsDisplay = true } } }
-
     static let side: CGFloat = 44
 
     init() {
@@ -31,20 +29,13 @@ final class MicGlyph: HotView {
         let r = 7.25 * (1 + 0.25 * shown.swell * hearing + 0.45 * away * hearing), round = CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)
         let plate = H.hex(0x2A2A28).blended(withFraction: hearing, of: H.Pointer.spark) ?? H.graphite
         c.setAlpha(max(disc, hearing))
-        if pixels {
-            c.setShouldAntialias(false)
-            c.setFillColor(H.body.cgColor); Pixels.disc(radius: r + 1, cell: 1, in: c)
-            c.setFillColor(plate.cgColor); Pixels.disc(radius: r, cell: 1, in: c)
-        } else {
-            c.setFillColor(plate.cgColor); c.fillEllipse(in: round)
-            c.setStrokeColor(H.body.cgColor); c.setLineWidth(1.5); c.strokeEllipse(in: round)
-        }
+        c.setFillColor(plate.cgColor); c.fillEllipse(in: round)
+        c.setStrokeColor(H.body.cgColor); c.setLineWidth(1.5); c.strokeEllipse(in: round)
         c.setAlpha(1)
 
         let quiet = NSColor(white: mix(150, 205, away) / 255, alpha: 1)
         let bright = shown.on ? H.iris200.blended(withFraction: hearing, of: H.paper) ?? H.paper : H.paper
         let ink = (quiet.usingColorSpace(.sRGB)?.blended(withFraction: shown.lit.clamped(0, 1), of: bright) ?? bright).cgColor
-        if pixels { return drawPixels(c, ink: ink) }
         c.scaleBy(x: max(0.1, shown.scale), y: max(0.1, shown.scale))
         c.translateBy(x: -8, y: -8)
         c.setLineCap(.round); c.setLineWidth(1.35)
@@ -68,16 +59,4 @@ final class MicGlyph: HotView {
         }
         c.endTransparencyLayer()
     }
-
-    private func drawPixels(_ c: CGContext, ink: CGColor) {
-        // Squares of half a point at least: they stay sharp while the glyph grows.
-        let cell = max(0.5, (2 * 16 * shown.scale / CGFloat(Self.squares.count)).rounded() / 2)
-        let cut = Int((shown.slash.clamped(0, 1) * CGFloat(Self.squares.count)).rounded())
-        c.setFillColor(ink)
-        Pixels.fill(Self.squares, cell: cell, in: c) { x, y in y >= cut || (x != y && x != y + 1) }
-        Pixels.fill(Self.slash, cell: cell, in: c) { _, y in y < cut }
-    }
-
-    private static let squares = ["...###...", "...###...", ".#.###.#.", ".#.###.#.", ".#.###.#.", "..#...#..", "...###...", "....#....", "...###..."]
-    private static let slash = (0..<9).map { i in String((0..<9).map { $0 == i ? "#" as Character : "." }) }
 }
