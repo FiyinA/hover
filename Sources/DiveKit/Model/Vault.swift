@@ -102,6 +102,7 @@ public enum Vault {
     public static func check(_ name: String, value: String) async -> Check {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return .refused("Empty") }
+        guard !LocalOnly.on else { return .unreachable("Not checked: everything stays on this Mac") }
         var request: URLRequest
         switch name {
         case "HOLO_API_KEY":

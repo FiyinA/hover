@@ -15,11 +15,11 @@ Hover uses Holo models to answer questions about your screen, click and type.</p
 
 ## Get started
 
-You need an **Apple Silicon Mac running macOS 14 or later** and an [H account](https://platform.hcompany.ai) with access to H Models.
+You need an **Apple Silicon Mac running macOS 14 or later** and an [H account](https://platform.hcompany.ai) with access to H Models, or [your own model server](docs/models.md#your-own-server).
 
 1. **Install Hover.** Open [Hover.dmg](https://github.com/hcompai/hover/releases/latest/download/Hover.dmg) and drag Hover into Applications.
 2. **Grant access.** Allow Accessibility, Screen Recording and Microphone during setup. Reopen the app when prompted.
-3. **Connect your H account.** Choose **Sign in with H** in **Account** and continue with Google in your browser. Hover saves a dedicated key on your Mac. To use an existing key, choose **Advanced**.
+3. **Choose where the model runs.** Choose **Sign in with H** in **Model** and continue with Google in your browser. Hover saves a dedicated key on your Mac. To use an existing key, choose **Advanced**. Or choose **Your own server**: with one on this Mac, nothing Hover sends leaves it.
 4. **Choose how Hover hears you.** Connect ElevenLabs to talk in any of 15 languages, or download the voice model (483 MB, free, no account) to keep your audio on your Mac.
 
 ## Your first task
@@ -40,6 +40,7 @@ there is nothing to set. Hover also supports [background requests](docs/usage.md
 ## Privacy and control
 
 Hover acts on your desktop and sends requests and screenshots to the selected model.
+With [your own model server on this Mac](docs/models.md#where-your-data-goes), nothing Hover sends leaves it: no H, no cloud voice, no automatic update check.
 Keep sensitive windows out of view and supervise the task. Vault stores your keys in an encrypted file only your macOS user can read.
 Setup offers [a voice model on your Mac](docs/speech.md#on-this-mac), which keeps your audio there, or
 [ElevenLabs](docs/speech.md#connect-a-speech-account), which receives it.
@@ -90,7 +91,7 @@ to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift
 
 | `defaults write io.holodive.agent …` | Default | Purpose |
 |---|---|---|
-| `baseURL URL` | H Models API | OpenAI-compatible server (or `HOLO_BASE_URL=` in `.env.holo`); a self-hosted one gets one model, no per-minute limit, no race |
+| `baseURL URL` | H Models API | [Your own OpenAI-compatible server](docs/models.md#your-own-server) (or `HOLO_BASE_URL=` in `.env.holo`), as in the Vault: one model, no per-minute limit, no race, and no call to H |
 | `model NAME` | `holo4-27b-hover` | The Holo 4 model asked first, or the name of a model on your own server |
 | `endpoints -dict ID URL …` | none | A model's server, e.g. `my-model http://127.0.0.1:8000/v1` (or `HOLO_ENDPOINTS=id=url,…` in `.env.holo`); a self-hosted one gets one model, no per-minute limit, no race |
 | `toolChoice auto\|required` | per server | Override the tool choice |
@@ -145,6 +146,7 @@ See [speech options](docs/speech.md) for the local voice model, GPU Whisper and 
 <details>
 <summary>What each mode shares</summary>
 
+- With your own server, all that follows goes to it instead of H. On this Mac, nothing Hover sends leaves the Mac.
 - Desktop model requests include the request, screenshots of the display under the pointer, relevant
   observations and any matching app preference. A native control label can accompany pointer references.
 - **Hidden from Holo.** Some windows are cut out of every screenshot on your Mac, before anything is sent, and Holo cannot

@@ -28,9 +28,12 @@ public enum Preferences {
 
     public static var credentialsFile: String? { store.string(forKey: "agent.credentialsFile") }
 
-    /// OpenAI-compatible server (or `HOLO_BASE_URL=` in `.env.holo`); a self-hosted one gets one model, no
-    /// per-minute limit, no race
-    public static var baseURL: String? { store.string(forKey: "baseURL") }
+    /// OpenAI-compatible server (or `HOLO_BASE_URL=` in `.env.holo`), as chosen in the Vault (`OwnServer`): one model, no
+    /// per-minute limit, no race, and no call to H
+    public static var baseURL: String? {
+        get { store.string(forKey: "baseURL") }
+        set { store.set(newValue, forKey: "baseURL") }
+    }
 
     /// H's server that took the key (`HServer`)
     static var server: String? {

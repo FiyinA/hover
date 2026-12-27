@@ -98,12 +98,12 @@ import DiveKit
             if !self.live { return self.paint() }
             if let back = self.workText { self.sayWork(back) } else if self.agent.voiceActive { self.settle() }
         }
-        // While the H key is missing, the orb opens on nothing and a click on it opens the Vault. The list it opens holds the
+        // While no model is set, the orb opens on nothing and a click on it opens the Vault. The list it opens holds the
         // question too: the bubble can go.
-        orb.isReady = { Credentials.holoKey() != nil }
+        orb.isReady = { Credentials.modelKey() != nil }
         orb.onOrbClick = { [weak self] in
             if let self, self.question { self.question = false; self.answerBubble.dismiss(); self.settle() }
-            guard Credentials.holoKey() == nil else { return false }
+            guard Credentials.modelKey() == nil else { return false }
             SetupWindowController.shared.showSettings(tab: .vault)
             return true
         }
@@ -155,7 +155,7 @@ import DiveKit
         // While a task runs, typing steers it instead of starting over.
         orb.onSubmit = { [weak self] text in
             guard let self, self.termsAccepted() else { return }
-            if Credentials.holoKey() == nil {
+            if Credentials.modelKey() == nil {
                 SetupWindowController.shared.showSettings(tab: .vault)
                 self.orb.say("Sign in with H to start", quiet: true, hold: 3)
                 return
@@ -173,6 +173,7 @@ import DiveKit
         // First launch, or a key or permission missing: the setup window (Granola-style permissions, the Vault).
         let setup = SetupWindowController.shared
         setup.model.onKeysChanged = { [weak self] in self?.prepare() }
+        setup.model.onServerChanged = { [weak self] in self?.serverChanged() }
         setup.model.onTermsAccepted = { [weak self] in
             self?.prepare(); self?.chooseServer(); self?.updates.refresh()
         }
@@ -204,7 +205,7 @@ import DiveKit
             setup.showSettings(tab: .permissions)
         }
         // The widget says what is missing until it is set.
-        if Credentials.holoKey() == nil {
+        if Credentials.modelKey() == nil {
             orb.say("Sign in with H", detail: "click to connect", hold: 8)
         }
         NotificationCenter.default.addObserver(forName: Vault.didChange, object: nil, queue: .main) { [weak self] notification in
@@ -684,10 +685,10 @@ import DiveKit
     /// the GPU Whisper pod once its address is set (`whisperURL`).
     static func speechEngines() -> [(id: String, title: String)] {
         var out: [(id: String, title: String)] = []
-        if CloudSpeech.hasElevenLabs { out.append(("elevenlabs", "ElevenLabs")) }
-        if Credentials.gradiumKey() != nil { out.append(("gradium", "Gradium")) }
+        if CloudSpeech.hasElevenLabs, !LocalOnly.on { out.append(("elevenlabs", "ElevenLabs")) }
+        if Credentials.gradiumKey() != nil, !LocalOnly.on { out.append(("gradium", "Gradium")) }
         out.append(("local", Parakeet.installed ? "On this Mac (Parakeet)" : "On this Mac (download…)"))
-        if Preferences.whisperURL != nil { out.append(("whisper-gpu", "Whisper large-v3 · GPU pod")) }
+        if let url = Preferences.whisperURL, LocalOnly.allows(URL(string: url)) { out.append(("whisper-gpu", "Whisper large-v3 · GPU pod")) }
         return out
     }
 
@@ -751,6 +752,20 @@ import DiveKit
     @objc func stopFromShortcut() { confirm.finish(false); agent.stop("Stop shortcut pressed") }
 
     private func prepare() { if Terms.accepted { agent.prepare() } }
+
+    /// H, or the user's own server. On this Mac, what was open to the outside closes now.
+    private func serverChanged() {
+        confirm.finish(false)
+        agent.serverChanged()
+        ScribeLink.shared.shutdown(closeActive: true)
+        if FinalWords.available { Task { _ = await FinalWords.start() } }
+        prepare()
+        chooseServer()
+        updates.refresh()
+        buildMenu()
+        guard Credentials.modelKey() != nil else { return }
+        orb.say(LocalOnly.on ? "Nothing leaves this Mac" : "Hover is ready", detail: "⌃H to talk", quiet: true, hold: 3)
+    }
 
     /// Asks again at each launch which of H's servers takes the key: the access of an account can change.
     private func chooseServer() {

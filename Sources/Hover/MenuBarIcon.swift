@@ -44,6 +44,11 @@ extension AppDelegate {
             return item
         }
         var out = Self.branch.map { [NSMenuItem(title: $0, action: nil, keyEquivalent: ""), .separator()] } ?? []
+        if LocalOnly.on {
+            let promise = NSMenuItem(title: "Nothing Leaves This Mac", action: nil, keyEquivalent: "")
+            promise.image = NSImage(systemSymbolName: "lock.shield.fill", accessibilityDescription: nil)
+            out += [promise, .separator()]
+        }
         out += [
             line("Show Hover", #selector(openBar), "h", [.control, .command]),
             line(agent.voiceActive ? "Stop Listening" : "Start Listening", #selector(toggleVoiceFromMenuBar), "h", .control),

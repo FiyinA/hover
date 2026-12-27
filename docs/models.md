@@ -13,26 +13,54 @@ There is nothing to choose. When a model is at its rate limit, refuses a request
 
 ## Your own server
 
-Hover can call any OpenAI-compatible server. For vLLM, start it with
-`--enable-auto-tool-choice --tool-call-parser qwen3_coder`, then set its address and relaunch Hover:
+Hover can run on any OpenAI-compatible server (vLLM, llama.cpp, LM Studio, MLX, Ollama…), on this Mac or on another machine.
+The model must read images and call tools. For vLLM, start it with `--enable-auto-tool-choice --tool-call-parser qwen3_coder`.
+
+In setup, or in **Hover → Settings… → Vault**, choose **Your own server**, type its address and choose **Connect**. Hover asks the
+server for its models and takes the first Holo it lists; you can pick another. A key, if the server asks for one, is kept in
+the Vault. **Use H instead** or **Disconnect** goes back to H.
+
+Hover then uses that one model, with no per-minute limit and no race between models. It never calls H, even when your server
+is down: it says so and stops.
+
+### Where your data goes
+
+| Address | What Hover sends |
+| --- | --- |
+| This Mac: `127.0.0.1`, `localhost` or `::1` | **Nothing leaves this Mac** |
+| Any other machine | Your words, screen images and screen text go to that machine, and nothing to H. Over `http`, they are not encrypted |
+
+macOS blocks `http` to a domain name: use `https`, or the IP address or `.local` name of the machine.
+
+With a server on this Mac, Hover closes everything else it could send:
+
+- no call to H: no model, sign-in or key check;
+- no ElevenLabs or Gradium, even if they are connected: your voice is transcribed by [the model on this Mac](speech.md#on-this-mac);
+- no address read by [a tool Holo made](../README.md#reference);
+- no automatic update check. **Check for Updates…** asks you first, then contacts GitHub once.
+
+Requests to the server ignore the proxy of the network settings, and Hover does not follow a redirection to another machine.
+
+Three things stay outside of this:
+
+- the websites and apps Hover uses for you are online as usual;
+- the voice model is downloaded once from Hugging Face, when you choose **Download**;
+- Hover cannot see what your server does. An address on this Mac that leads elsewhere (an SSH tunnel, a cloud model in
+  Ollama) sends your data there.
+
+### From Terminal
+
+The same settings, before Hover opens:
 
 ```bash
 defaults write io.holodive.agent baseURL http://127.0.0.1:8000/v1
 defaults write io.holodive.agent model my-model
 ```
 
-Set `HOLO_BASE_KEY` in `.env.holo` if the server asks for a key. Your H key is only sent to H.
+`HOLO_BASE_URL` and `HOLO_BASE_KEY` in `.env.holo` work too. To go back to H, delete `baseURL` and `model` with `defaults delete`.
 
-Hover then uses that one model, with no per-minute limit and no race between models. If the server cannot be
-reached or answers 404 or 5xx, calls go to the H Models API with `holo4-27b-hover` (`hFallbackModel`) for a minute.
-The task log then has a `fellBack` event.
-
-To restore the defaults:
-
-```bash
-defaults delete io.holodive.agent baseURL
-defaults delete io.holodive.agent model
-```
+`endpoints` gives one model its own server while Hover stays on H. If that server cannot be reached or answers 404 or 5xx, its calls go to
+the H Models API with `holo4-27b-hover` (`hFallbackModel`) for a minute, and the task log has a `fellBack` event.
 
 See the [benchmark guide](development.md#benchmark) and the [model evaluation suite](../bench/models/README.md)
 to compare models.
