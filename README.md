@@ -53,7 +53,7 @@ Hover also works [in the background](docs/usage.md#working-in-the-background), i
   </tr>
 </table>
 
-Its arms say what Hover is doing. Turn it on in the menu: **Hover → Glass Look**.
+Its arms say what Hover is doing. **Hover → Glass Look** in the menu turns it on or off.
 
 ## How it works
 
