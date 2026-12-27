@@ -230,7 +230,7 @@ public enum Preferences {
 
     /// Draw the orb and the menu bar icon as an octopus of glass, and point with an arrow of glass (also in the Hover menu)
     public static var glassLook: Bool {
-        get { store.bool(forKey: "glassLook") }
+        get { store.object(forKey: "glassLook") as? Bool ?? true }
         set { store.set(newValue, forKey: "glassLook") }
     }
 
