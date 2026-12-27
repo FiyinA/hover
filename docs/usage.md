@@ -177,7 +177,8 @@ background too.
 
 A long answer shows its last lines. Titles, lists, bold and code are formatted. Rest the pointer on it to read the whole answer
 (scroll a very long one); it stays until you move away. Its cross closes it.
-After a typed request, a small speech bubble beside the cross drops a text field under the answer; ⌃⌘H does the same. What you
+After a typed request, a small bead sits in the answer. Its edge swells under the pointer, and a click lets a text field fall from it;
+⌃⌘H does the same. What you
 send goes up into the orb with the answer before it, and the next answer comes down alone. The field comes back under it, unless
 you went on to another app or Hover had to click or type meanwhile; type nothing and it folds away with the answer. Esc closes it.
 Direct answers can appear as Holo writes them. Verified answers appear after the check.

@@ -319,13 +319,13 @@ import DiveKit
         let old = other == nil ? drops.first.flatMap { $0.isLive ? nil : $0 } : nil
         var source = source()
         if place > 0 { source.edge = drops[place - 1].far }
-        let drop = Drop(page, from: source, taking: old)
-        if let old { old.view.removeFromSuperview(); drops.removeFirst() }
+        let drop = Drop(page, from: source, taking: old, under: other)
+        if let old { old.remove(); drops.removeFirst() }
         drop.onChange = { [weak self] in self?.wake() }
         drop.view.onDrag = { [weak self] in self?.drag(by: $0, ended: $1) }
         world.addSubview(drop.view, positioned: .below, relativeTo: body)
+        if let bud = page.bud { world.addSubview(bud, positioned: .above, relativeTo: drop.view) }
         drops.insert(drop, at: place)
-        drop.under = other
         wake()
         return drop
     }
@@ -363,6 +363,8 @@ import DiveKit
     /// There is a task to stop.
     private var stoppable = false
     private weak var hot: HotView?
+    /// How much the pointer asks a bud to swell.
+    private var call: CGFloat = 0
     /// The user's pointer, in the world. nil: the agent has it.
     private var pointer: CGPoint?
     /// Where the agent last put the pointer, on screen.
@@ -386,7 +388,7 @@ import DiveKit
         wake()
     }
 
-    private var isPointed: (CGPoint) -> Bool { { [bodyFrame, drops] p in bodyFrame.contains(p) || drops.contains { $0.isLive && $0.frame.contains(p) } } }
+    private var isPointed: (CGPoint) -> Bool { { [bodyFrame, drops] p in bodyFrame.contains(p) || drops.contains { $0.holds(p) } } }
 
     /// The window takes every click in its frame, even where it is clear. So it takes the mouse only while the pointer is on
     /// something it shows; the rest of the time it gets no mouse events, and compares positions instead.
@@ -414,6 +416,8 @@ import DiveKit
         onMicrophone = first && (44..<77).contains(row.x)
         onField = first && row.x >= 77 && !isOnStop(row)
 
+        let call = drops.compactMap { $0.page.bud?.call(p) }.max() ?? 0
+        if call != self.call { self.call = call; wake() }
         let over = p.flatMap(target) as? HotView
         if over !== hot {
             hot?.hot = false; over?.hot = true
@@ -611,14 +615,14 @@ import DiveKit
         let taken = drops.reduce(0) { $0 + $1.takes }, all = source.room
         for drop in drops {
             source.room = max(64, all - (taken - drop.takes))
-            let pointed = dodge == 0 && point.map { drop.isLive && drop.frame.insetBy(dx: -3, dy: -3).contains($0) } == true
-            if drop.tick(dt, from: source, carried: carried, pointed: pointed) { moving = true }
+            if drop.tick(dt, from: source, carried: carried, point: dodge == 0 ? point : nil) { moving = true }
             if drop.isLive { source.edge = drop.far }
             guard drop.isGone else { continue }
+            moving = true
+            if drop.under?.isLive == true { continue }
             // It is back: the sphere feels it.
             ball.sphere.kick(3)
             s.press.v += 0.8
-            moving = true
         }
         drops.removeAll(where: \.isGone)
         // The time of a drop can run out in this very frame: it still has to go.
@@ -737,8 +741,13 @@ import DiveKit
             CGRect(x: left, y: top, width: right - left, height: bottom - top), radius: Self.height / 2 + fat, rx: rx, ry: ry, up: up)
         let orb = outline.copy(using: &shrink) ?? outline
         var shape = orb, edge = up ? frame.minY : frame.maxY
+        var last: Drop?
         for drop in drops {
-            let skin = drop.arrange(), neck = Motion.still ? nil : Outline.neck(from: middle.x, edge: edge, to: drop.frame, up: up, gap: Drop.gap)
+            // What falls from a drop has its own thread to it.
+            let isPair = last != nil && (drop.under === last || last?.under === drop)
+            let skin = drop.arrange()
+            let neck = Motion.still || isPair ? nil : Outline.neck(from: middle.x, edge: edge, to: drop.frame, up: up, gap: Drop.gap)
+            last = drop
             if let neck { shape = shape.union(neck) }
             if neck != nil || shape.boundingBoxOfPath.intersects(drop.frame) {
                 shape = shape.union(skin)
@@ -748,6 +757,10 @@ import DiveKit
                 shape = both
             }
             if drop.isLive { edge = drop.far }
+        }
+        for drop in drops {
+            if let other = drop.under, !other.isGone, let web = Outline.web(other.frame, drop.frame, radius: Drop.radius) { shape = shape.union(web) }
+            if let bud = drop.page.bud, bud.isOut, let web = Outline.web(drop.frame, bud.place, radius: Drop.radius) { shape = shape.union(web) }
         }
         skin.show(shape, orb: orb, lit: s.edge.x.clamped(0, 1))
         world.alphaValue = 1 - gone

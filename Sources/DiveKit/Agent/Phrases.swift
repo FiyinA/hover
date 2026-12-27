@@ -77,6 +77,7 @@ import Foundation
         "paused": "en pause", "Cancel": "Annuler", "Now": "Maintenant", "Paste": "Coller", "Run once": "Exécuter une fois",
         "Read this address?": "Lire cette adresse ?", "Allow": "Autoriser", "Keep this tool?": "Garder cet outil ?", "Keep": "Garder",
         "Paste a secret?": "Coller un secret ?", "Review background action": "Vérifier l’action en arrière-plan", "Reply to Hover": "Répondre à Hover",
+        "Reply": "Répondre",
         Agent.forgotten: "D’accord, j’ai oublié notre conversation. Que faut-il faire ?",
         "Stopped": "Arrêté", "Paused": "En pause", "Hit a snag": "Ça a coincé", "Couldn't finish": "Je n’ai pas pu finir",
         "Thinking…": "Je réfléchis…", "Thinking harder…": "Je réfléchis encore…", "Warming up…": "Je me prépare…", "Getting ready…": "Je me prépare…",
