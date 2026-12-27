@@ -117,6 +117,7 @@ to reset a preference. See [Preferences.swift](Sources/DiveKit/Preferences.swift
 | `touchResume -float S` | `2` | Seconds without your input before a task paused by `touchPauses` goes on |
 | `clickGuard -bool NO` | on | Do not click if the target changed since Holo's screenshot |
 | `liveCaptions -bool YES` | off | Show each word heard and each step in the orb's capsule, as **Hover → Show Live Captions**, instead of “Listening” and “Working” |
+| `pixelArt -bool YES` | off | Draw the orb, its buttons, Hover's pointer and its menu bar icon in pixel art, as **Hover → Pixel Art Look** (also in Settings → Advanced) |
 | `steadyCaption -bool NO` | on | With live captions, between two actions, keep showing the last one; "Thinking harder…" only while the model reasons |
 | `accessibility -bool NO` | on | Allow corrections to a unique, nearby control with the requested label |
 | `chromePages role\|enhanced\|off` | `role` | How Chrome is asked to show its pages to Accessibility: its basic mode, or screen reader mode (slower, can upset window managers) if fields in pages are not found |
