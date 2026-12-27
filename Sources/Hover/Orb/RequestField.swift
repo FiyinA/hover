@@ -27,7 +27,7 @@ final class RequestField: Grab, NSTextViewDelegate {
     private let text = Text(usingTextLayoutManager: false)
     private let fade = Fade()
     private let hint = NSTextField(labelWithString: "")
-    private let keys = NSTextField(labelWithString: "⌃⌘H")
+    private let keys = NSTextField(labelWithString: localWords("⌃⌘H"))
     private let caret = CALayer()
     /// The orb's field and the one under an answer share it.
     private var history: [String] {
@@ -121,21 +121,21 @@ final class RequestField: Grab, NSTextViewDelegate {
 
     func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
-        case #selector(insertNewline(_:)):
+        case .insertNewline:
             let request = view.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !request.isEmpty else { return true }
             history = Array((history.filter { $0 != request } + [request]).suffix(50))
             if !keepsWords { clear() }
             onSubmit?(request)
-        case #selector(cancelOperation(_:)):
+        case .cancelOperation:
             clear()
             onCancel?()
         // The history starts where the text ends: inside a long request, ↑/↓ move between its lines.
-        case #selector(moveUp(_:)):
+        case .moveUp:
             guard !history.isEmpty, caretIsOnEdgeLine(top: true) else { return false }
             let i = max(0, (historyIndex ?? history.count) - 1)
             historyIndex = i; write(history[i])
-        case #selector(moveDown(_:)):
+        case .moveDown:
             guard let i = historyIndex, caretIsOnEdgeLine(top: false) else { return false }
             historyIndex = i + 1 < history.count ? i + 1 : nil
             write(historyIndex.map { history[$0] } ?? "")

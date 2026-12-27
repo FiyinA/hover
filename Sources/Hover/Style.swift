@@ -45,7 +45,11 @@ enum H {
             let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         else { return }
         for url in files where url.pathExtension == "ttf" {
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            #if os(Windows)
+                registerFont(url)
+            #else
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            #endif
         }
     }
 
@@ -58,13 +62,17 @@ enum H {
         variable("Fira Code", size, weight) ?? .monospacedDigitSystemFont(ofSize: size, weight: .regular)
     }
     private static func variable(_ family: String, _ size: CGFloat, _ weight: CGFloat) -> NSFont? {
-        let wght = 0x77676874  // 'wght'
-        let desc = NSFontDescriptor(fontAttributes: [
-            .family: family,
-            NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: weight],
-        ])
-        guard let font = NSFont(descriptor: desc, size: size), font.familyName == family else { return nil }
-        return font
+        #if os(Windows)
+            return NSFont(family: family, size: size, weight: weight)
+        #else
+            let wght = 0x77676874  // 'wght'
+            let desc = NSFontDescriptor(fontAttributes: [
+                .family: family,
+                NSFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: weight],
+            ])
+            guard let font = NSFont(descriptor: desc, size: size), font.familyName == family else { return nil }
+            return font
+        #endif
     }
 }
 

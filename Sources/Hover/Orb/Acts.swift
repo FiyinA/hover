@@ -10,6 +10,13 @@ import DiveKit
     /// Since the user was last heard.
     private var silence = Double.infinity
 
+    /// Windows does not read these images without a codec of its own: there, the ball plays no scene and the pointer is the drawn arrow.
+    #if os(Windows)
+        nonisolated static let available = false
+    #else
+        nonisolated static let available = true
+    #endif
+
     init() { stage.shuffle() }
 
     var cuts: Int { stage.cuts }
@@ -17,7 +24,7 @@ import DiveKit
     var image: CGImage? { stage.act.flatMap { sheets[$0]?[stage.image] } }
 
     func tick(_ state: Sphere.State, hearing: Bool, _ dt: Double) {
-        guard !Motion.still else { return stage.leave() }
+        guard Self.available, !Motion.still else { return stage.leave() }
         silence = hearing ? 0 : silence + dt
         let wanted: OrbAct.Kind? =
             switch state {
@@ -47,8 +54,9 @@ import DiveKit
 
     /// Away from the main thread. An image cut from a packed sheet would unpack all of it each time it is shown.
     nonisolated static func images(_ name: String, count: Int, columns: Int, side: Int) async -> [CGImage]? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "heic", subdirectory: "Acts"),
-            let source = CGImageSourceCreateWithURL(url as CFURL, nil), let packed = CGImageSourceCreateImageAtIndex(source, 0, nil),
+        guard available, let url = Bundle.main.url(forResource: name, withExtension: "heic", subdirectory: "Acts"),
+            let data = try? Data(contentsOf: url), let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let packed = CGImageSourceCreateImageAtIndex(source, 0, nil),
             let sheet = unpack(packed)
         else { return nil }
         var images: [CGImage] = []

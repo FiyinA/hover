@@ -55,6 +55,7 @@ import DiveKit
         let (drop, page) = shown ?? open()
         page.replies = typed && !aside && action == nil
         page.write(reply, complete: final)
+        if final { orb.announce(reply) }
         page.action = action == nil ? nil : { [weak self] in self?.press() }
         drop.life = final && !stays && self.reply == nil ? readingTime : nil
         drop.refresh()

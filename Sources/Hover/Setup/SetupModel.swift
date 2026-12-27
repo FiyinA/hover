@@ -110,12 +110,14 @@ import SwiftUI
 
     /// Reopens Hover (Screen Recording only applies to a fresh process). Setup comes back to the page it was on.
     func relaunch() {
-        let path = Bundle.main.bundleURL.path
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.6; /usr/bin/open \"\(path)\""]
-        try? task.run()
-        NSApp.terminate(nil)
+        #if os(macOS)
+            let path = Bundle.main.bundleURL.path
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            task.arguments = ["-c", "sleep 0.6; /usr/bin/open \"\(path)\""]
+            try? task.run()
+            NSApp.terminate(nil)
+        #endif
     }
 
     // MARK: the model's server
@@ -207,7 +209,7 @@ import SwiftUI
             do {
                 try await HSignIn.connect { [weak self] in
                     self?.signIn = .finishing
-                    NSApp.activate(ignoringOtherApps: true)
+                    NSApplication.shared.activate(ignoringOtherApps: true)
                 }
                 guard !Task.isCancelled else { return }
                 signIn = .idle
@@ -216,7 +218,7 @@ import SwiftUI
                 check(id)
             } catch {
                 guard !Task.isCancelled else { return }
-                if error as? HSignIn.Failure == .denied { NSApp.activate(ignoringOtherApps: true) }
+                if error as? HSignIn.Failure == .denied { NSApplication.shared.activate(ignoringOtherApps: true) }
                 signIn = .failed((error as? HSignIn.Failure)?.errorDescription ?? "Sign-in failed. Please try again.")
             }
             loginTask = nil
@@ -258,7 +260,7 @@ import SwiftUI
             }
             elevenWaiting = false
             loginTask = nil
-            NSApp.activate(ignoringOtherApps: true)
+            NSApplication.shared.activate(ignoringOtherApps: true)
         }
     }
 

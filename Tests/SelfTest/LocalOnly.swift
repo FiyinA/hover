@@ -88,6 +88,11 @@ import Foundation
     ] as [(String, () async throws -> Void)] {
         do { try await call(); check(false, "\(what) is refused") } catch { check(error is LocalOnly.Refused, "\(what) is refused: \(error)") }
     }
+    #if os(Windows)
+        do { _ = try await Release.fetch(Release.feed, most: 1, asked: false); check(false, "an update is refused") } catch {
+            check(error is LocalOnly.Refused, "an update is refused: \(error)")
+        }
+    #endif
     check(SimulatedServer.asked().isEmpty, "nothing was asked")
 }
 
