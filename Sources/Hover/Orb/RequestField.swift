@@ -66,8 +66,8 @@ final class RequestField: Grab, NSTextViewDelegate {
         scroll.verticalScrollElasticity = .none; scroll.horizontalScrollElasticity = .none
         scroll.wantsLayer = true
         scroll.layer?.mask = fade
-        hint.font = H.sans(14, 500); hint.textColor = H.steel
-        keys.font = .systemFont(ofSize: 11, weight: .medium); keys.textColor = H.steel
+        hint.font = H.sans(14, 500); hint.textColor = H.mist
+        keys.font = .systemFont(ofSize: 11, weight: .medium); keys.textColor = H.mist
         for view in [hint, keys, scroll] as [NSView] { addSubview(view) }
         caret.backgroundColor = H.Pointer.edge.cgColor; caret.cornerRadius = 1
         layer?.addSublayer(caret)

@@ -131,7 +131,7 @@ final class CardPage: DropPage {
         self.title = Paragraph(title, H.sans(13.5, 600), H.paper)
         self.body = Paragraph(body, H.sans(13, 450), H.limestone)
         super.init(frame: .zero)
-        let (symbol, ink) = kind == .stopped ? ("hand.raised.fill", H.steel) : ("exclamationmark.triangle.fill", H.alarm)
+        let (symbol, ink) = kind == .stopped ? ("hand.raised.fill", H.mist) : ("exclamationmark.triangle.fill", H.alarm)
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
         icon.contentTintColor = ink
@@ -160,7 +160,7 @@ final class QuestionPage: DropPage {
 
     init(_ question: UserAsk.Question, answered: @escaping (Bool) -> Void) {
         text = Paragraph(question.text, H.sans(13, 500), H.paper)
-        detail = Paragraph(question.detail, H.sans(12, 450), H.steel)
+        detail = Paragraph(question.detail, H.sans(12, 450), H.mist)
         cancel = ChipButton(question.french ? "Annuler" : "Cancel") { answered(false) }
         accept = ChipButton(question.french ? "Oui" : "Yes", filled: true) { answered(true) }
         super.init(frame: .zero)
