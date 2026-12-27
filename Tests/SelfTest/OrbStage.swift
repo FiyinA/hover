@@ -26,4 +26,14 @@ func orbStageChecks() {
     check(stage.act?.kind == .working, "the next one follows without a pause")
     _ = run(&stage, 1, nil)
     check(stage.act == nil, "the ball is back within a second")
+
+    // A display frame is never exactly as long as the one before.
+    stage = OrbStage()
+    var images: [Int] = []
+    for i in 0..<240 {
+        stage.tick(i % 2 == 0 ? 0.9 / 60 : 1.1 / 60, wanted: .working) { _ in true }
+        images.append(stage.image)
+    }
+    let steps = zip(images, images.dropFirst()).map { $1 - $0 }
+    check(steps.allSatisfy { $0 == 1 || $0 == 1 - OrbAct.loops }, "at 60 frames a second, each frame shows the next image")
 }

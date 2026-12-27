@@ -319,7 +319,7 @@ final class SphereView: NSView {
         }
         let painted = glass ? acts.image ?? glassImage(scale: scale) : image(scale: scale)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        ghost.opacity = max(0, ghost.opacity - Float(dt) / 0.14)
+        ghost.opacity = max(0, ghost.opacity - Float(dt) / 0.2)
         if glass, acts.cuts != cuts {
             cuts = acts.cuts
             ghost.frame = bounds

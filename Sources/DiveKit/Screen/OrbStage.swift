@@ -16,10 +16,10 @@ public enum OrbAct: String, CaseIterable, Sendable {
     }
 
     /// The images of a sheet: it comes in, goes round, and leaves. The first and the last show the ball alone.
-    public static let rate = 30.0, enters = 27, loops = 72, leaves = 18
+    public static let rate = 60.0, enters = 54, loops = 144, leaves = 36
     public static let count = enters + loops + leaves
     /// How the images lie in the sheet, along the lines from the top.
-    public static let columns = 13, side = 88
+    public static let columns = 18, side = 88
 }
 
 /// Which act the ball plays, and where it is in it. Between two acts the ball is itself for a moment.
@@ -30,7 +30,9 @@ public struct OrbStage {
     /// Counts the jumps in the images: each needs a short fade.
     public private(set) var cuts = 0
 
-    private var place = 0.0
+    /// Between two images, so that an uneven display frame neither skips one nor shows it twice.
+    private static let start = 0.5
+    private var place = start
     private var rounds = 0
     private var pause = 0.0
     private var asked: OrbAct.Kind?
@@ -63,7 +65,7 @@ public struct OrbStage {
             self.act = next
             played.removeAll { $0 == next }
             played.append(next)
-            place = 0; rounds = 0; cuts += 1
+            place = Self.start; rounds = 0; cuts += 1
             return
         }
         let end = Double(OrbAct.enters + OrbAct.loops), before = place
@@ -72,7 +74,7 @@ public struct OrbStage {
             if wanted != act.kind {
                 // Barely begun: the ball is still nearly alone.
                 if before < Double(OrbAct.enters) / 3 { return leave() }
-                place = end; cuts += 1
+                place = end + Self.start; cuts += 1
             } else if place >= end {
                 rounds += 1
                 if rounds < Self.turns { place -= Double(OrbAct.loops) }
