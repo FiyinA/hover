@@ -30,6 +30,8 @@ is down: it says so and stops.
 | This Mac: `127.0.0.1`, `localhost` or `::1` | **Nothing leaves this Mac** |
 | Any other machine | Your words, screen images and screen text go to that machine, and nothing to H. Over `http`, they are not encrypted |
 
+macOS blocks `http` to a domain name: use `https`, or the IP address or `.local` name of the machine.
+
 With a server on this Mac, Hover closes everything else it could send:
 
 - no call to H: no model, sign-in or key check;

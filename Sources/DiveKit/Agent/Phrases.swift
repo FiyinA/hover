@@ -129,6 +129,8 @@ import Foundation
         "Your model server has a problem. Nothing was sent anywhere else.": "Votre serveur de modèle a un problème. Rien n’a été envoyé ailleurs.",
         "Your model server took too long to answer. Nothing was sent anywhere else.":
             "Votre serveur de modèle a mis trop de temps à répondre. Rien n’a été envoyé ailleurs.",
+        "macOS blocks http to a domain name. Use https, or the server’s IP address.":
+            "macOS bloque http vers un nom de domaine. Utilisez https, ou l’adresse IP du serveur.",
         "Your model server does not answer. Check that it is running. Nothing was sent anywhere else.":
             "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé. Rien n’a été envoyé ailleurs.",
         "Can’t reach H’s server. Check your connection and try again.": "Le serveur de H est injoignable. Vérifiez votre connexion et réessayez.",

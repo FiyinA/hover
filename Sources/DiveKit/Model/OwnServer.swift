@@ -42,6 +42,10 @@ public enum OwnServer {
         case failed(String)
     }
 
+    /// macOS refuses http to a domain name. An IP address, localhost and a `.local` name pass.
+    static let blockedHTTP = "macOS blocks http to a domain name. Use https, or the server’s IP address."
+    static func isBlockedHTTP(_ error: Error) -> Bool { (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection }
+
     /// Asks the server for its models. Nothing is sent but the key, if there is one.
     public static func models(at url: URL, key: String) async -> Answer {
         let session = LocalOnly.session(.ephemeral, for: url)
@@ -52,7 +56,10 @@ public enum OwnServer {
     static func models(at url: URL, key: String, send: (URLRequest) async throws -> (Data, URLResponse)) async -> Answer {
         var request = URLRequest(url: url.appendingPathComponent("models"), timeoutInterval: 10)
         if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        guard let (data, response) = try? await send(request) else { return .failed("No server answers at this address. Is it running?") }
+        let data: Data, response: URLResponse
+        do { (data, response) = try await send(request) } catch {
+            return .failed(isBlockedHTTP(error) ? blockedHTTP : "No server answers at this address. Is it running?")
+        }
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200..<300: break
         case 401, 403: return .failed("The server refused the key.")
