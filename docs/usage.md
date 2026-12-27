@@ -177,9 +177,9 @@ background too.
 
 A long answer shows its last lines. Titles, lists, bold and code are formatted. Rest the pointer on it to read the whole answer
 (scroll a very long one); it stays until you move away. Its cross closes it.
-After a typed request, a small speech bubble beside the cross opens a text field under the answer; ⌃⌘H does the same. What you
-send goes under the answer, and Hover writes the next one below. The field opens again after it, unless you went on to another
-app meanwhile. If Hover has to click or type, the conversation folds away and comes back with the answer. Esc closes the field.
+After a typed request, a small speech bubble beside the cross drops a text field under the answer; ⌃⌘H does the same. What you
+send goes up into the orb with the answer before it, and the next answer comes down alone. The field comes back under it, unless
+you went on to another app or Hover had to click or type meanwhile; type nothing and it folds away with the answer. Esc closes it.
 Direct answers can appear as Holo writes them. Verified answers appear after the check.
 Click the orb to revisit an answer after it fades: the last request is on top, and the two answers before it are
 one click away. Hover keeps them in memory only, until it quits. Turn on **Reduce Motion** in macOS to disable

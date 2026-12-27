@@ -147,23 +147,21 @@ import DiveKit
                 return
             }
             self.hover(is: .asking)
-            self.answerBubble.stepAside()  // the question says it already
+            self.answerBubble.dismiss()  // the question says it already
             self.openForReply()
             if let point = question.point { self.companion.mark(point) }
             self.confirm.ask(question) { [weak self] yes in self?.agent.asks.answer(yes) }
         }
         // While a task runs, typing steers it instead of starting over.
         orb.onSubmit = { [weak self] text in
-            guard let self else { return }
-            guard self.termsAccepted() else { return self.answerBubble.dismiss() }
+            guard let self, self.termsAccepted() else { return }
             if Credentials.holoKey() == nil {
-                self.answerBubble.dismiss()
                 SetupWindowController.shared.showSettings(tab: .vault)
                 self.orb.say("Sign in with H to start", quiet: true, hold: 3)
                 return
             }
             self.answerBubble.wasTyped()
-            if self.agent.running { self.agent.steer(text) } else { self.agent.start(text, replying: self.answerBubble.awaits) }
+            if self.agent.running { self.agent.steer(text) } else { self.agent.start(text, replying: self.answerBubble.isTalk) }
         }
         prepare()  // open the connection to Holo now, not on the first request
         chooseServer()
@@ -410,11 +408,11 @@ import DiveKit
         "Blocked or interrupted by user input.": "You took the mouse or the keyboard.",
     ]
 
-    /// A question asked by keyboard is answered by keyboard: the field opens again, under the question when the bubble holds it.
-    /// A conversation typed in the bubble goes on there, unless the user went on to something else.
+    /// A question asked by keyboard is answered by keyboard: the field opens again, under the question itself.
+    /// A conversation typed under the answers goes on there, unless the user went on to something else.
     private func openForReply() {
         guard question, !agent.voiceActive else {
-            if answerBubble.isTalk, orb.stayedHere { answerBubble.openField(takingKeyboard: true) }
+            if answerBubble.isTalk, orb.stayedHere { answerBubble.openField(takingKeyboard: true, passing: true) }
             return
         }
         if !orb.typing, !answerBubble.openField(takingKeyboard: orb.stayedHere) { orb.typeForReply() }
@@ -490,7 +488,7 @@ import DiveKit
             }
         case .listening:
             // A successful voice reply returns to listening immediately.
-            if answerBubble.isPreviewing || answerBubble.awaits { answerBubble.taskEnded() }
+            if answerBubble.isPreviewing { answerBubble.taskMoved() }
             companion.finish()
             // A shortcut, or a request taken back, ends here without an answer.
             record { $0.now = nil }
@@ -538,7 +536,7 @@ import DiveKit
         case .said: break
         case .completed:
             // No success card, bubble or synthetic "Done" in the activity list.
-            answerBubble.taskEnded()
+            answerBubble.taskMoved()
             companion.finish()
             record {
                 $0.outcome = nil; $0.failed = false; $0.now = nil

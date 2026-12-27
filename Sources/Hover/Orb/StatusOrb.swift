@@ -312,15 +312,20 @@ import DiveKit
     private var drops: [Drop] = []
     private var card: Drop?
 
-    /// Lets a drop fall from the orb. It takes over one that is on its way back.
-    @discardableResult func hang(_ page: DropPage) -> Drop {
-        let old = drops.first.flatMap { $0.isLive ? nil : $0 }
-        let drop = Drop(page, from: source(), taking: old)
+    /// Lets a drop fall from the orb. It takes over one that is on its way back. `under`: it falls from that one instead.
+    @discardableResult func hang(_ page: DropPage, under other: Drop? = nil) -> Drop {
+        // Under it for the eye: past it when they hang down, before it when they hang up.
+        let place = other.flatMap { other in drops.firstIndex { $0 === other } }.map { opensUp ? $0 : $0 + 1 } ?? 0
+        let old = other == nil ? drops.first.flatMap { $0.isLive ? nil : $0 } : nil
+        var source = source()
+        if place > 0 { source.edge = drops[place - 1].far }
+        let drop = Drop(page, from: source, taking: old)
         if let old { old.view.removeFromSuperview(); drops.removeFirst() }
         drop.onChange = { [weak self] in self?.wake() }
         drop.view.onDrag = { [weak self] in self?.drag(by: $0, ended: $1) }
         world.addSubview(drop.view, positioned: .below, relativeTo: body)
-        drops.insert(drop, at: 0)
+        drops.insert(drop, at: place)
+        drop.under = other
         wake()
         return drop
     }
@@ -579,7 +584,7 @@ import DiveKit
             CATransaction.begin(); CATransaction.setDisableActions(true)
             if field.tick(dt, typing: typing, open: typing || listed) { wake() }
             field.arrange(typing: typing)
-            for drop in drops { drop.blink(dt) }
+            for drop in drops { drop.page.blink(dt) }
             CATransaction.commit()
         }
         if !Motion.still || !ball.sphere.isCalm { ball.tick(dt) }
@@ -670,7 +675,11 @@ import DiveKit
             s.x.tune(0.16, 0.8).to = dragged.x
             s.y.tune(0.16, 0.8).to = dragged.y
         } else {
-            opensUp = place.opensUpwards
+            if opensUp != place.opensUpwards {
+                opensUp.toggle()
+                // What is under another drop stays under it on the other side of the orb.
+                for i in drops.indices.dropLast() where drops[i].under === drops[i + 1] || drops[i + 1].under === drops[i] { drops.swapAt(i, i + 1) }
+            }
             // It slides left when it has no room to open.
             s.x.tune(0.42, 0.8).to = home.minX.clamped(v.minX + OrbPlace.margin, v.maxX - OrbPlace.margin - s.w.to)
             s.y.tune(0.42, 0.8).to = home.minY

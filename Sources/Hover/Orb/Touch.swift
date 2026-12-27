@@ -139,3 +139,27 @@ final class CloseCross: HotView {
         path.stroke()
     }
 }
+
+/// Goes on from an answer: a small speech bubble beside the cross, as quiet as it.
+final class ReplyGlyph: HotView {
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: CloseCross.side, height: CloseCross.side))
+        describe(Phrases.shown("Reply to Hover"))
+        toolTip = Phrases.shown("Reply to Hover") + "  ⌃⌘H"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if hot {
+            H.paper.withAlphaComponent(0.18).setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+        }
+        let middle = NSPoint(x: 10.2, y: 9.7), path = NSBezierPath()
+        path.appendArc(withCenter: middle, radius: 4.3, startAngle: 168, endAngle: 102 + 360)
+        path.line(to: NSPoint(x: middle.x - 4.3, y: middle.y + 4.3))
+        path.close()
+        path.lineWidth = 1.4; path.lineJoinStyle = .round
+        H.paper.withAlphaComponent(hot ? 1 : 0.5).setStroke()
+        path.stroke()
+    }
+}

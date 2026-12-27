@@ -18,6 +18,108 @@ private final class Paragraph: NSTextField {
     }
 }
 
+/// An answer as it is written, with its cross. After a typed request, a glyph beside it opens a field under the answer.
+final class ReplyPage: DropPage {
+    private static let left: CGFloat = 16, top: CGFloat = 12, lines: CGFloat = 8
+    let answer = AnswerPage()
+    let cross = CloseCross()
+    let glyph = ReplyGlyph()
+    /// The user can go on from here with the keyboard, and is not doing so yet.
+    var replies = false { didSet { if replies != oldValue { dirty = true } } }
+    var replying = false
+    private let hint = Spring(0, 0.3, 1)
+    private var right: CGFloat { replies ? 38 + CloseCross.side + 4 : 38 }
+    /// The last word is on screen.
+    var onWritten: (() -> Void)?
+    /// What a press does, for those who cannot click it.
+    var action: (() -> Void)? { didSet { setAccessibilityRole(action == nil ? .group : .button) } }
+    private var text = "", complete = false, width: CGFloat = 0, dirty = false, told = false
+
+    init(onClose: @escaping () -> Void, onReply: @escaping () -> Void) {
+        super.init(frame: .zero)
+        for view in [answer, cross, glyph] as [NSView] { addSubview(view) }
+        answer.setFrameOrigin(NSPoint(x: Self.left, y: Self.top))
+        cross.action = onClose
+        glyph.action = onReply
+        glyph.alphaValue = 0
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func write(_ text: String, complete: Bool) { self.text = text; self.complete = complete; dirty = true }
+
+    override func fit(width: CGFloat, room: CGFloat) -> NSSize {
+        if dirty || width != self.width {
+            // The first word waits for the drop to be out of the orb.
+            answer.write(text, complete: complete, width: width - Self.left - right, after: 0.28)
+            dirty = false; self.width = width
+            setAccessibilityLabel(answer.plain)
+        }
+        let written = answer.written
+        let size = NSSize(width: max(64, written.width + Self.left + right), height: written.height + 2 * Self.top)
+        cross.setFrameOrigin(NSPoint(x: size.width - 9 - CloseCross.side, y: cross.frame.minY))
+        glyph.setFrameOrigin(NSPoint(x: cross.frame.minX - 4 - CloseCross.side, y: glyph.frame.minY))
+        return size
+    }
+    override var folded: CGFloat? { Self.lines * AnswerPage.line + 2 * Self.top }
+    override var showsEnd: Bool { true }
+    override var isDone: Bool { !dirty && answer.isWritten }
+    /// The buttons stay on the first line shown, at the right edge of the drop.
+    override func scrolled(to y: CGFloat) {
+        for button in [cross, glyph] as [NSView] { button.setFrameOrigin(NSPoint(x: button.frame.minX, y: y + Self.top)) }
+    }
+    override func hurry() { if complete, !dirty { answer.finish() } }
+    override func tick(_ dt: CGFloat) -> Bool {
+        let writes = answer.tick(dt)
+        hint.to = replies && !replying && isDone ? 1 : 0
+        let turns = Motion.step([hint], dt)
+        glyph.alphaValue = hint.x.clamped(0, 1)
+        if isDone, !told {
+            told = true
+            // Not from inside a frame: it may open the field.
+            DispatchQueue.main.async { [weak self] in self?.onWritten?() }
+        }
+        return writes || turns
+    }
+    override func target(_ p: NSPoint) -> NSView? {
+        if cross.frame.insetBy(dx: -2, dy: -4).contains(p) { return cross }
+        return hint.x > 0.5 && glyph.frame.insetBy(dx: -4, dy: -4).contains(p) ? glyph : nil
+    }
+    override func accessibilityPerformPress() -> Bool { action?(); return action != nil }
+}
+
+/// Where the user goes on from an answer: a small drop under it, as wide as its words.
+final class FieldPage: DropPage {
+    private static let pad: CGFloat = 4, least: CGFloat = 150
+    let field = RequestField("Reply to Hover")
+
+    init() {
+        super.init(frame: .zero)
+        addSubview(field)
+        field.placeholder = "Reply to Hover"
+        field.keepsWords = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func fit(width: CGFloat, room: CGFloat) -> NSSize {
+        let most = width - 2 * Self.pad, height = RequestField.height + field.extra(width: most)
+        // Some room ahead of the caret: the next letter does not wait for the drop to widen.
+        let size = NSSize(width: min(most, max(Self.least, field.natural + (field.isEmpty ? 0 : 22))), height: height)
+        field.frame = NSRect(origin: NSPoint(x: Self.pad, y: Self.pad), size: size)
+        return NSSize(width: size.width + 2 * Self.pad, height: height + 2 * Self.pad)
+    }
+    override func tick(_ dt: CGFloat) -> Bool {
+        let moves = field.tick(dt, typing: true, open: true)
+        field.arrange(typing: true)
+        return moves
+    }
+    override func blink(_ dt: CGFloat) { _ = tick(dt) }
+    override func target(_ p: NSPoint) -> NSView? {
+        field.target(NSPoint(x: p.x - field.frame.minX, y: p.y - field.frame.minY), typing: true)
+    }
+}
+
 /// Why a task stopped or failed.
 final class CardPage: DropPage {
     private static let pad: CGFloat = 14, head: CGFloat = 26

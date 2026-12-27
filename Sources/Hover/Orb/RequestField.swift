@@ -14,21 +14,14 @@ final class RequestField: Grab, NSTextViewDelegate {
     var onCancel: (() -> Void)?
     /// The text changed: its height may have too.
     var onChange: (() -> Void)?
+    /// What is sent stays in it: it leaves with its words.
+    var keepsWords = false
 
     static let line: CGFloat = 20
     /// A long request wraps and the field grows to this many lines, then the text scrolls.
     static let maxLines = 6
     static let height: CGFloat = 28
-    static let left: CGFloat = 12, top: CGFloat = 4
-    /// How its words look, in it and once they are sent.
-    static var ink: [NSAttributedString.Key: Any] {
-        let style = NSMutableParagraphStyle(), font = H.sans(14, 500)
-        style.minimumLineHeight = line; style.maximumLineHeight = line
-        return [
-            .font: font, .foregroundColor: H.paper, .paragraphStyle: style,
-            .baselineOffset: ((line - font.ascender + font.descender) / 2).rounded(.down),
-        ]
-    }
+    private static let left: CGFloat = 12, top: CGFloat = 4
 
     private let scroll = NSScrollView()
     private let text = Text(usingTextLayoutManager: false)
@@ -51,8 +44,14 @@ final class RequestField: Grab, NSTextViewDelegate {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Self.height / 2; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
-        text.typingAttributes = Self.ink
-        text.defaultParagraphStyle = Self.ink[.paragraphStyle] as? NSParagraphStyle
+        let line = NSMutableParagraphStyle()
+        line.minimumLineHeight = Self.line; line.maximumLineHeight = Self.line
+        let font = H.sans(14, 500)
+        text.typingAttributes = [
+            .font: font, .foregroundColor: H.paper, .paragraphStyle: line,
+            .baselineOffset: ((Self.line - font.ascender + font.descender) / 2).rounded(.down),
+        ]
+        text.defaultParagraphStyle = line
         text.isRichText = false; text.importsGraphics = false; text.allowsUndo = true
         text.drawsBackground = false; text.insertionPointColor = .clear; text.focusRingType = .none
         text.textContainerInset = .zero; text.textContainer?.lineFragmentPadding = 0
@@ -109,6 +108,11 @@ final class RequestField: Grab, NSTextViewDelegate {
         return CGFloat(min(Self.maxLines, max(1, lines)) - 1) * Self.line
     }
 
+    /// The width that shows its words, or its placeholder, without wrapping them.
+    var natural: CGFloat {
+        2 * Self.left + (isEmpty ? ceil(hint.fittingSize.width) + 4 : ceil(text.attributedString().size().width))
+    }
+
     private var lines: Int {
         guard let layout = text.layoutManager, let container = text.textContainer else { return 1 }
         layout.ensureLayout(for: container)
@@ -121,8 +125,8 @@ final class RequestField: Grab, NSTextViewDelegate {
             let request = view.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !request.isEmpty else { return true }
             history = Array((history.filter { $0 != request } + [request]).suffix(50))
+            if !keepsWords { clear() }
             onSubmit?(request)
-            clear()
         case #selector(cancelOperation(_:)):
             clear()
             onCancel?()

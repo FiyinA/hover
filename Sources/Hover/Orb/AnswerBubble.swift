@@ -2,15 +2,13 @@ import AppKit
 import DiveKit
 
 /// The answer to the current question, in a drop under the orb. It is written word by word and folds back once there was time
-/// to read it; the orb keeps it in its list. The pointer unfolds it, its cross closes it. After a typed request the user can go on
-/// under it: the drop then stays, with what was said before.
+/// to read it; the orb keeps it in its list. The pointer unfolds it, its cross closes it. After a typed request the user can go
+/// on from it: a small field drops from it, what they send goes up into the orb, and only the next answer comes down.
 @MainActor final class AnswerBubble {
     /// The user closed it.
     var onClose: (() -> Void)?
     /// The last word of a final reply is on screen.
     var onWritten: (() -> Void)?
-    /// The last request came from the keyboard, not from the voice.
-    private var typed = true
 
     private let orb: StatusOrb
     private var shown: (drop: Drop, page: ReplyPage)?
@@ -24,15 +22,15 @@ import DiveKit
     private(set) var aside = false
     /// It waits for the user, not for its time.
     private var stays = false
-    /// The words sent from it, until their answer is there. They come back above it if the bubble had to go meanwhile.
-    private var asked: String?
+    /// The last request came from the keyboard, not from the voice.
+    private var typed = true
+    /// The field under it.
+    private var reply: (drop: Drop, field: RequestField)?
+    /// The last request was sent from under an answer, and Hover only had to talk since.
+    private(set) var isTalk = false
 
-    var isPreviewing: Bool { shown != nil && !final && !text.isEmpty }
+    var isPreviewing: Bool { shown != nil && !final }
     var isFree: Bool { shown == nil || action != nil }
-    /// It shows what the user sent from it, and its answer is still to come.
-    var awaits: Bool { shown != nil && asked != nil && !aside }
-    /// The conversation went on in it.
-    var isTalk: Bool { shown?.page.isTalk == true }
 
     init(under orb: StatusOrb) { self.orb = orb }
 
@@ -40,13 +38,13 @@ import DiveKit
     /// sentence a second time. `stays`: a question, until the user answers.
     func update(_ answer: String, final: Bool, aside: Bool = false, stays: Bool = false, action: (() -> Void)? = nil) {
         let reply = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !reply.isEmpty else { if awaits, !final { page?.write("", complete: false) } else { dismiss() }; return }
+        guard !reply.isEmpty else { dismiss(); return }
         if let closed {
             let same = reply.utf8.starts(with: closed.utf8)
             self.closed = same && !final ? closed : nil
             if same { return }
         }
-        if awaits, aside { stepAside() } else if !awaits, self.final || self.aside != aside || !reply.utf8.starts(with: text.utf8) { leave() }
+        if self.final || self.aside != aside || !reply.utf8.starts(with: text.utf8) { leave() }
         text = reply
         self.final = final
         self.aside = aside
@@ -56,12 +54,11 @@ import DiveKit
         page.replies = typed && !aside && action == nil
         page.write(reply, complete: final)
         page.action = action == nil ? nil : { [weak self] in self?.press() }
-        if final, !aside { asked = nil }
-        drop.life = final && !stays && !page.typing ? min(30, 4.5 + CGFloat(reply.count) / 20) : nil
+        drop.life = final && !stays && self.reply == nil ? readingTime : nil
         drop.refresh()
     }
 
-    private var page: ReplyPage? { shown?.page }
+    private var readingTime: CGFloat { min(30, 4.5 + CGFloat(text.count) / 20) }
 
     private func open() -> (drop: Drop, page: ReplyPage) {
         let page = ReplyPage(
@@ -73,16 +70,9 @@ import DiveKit
             guard let self, self.shown?.page === page, !self.aside else { return }
             self.onWritten?()
         }
-        if let asked, !aside { page.begin(with: asked) }
         let drop = orb.hang(page)
         drop.onClick = { [weak self] in self?.press() }
         drop.onEnd = { [weak self] in self?.close() }
-        page.field.onSubmit = { [weak self] in self?.send($0) }
-        page.field.onCancel = { [weak self] in self?.closeField() }
-        page.field.onChange = { [weak drop] in drop?.refresh() }
-        page.field.onClick = { [weak self] _ in self?.openField(takingKeyboard: true) }
-        page.field.onDrag = { [weak orb] in orb?.drag(by: $0, ended: $1) }
-        page.field.onMenu = { [weak orb] in orb?.onMenu?() }
         shown = (drop, page)
         return (drop, page)
     }
@@ -94,20 +84,19 @@ import DiveKit
     }
 
     private func close() {
-        // Before the first word, it only gets out of the way: the answer still comes.
-        let rest = final || text.isEmpty ? nil : text
+        let rest = final ? nil : text
         dismiss()
         closed = rest
     }
 
     func dismiss() {
-        asked = nil
+        isTalk = false
         leave()
     }
 
     private func leave() {
+        shutField()
         closed = nil
-        if shown?.page.typing == true { orb.takeBack() }
         shown?.drop.close()
         shown = nil
         text = ""
@@ -117,76 +106,81 @@ import DiveKit
         action = nil
     }
 
-    // MARK: the conversation
-
-    /// Opens the field under the answer. False when the user cannot go on from it.
-    @discardableResult func openField(takingKeyboard: Bool) -> Bool {
-        guard let (drop, page) = shown, final, page.replies else { return false }
-        page.openField()
-        drop.life = nil
-        orb.lend(page.field, takingKeyboard: takingKeyboard) { [weak self, weak page] in
-            guard let self, let page, self.shown?.page === page else { return }
-            // Words not sent yet stay where they are, unless the orb's own field opened.
-            if page.field.isEmpty || self.orb.typing { self.closeField() }
-        }
-        drop.refresh()
-        return true
+    /// The task moved on: its own answer goes, one given beside it stays for its reading time. `acts`: Hover's hand is on the
+    /// screen, and the user may be too when it ends. The field then waits to be asked for.
+    func taskMoved(acts: Bool = false) {
+        if acts { isTalk = false }
+        if !aside { leave() }
     }
 
-    func closeField() {
-        guard let (drop, page) = shown, page.typing else { return }
-        page.closeField()
-        orb.takeBack()
-        // It was read already.
-        drop.life = stays ? nil : 4.5
-        drop.refresh()
-    }
+    // MARK: going on from it
 
-    /// ⌃⌘H: opens the field, or gives the keyboard back. False: no answer here to go on from.
-    func toggleField() -> Bool {
-        guard !orb.typing, let page else { return false }
-        guard page.typing, orb.hasKeys else { return openField(takingKeyboard: true) }
-        closeField()
-        return true
-    }
-
-    private func send(_ words: String) {
-        guard let (drop, page) = shown else { return }
-        page.send(words)
-        drop.life = nil
-        drop.takeFoot()
-        text = ""; final = false; stays = false
-        asked = words
-        orb.submit(words)
-    }
-
-    // MARK: the task
-
-    /// A request typed here or in the orb's field.
-    func wasTyped() {
-        typed = true
-        if !awaits { asked = nil }
-    }
-    /// The user spoke: what follows is said, not typed.
+    func wasTyped() { typed = true }
+    /// What follows words said is said too.
     func wasSpoken() {
         dismiss()
         typed = false
     }
 
-    /// The task moved on: its own answer goes, one given beside it stays for its reading time. What was sent from here stays with
-    /// its conversation, until Hover's hand needs the screen.
-    func taskMoved(acts: Bool = false) {
-        guard shown != nil, !aside else { return }
-        guard awaits else { return dismiss() }
-        if acts { return stepAside() }
-        guard !text.isEmpty else { return }
-        text = ""
-        page?.write("", complete: false)
+    /// Lets the field fall from the answer. False when the user cannot go on from it. `passing`: nobody asked for it, so it goes
+    /// with the answer if nothing is typed.
+    @discardableResult func openField(takingKeyboard: Bool, passing: Bool = false) -> Bool {
+        guard let (drop, page) = shown, final, page.replies else { return false }
+        page.hurry()
+        page.replying = true
+        drop.life = passing ? readingTime + 6 : nil
+        let field = reply?.field ?? hangField(under: drop)
+        orb.lend(field, takingKeyboard: takingKeyboard) { [weak self, weak field] in
+            guard let self, let field, self.reply?.field === field else { return }
+            // Words not sent yet stay where they are, unless the orb's own field opened.
+            if field.isEmpty || self.orb.typing { self.closeField() }
+        }
+        return true
     }
 
-    /// It goes, and comes back with the answer.
-    func stepAside() { if awaits { leave() } else { dismiss() } }
+    private func hangField(under answer: Drop) -> RequestField {
+        let page = FieldPage(), field = page.field, drop = orb.hang(page, under: answer)
+        field.onSubmit = { [weak self] in self?.send($0) }
+        field.onCancel = { [weak self] in self?.closeField() }
+        field.onChange = { [weak drop, weak answer, weak field] in
+            if field?.isEmpty == false { answer?.life = nil }
+            drop?.refresh()
+        }
+        field.onClick = { [weak self] _ in self?.openField(takingKeyboard: true) }
+        field.onDrag = { [weak orb] in orb?.drag(by: $0, ended: $1) }
+        field.onMenu = { [weak orb] in orb?.onMenu?() }
+        reply = (drop, field)
+        return field
+    }
 
-    /// The task is over without an answer.
-    func taskEnded() { if aside { asked = nil } else { dismiss() } }
+    /// The field goes back into the answer, which was read already.
+    func closeField() {
+        guard let shown, reply != nil else { return }
+        shutField()
+        shown.drop.life = stays ? nil : 4.5
+        shown.drop.refresh()
+    }
+
+    private func shutField() {
+        guard let reply else { return }
+        self.reply = nil
+        shown?.page.replying = false
+        reply.drop.close()
+        orb.takeBack()
+    }
+
+    /// ⌃⌘H: opens the field, or gives the keyboard back. False: no answer here to go on from.
+    func toggleField() -> Bool {
+        guard !orb.typing, shown != nil else { return false }
+        guard reply != nil, orb.hasKeys else { return openField(takingKeyboard: true) }
+        closeField()
+        return true
+    }
+
+    /// The words and the answer they follow go up into the orb.
+    private func send(_ words: String) {
+        leave()
+        isTalk = true
+        orb.submit(words)
+    }
 }
