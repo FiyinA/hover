@@ -174,7 +174,7 @@ has no name, for instance, and each button can be pressed once.
 also shows an answer next to the orb: it drops from it, and folds back into it once there was time to read. This works in the
 background too.
 
-A long answer shows its last lines. Titles, lists, bold and code are formatted. Rest the pointer on it to read the whole answer
+A long answer shows its last lines. Titles, lists, tables, bold and code are formatted. Rest the pointer on it to read the whole answer
 (scroll a very long one); it stays until you move away. Its cross closes it.
 Direct answers can appear as Holo writes them. Verified answers appear after the check.
 Click the orb to revisit an answer after it fades: the last request is on top, and the two answers before it are

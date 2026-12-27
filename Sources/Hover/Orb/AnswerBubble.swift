@@ -40,6 +40,8 @@ import DiveKit
         self.final = final
         self.aside = aside
         self.action = action
+        // Nothing to read yet, such as the first rows of a table: no empty bubble.
+        guard final || shown != nil || !AnswerMarkdown.lines(reply, complete: false).isEmpty else { return }
         let (drop, page) = shown ?? open()
         page.write(reply, complete: final)
         page.action = action == nil ? nil : { [weak self] in self?.press() }
