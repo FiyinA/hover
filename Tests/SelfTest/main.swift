@@ -117,6 +117,7 @@ await reportChecks()
 await finalActionChecks()
 await caretOrDigitChecks()
 await playButtonChecks()
+mapViewsChecks()
 await domainIndependentChecks()
 
 print(failures == 0 ? "✓ \(checks) checks passed" : "✗ \(failures) of \(checks) checks failed")
