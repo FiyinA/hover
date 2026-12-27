@@ -641,6 +641,7 @@ import DiveKit
         ball.sphere.show(shown.state)
         ball.sphere.ink = shown.ink
         ball.sphere.level = Double(voice)
+        ball.hearing = micState == .hearing
         if let words = shown.words, says { speak(words.text, words.detail, quiet: words.quiet, room: open - Self.wordsX - Self.wordsEnd) }
         if says { self.words.shimmer(shown.state == .thinking || shown.state == .planning) }
 

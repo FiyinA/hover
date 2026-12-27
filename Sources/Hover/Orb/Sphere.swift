@@ -290,6 +290,13 @@ final class SphereView: NSView {
     /// A ball of glass with two eyes instead of the dots.
     var glass = false { didSet { if glass != oldValue { ball = GlassBall(); tick(0) } } }
     private var ball = GlassBall()
+    /// What the glass ball plays while it listens and works.
+    private lazy var acts = Acts()
+    /// The user is speaking.
+    var hearing = false
+    /// The image before a jump, on its way out.
+    private let ghost = CALayer()
+    private var cuts = 0
     private let radius: CGFloat
 
     /// `size`: the sphere's own, in the middle of a view that may be larger.
@@ -297,6 +304,8 @@ final class SphereView: NSView {
         radius = size / 2
         super.init(frame: .zero)
         wantsLayer = true
+        ghost.opacity = 0
+        layer?.addSublayer(ghost)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -304,9 +313,19 @@ final class SphereView: NSView {
     func tick(_ dt: CGFloat) {
         sphere.tick(Double(dt))
         let scale = window?.backingScaleFactor ?? 2
-        if glass { ball.tick(sphere, Double(dt)) }
-        let painted = glass ? glassImage(scale: scale) : image(scale: scale)
+        if glass {
+            ball.tick(sphere, Double(dt))
+            acts.tick(sphere.state, hearing: hearing, Double(dt))
+        }
+        let painted = glass ? acts.image ?? glassImage(scale: scale) : image(scale: scale)
         CATransaction.begin(); CATransaction.setDisableActions(true)
+        ghost.opacity = max(0, ghost.opacity - Float(dt) / 0.14)
+        if glass, acts.cuts != cuts {
+            cuts = acts.cuts
+            ghost.frame = bounds
+            ghost.contents = layer?.contents
+            ghost.opacity = 1
+        }
         layer?.contents = painted
         CATransaction.commit()
     }
