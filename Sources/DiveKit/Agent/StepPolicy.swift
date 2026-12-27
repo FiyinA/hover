@@ -99,8 +99,8 @@ struct BackgroundProgress {
     }
 }
 
-/// The clicks and drags already made in a task, to catch the same one again and again (a toggle flipped back and
-/// forth, an illegal move tried again), whatever its effect on screen.
+/// The clicks and drags already made in a task, to catch the same one again and again when the screen stays as it was or
+/// comes back (a toggle flipped back and forth, an illegal move tried again).
 struct PointerGuard {
     enum Verdict: Equatable {
         /// Not done: the result Holo gets for the call.
@@ -134,9 +134,9 @@ struct PointerGuard {
         }
         let bar = Seek.isBar(pointer.element)
         let again = missed.map { $0.name == pointer.name && $0.x1 == pointer.x1 && $0.y1 == pointer.y1 } == true
-        if again || Agent.trailingRepeats(of: pointer, in: actions) >= (bar ? 6 : 3) {
-            // A fourth time on the same spot (a bar gets more: clicks side by side set it precisely), or a second on a
-            // bar that did not react: not done. Twice blocked: stop and say on what.
+        if again || (bar ? Agent.trailingRepeats(of: pointer, in: actions) >= 6 : comesBack(pointer)) {
+            // A fourth time on the same spot without getting anywhere (a bar gets more: clicks side by side set it
+            // precisely), or a second on a bar that did not react: not done. Twice blocked: stop and say on what.
             blockedRepeats += 1
             log("repeatBlocked", .init(step: step), ["name": name, "element": pointer.element])
             if blockedRepeats >= 2, bar {
@@ -167,6 +167,14 @@ struct PointerGuard {
                     + "on the screenshot; click it again only if it really is not selected.")
         }
         return nil
+    }
+
+    /// Made 3 times in a row already, and the screen is one that an earlier click of the row started from: the clicks do
+    /// nothing, or undo each other. “Next” shows another page each time, and the first row of a list being emptied another
+    /// item: these go on.
+    private func comesBack(_ pointer: PointerAction) -> Bool {
+        let row = actions.suffix(Agent.trailingRepeats(of: pointer, in: actions))
+        return row.count >= 3 && row.contains { ViewPrint.same($0.view, pointer.view) }
     }
 
     /// A fact was found since: the same clicks again look for the next one (another city in the same form), they go round nothing.
@@ -204,7 +212,9 @@ struct PointerGuard {
             // A second click close to the first sets a bar more precisely.
             return before < 2 ? nil : ("You clicked “\(last.element)” several times at about the same place. " + Seek.advice(last.element), true)
         }
-        if before >= 2 {
+        // Past the third, `check` let it go because the screen was a new one each time.
+        if before > 2 { return nil }
+        if before == 2 {
             return (
                 "You did the same \(last.name.replacingOccurrences(of: "_", with: " ")) on “\(last.element)” 3 times in a row. "
                     + "If it is a toggle, checkbox or switch, each click flips it: look at its state now and act once only if it is "

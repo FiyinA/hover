@@ -270,6 +270,24 @@ import Foundation
             "held twice, the task stops")
         check(events == ["repeatBlocked", "repeatBlocked"], "each hold is logged")
 
+        // The same spot, with the screen before each click: the steps held, once the task is done or stopped.
+        func holds(_ screens: [UInt8], on element: String = "Next button") -> [Int] {
+            var row = PointerGuard(), steps: [Int] = []
+            for (step, shade) in screens.enumerated() {
+                var click = at(900, 940, element)
+                click.view = [UInt8](repeating: shade, count: 64 * 36)
+                if row.check(click, step: step + 1, name: "click", log: log) == nil { row.record(click) } else { steps.append(step + 1) }
+            }
+            return steps
+        }
+        check(holds([0, 20, 40, 60, 80, 100, 120, 140]) == [], "eight pages of an installer, with Next at the same place")
+        check(holds([0, 0, 0, 0]) == [4], "a button that does nothing is held at the fourth click")
+        check(holds([0, 90, 0, 90], on: "Mute") == [4], "a toggle that comes back to where it was too")
+        check(holds([0, 20, 40, 60, 60, 80]) == [5], "a page that stays is held, and the next page goes on")
+        var pages = PointerGuard()
+        for _ in 0..<4 { pages.record(at(900, 940, "Next button")) }
+        check(pages.repeatNote(after: pages.actions.last) == nil, "a fourth click that was let go gets no note about a third")
+
         func again(_ first: PointerAction, _ second: PointerAction) -> Bool {
             var clicks = PointerGuard()
             clicks.record(first)
