@@ -120,32 +120,20 @@ private final class HandView: LayerView {
     private let x = Spring(0, 0.12, 0.86), y = Spring(0, 0.12, 0.86)
     private let on = Spring(0, 0.4, 0.7), give = Spring(1, 0.28, 0.5), lean = Spring(0, 0.4, 0.6), says = Spring(0, 0.38, 0.72)
     private var visible = NSRect.zero
+    private var pixels = Preferences.pixelArt { didSet { if pixels != oldValue { dress() } } }
     /// Since the last press, and how long the tag still stays.
     private var pressed: CGFloat = 9, hold: CGFloat = 0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let circle = CGPath(ellipseIn: CGRect(x: -Self.radius, y: -Self.radius, width: 2 * Self.radius, height: 2 * Self.radius), transform: nil)
         for shape in [ring, wave] {
-            shape.path = circle; shape.lineWidth = 2; shape.fillColor = nil
+            shape.fillColor = nil
             shape.strokeColor = H.Pointer.edge.withAlphaComponent(0.85).cgColor
             shape.opacity = 0
             layer?.addSublayer(shape)
         }
         ring.fillColor = H.Pointer.edge.withAlphaComponent(0.16).cgColor
-        let mark = Mark(H.Pointer.size)
-        // Both edges first: together they fill the gap, and the mark reads on any background.
-        for (path, color, width) in [
-            (mark.tip, H.paper, 2 * H.Pointer.outline), (mark.ball, H.paper, 2 * H.Pointer.outline), (mark.tip, H.ink, 0), (mark.ball, H.Pointer.ball, 0),
-        ] {
-            let shape = CAShapeLayer()
-            shape.path = path
-            shape.fillColor = color.cgColor; shape.strokeColor = color.cgColor
-            shape.lineWidth = width; shape.lineJoin = .round
-            // The mark has y down.
-            shape.setAffineTransform(CGAffineTransform(scaleX: 1, y: -1))
-            arrow.addSublayer(shape)
-        }
+        dress()
         arrow.shadowOpacity = 0.35; arrow.shadowRadius = 3; arrow.shadowOffset = CGSize(width: 0, height: -4)
         arrow.opacity = 0
         layer?.addSublayer(arrow)
@@ -154,9 +142,29 @@ private final class HandView: LayerView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The ring and the arrow, smooth or in pixel art.
+    private func dress() {
+        let round = CGRect(x: -Self.radius, y: -Self.radius, width: 2 * Self.radius, height: 2 * Self.radius)
+        let circle = pixels ? Pixels.disc(6, cell: 3) : CGPath(ellipseIn: round, transform: nil)
+        for shape in [ring, wave] { shape.path = circle; shape.lineWidth = pixels ? 3 : 2 }
+        arrow.sublayers?.forEach { $0.removeFromSuperlayer() }
+        let mark = pixels ? Mark(cell: 2) : Mark(H.Pointer.size), outline = 2 * (pixels ? 2 : H.Pointer.outline)
+        // Both edges first: together they fill the gap, and the mark reads on any background.
+        for (path, color, width) in [(mark.tip, H.paper, outline), (mark.ball, H.paper, outline), (mark.tip, H.ink, 0), (mark.ball, H.Pointer.ball, 0)] {
+            let shape = CAShapeLayer()
+            shape.path = path
+            shape.fillColor = color.cgColor; shape.strokeColor = color.cgColor
+            shape.lineWidth = width; shape.lineJoin = pixels ? .miter : .round
+            // The mark has y down.
+            shape.setAffineTransform(CGAffineTransform(scaleX: 1, y: -1))
+            arrow.addSublayer(shape)
+        }
+    }
+
     /// `jump`: it was not there. It grows where it is instead of coming from afar.
     func go(to p: NSPoint, in visible: NSRect, arrow drawn: Bool, jump: Bool) {
         self.visible = visible
+        pixels = Preferences.pixelArt
         if jump { x.jump(p.x); y.jump(p.y) } else { x.to = p.x; y.to = p.y }
         on.to = 1
         arrow.isHidden = !drawn; ring.isHidden = drawn
@@ -177,12 +185,12 @@ private final class HandView: LayerView {
         pressed += dt
         if hold > 0 { hold -= dt; if hold <= 0 { says.to = 0 } }
         // The arrow hangs from its tip: its body stays behind for a moment.
-        lean.to = -0.24 * Motion.pace(x.v, half: 1500)
+        lean.to = pixels ? 0 : -0.24 * Motion.pace(x.v, half: 1500)
         let moving = Motion.step([x, y, on, give, lean, says], dt)
         let seen = on.x.clamped(0, 1), size = max(0.01, on.x * give.x)
 
-        // It stretches along its way.
-        let speed = hypot(x.v, y.v), stretch = Motion.pace(speed, half: 900) * 0.28
+        // It stretches along its way; squares would not stay square.
+        let speed = hypot(x.v, y.v), stretch = pixels ? 0 : Motion.pace(speed, half: 900) * 0.28
         var shape = CATransform3DMakeTranslation(x.x, y.x, 0)
         let way = atan2(y.v, x.v)
         if stretch > 0.01 { shape = CATransform3DRotate(shape, way, 0, 0, 1) }

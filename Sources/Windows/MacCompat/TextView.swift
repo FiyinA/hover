@@ -72,6 +72,7 @@ open class NSTextView: NSView {
     private var text = NSMutableAttributedString(string: "")
     private var layout: TextLayout?
     public var string: String { text.string }
+    public func attributedString() -> NSAttributedString { NSAttributedString(attributedString: text) }
     private var count: Int { text.length }
     private var units: NSString { text.string as NSString }
 

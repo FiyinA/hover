@@ -60,6 +60,7 @@
             model.refreshPermissions()
             model.refreshKeys()
             model.startPolling()
+            model.listOwnModels()
             let window =
                 self.window
                 ?? {

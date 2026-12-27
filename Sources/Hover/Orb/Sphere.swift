@@ -64,11 +64,13 @@ struct Sphere {
     var level = 0.0
     /// The user's pointer, in the units of the dots. The dots lean to it.
     var pointer: SIMD2<Double>?
+    /// What the eyes of the pixel art look at: the pointer, whoever has it.
+    var gaze: SIMD2<Double>?
     private var felt = SIMD2<Double>()
     private var touch = 0.0
-    private var time = Double.random(in: 0...9)
+    private(set) var time = Double.random(in: 0...9)
     /// Since the state began.
-    private var age = 0.0
+    private(set) var age = 0.0
     private var turn = 0.0, spin = State.waiting.spin
 
     init() {
@@ -81,6 +83,9 @@ struct Sphere {
             dots[i].at = aim.at; dots[i].light = aim.light
         }
     }
+
+    /// Where the pointer pulls, once it is felt.
+    var lean: SIMD2<Double>? { touch > 0.3 ? felt : nil }
 
     /// It has settled: under Reduce Motion, another frame would show nothing new.
     var isCalm: Bool { age > 1 && touch < 0.004 && pointer == nil }
@@ -270,6 +275,9 @@ struct Sphere {
 /// The sphere on screen, with room for the dots that fly past its edge.
 final class SphereView: NSView {
     var sphere = Sphere()
+    /// In pixel art, one square after another instead of the dots.
+    var pixels = false { didSet { if pixels != oldValue { squares = PixelBall(); tick(0) } } }
+    private var squares = PixelBall()
     private let radius: CGFloat
 
     /// `size`: the sphere's own, in the middle of a view that may be larger.
@@ -283,8 +291,16 @@ final class SphereView: NSView {
 
     func tick(_ dt: CGFloat) {
         sphere.tick(Double(dt))
+        let scale = window?.backingScaleFactor ?? 2
+        var painted: CGImage?
+        if pixels {
+            guard let frame = squares.frame(sphere) else { return }
+            painted = image(frame, scale: scale)
+        } else {
+            painted = image(scale: scale)
+        }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer?.contents = image(scale: window?.backingScaleFactor ?? 2)
+        layer?.contents = painted
         CATransaction.commit()
     }
 
@@ -315,6 +331,26 @@ final class SphereView: NSView {
                 }
             }
         }
+        return Self.image(pixels, side: side, space: space)
+    }
+
+    /// The ball in pixel art, its squares on whole pixels of the display.
+    private func image(_ frame: PixelBall.Drawn, scale: CGFloat) -> CGImage? {
+        let side = Int(bounds.width * scale), cell = Int(2 * radius * scale) / PixelBall.side, edge = (side - cell * PixelBall.side) / 2
+        guard cell > 0, edge >= 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var pixels = [SIMD4<Float>](repeating: .zero, count: side * side)
+        for row in 0..<cell * PixelBall.side {
+            for column in 0..<cell * PixelBall.side {
+                let tone = Int(frame.cells[row / cell * PixelBall.side + column / cell])
+                guard tone >= 0 else { continue }
+                let color = frame.tones[tone]
+                pixels[(edge + row) * side + edge + column] = SIMD4(Float(color.z), Float(color.y), Float(color.x), 1)
+            }
+        }
+        return Self.image(pixels, side: side, space: space)
+    }
+
+    private static func image(_ pixels: [SIMD4<Float>], side: Int, space: CGColorSpace) -> CGImage? {
         var bytes = Data(count: 4 * side * side)
         bytes.withUnsafeMutableBytes { raw in
             let out = raw.bindMemory(to: UInt32.self)

@@ -238,11 +238,19 @@ import ImageIO
     private var lastOtherApp: NSRunningApplication?
     private var activationObserver: NSObjectProtocol?
 
+    /// The user chose another server: what runs stops, and the next call goes to the new one.
+    public func serverChanged() {
+        stop("The model server changed")
+        settings.model = Preferences.model ?? HoloModels.main
+        poolStore = nil
+        client = nil
+    }
+
     /// Opens the TLS connection to Holo ahead of the first request, and keeps it open while
     /// Hover is in use (a cold connection cost 0.7 to 2 s on the first request).
     public func prepare() {
         ClickGuard.warmUp()  // the text recogniser takes seconds to load the first time
-        guard let key = Credentials.holoKey() ?? (profile.selfHosted ? "self-hosted" : nil) else {
+        guard let key = Credentials.modelKey(for: settings.model) else {
             client = nil  // removed from the Vault: a voice session still open must not go on with it
             return
         }
@@ -373,8 +381,8 @@ import ImageIO
     public func runInWindow(_ window: BackgroundWindow, request: String, autoToggle: Bool = false) {
         let words = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !running else { return }
-        guard AXIsProcessTrusted(), let key = Credentials.holoKey() else {
-            onPhase?(.failed("Background tasks need Accessibility and the Holo API key."))
+        guard AXIsProcessTrusted(), let key = Credentials.modelKey(for: settings.model) else {
+            onPhase?(.failed("Background tasks need Accessibility and a model."))
             return
         }
         stop(nil)
@@ -443,9 +451,12 @@ import ImageIO
         }
     }
 
-    public func start(_ text: String) { start(text, saidAt: ProcessInfo.processInfo.systemUptime) }
+    /// `replying`: typed under the last answer, so it goes on with it however late it comes.
+    public func start(_ text: String, replying: Bool = false) {
+        start(text, saidAt: ProcessInfo.processInfo.systemUptime, replying: replying)
+    }
 
-    private func start(_ text: String, saidAt: TimeInterval) {
+    private func start(_ text: String, saidAt: TimeInterval, replying: Bool = false) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if LocalIntent.forgets(text) { forgetConversation(asked: text); return }
@@ -453,7 +464,7 @@ import ImageIO
         lastTask = text; lastWasVoice = false
         // A reply to Hover's own question needs the conversation it was asked in, however late it comes.
         let answers = ReplyPolicy.asksBack(wait.reply) && (OrderGate.approves(text) || !Self.isNewTask(text))
-        let continuing = answers || followsUp
+        let continuing = answers || followsUp(replying: replying)
         begin { [weak self] gen in await self?.typedSession(text, gen: gen, continuing: continuing) }
     }
 
@@ -463,10 +474,12 @@ import ImageIO
     nonisolated static let followUpWindow: TimeInterval = 300
 
     /// "Move it to Friday" only means something with the answer before it.
-    private var followsUp: Bool { !busy && Self.followsUp(endedAt: endedAt, now: ProcessInfo.processInfo.systemUptime) }
+    private func followsUp(replying: Bool = false) -> Bool {
+        !busy && Self.followsUp(endedAt: endedAt, now: ProcessInfo.processInfo.systemUptime, replying: replying)
+    }
 
-    nonisolated static func followsUp(endedAt: TimeInterval?, now: TimeInterval) -> Bool {
-        endedAt.map { now - $0 < followUpWindow } ?? false
+    nonisolated static func followsUp(endedAt: TimeInterval?, now: TimeInterval, replying: Bool = false) -> Bool {
+        endedAt.map { replying || now - $0 < followUpWindow } ?? false
     }
 
     static let forgotten = "Okay, I've forgotten our conversation. What's next?"
@@ -525,7 +538,7 @@ import ImageIO
     /// and words said while it works steer the current request.
     public func startVoice() {
         lastWasVoice = true
-        let continuing = followsUp
+        let continuing = followsUp()
         begin { [weak self] gen in await self?.voiceSession(gen: gen, continuing: continuing) }
     }
 
@@ -874,7 +887,7 @@ import ImageIO
             fail(gen, ScreenError.permission.localizedDescription)
             return false
         }
-        guard let key = Credentials.holoKey() ?? (profile.selfHosted ? "self-hosted" : nil) else {
+        guard let key = Credentials.modelKey(for: settings.model) else {
             fail(gen, HoloClient.HoloError.noKey.localizedDescription)
             return false
         }
@@ -3217,6 +3230,9 @@ import ImageIO
                 fills ? "write" : "click", at: CGPoint(x: box.midX, y: box.midY),
                 fills ? ["element": what, "text": written, "mode": "replace"] : ["element": what], c, &run, &turn, &ended)
         case "fetch_url":
+            guard !LocalOnly.on else {
+                return .refused("The user keeps everything on this Mac: this tool is off. Open the page in the browser instead.")
+            }
             do {
                 let (url, site) = try WebFetch.url(args["url"] as? String ?? "")
                 if !WebFetch.named(site, in: run.request + " " + steerLog) {
@@ -4674,6 +4690,7 @@ import ImageIO
     }
 
     nonisolated static let slowModel = "H’s server is slow to answer…"
+    nonisolated static let slowOwnModel = "Your model server is still working on it…"
     nonisolated static let busyModel = "Holo is busy, trying again…"
     /// Seconds without an action or an answer before the user is told that the server is slow (of 830 steps measured
     /// 22-23 Dec, half took under 1 s and 3 took over 10 s).
@@ -4685,11 +4702,12 @@ import ImageIO
             try? await Task.sleep(nanoseconds: UInt64(Self.slowAfter * 1e9))
             guard !Task.isCancelled, let self else { return }
             log?.event("slowModel", metrics: .init(step: step))
-            emit(gen, .delayed(Self.slowModel))
+            emit(gen, .delayed(HoloClient.isSelfHosted ? Self.slowOwnModel : Self.slowModel))
         }
     }
 
     static func describe(_ error: Error) -> String {
+        if HoloClient.isSelfHosted { return describeOwnServer(error) }
         if case HoloClient.HoloError.rateLimited = error { return "Holo is busy (requests-per-minute limit). Try again in a moment." }
         if case HoloClient.HoloError.http(let code, let message) = error {
             switch code {
@@ -4702,6 +4720,21 @@ import ImageIO
         }
         if (error as? URLError)?.code == .timedOut { return "H’s server took too long to answer. Try again in a moment." }
         if error is URLError { return "Can’t reach H’s server. Check your connection and try again." }
+        return error.localizedDescription
+    }
+
+    /// The same on the user's own server. No fallback there: Hover says so.
+    private static func describeOwnServer(_ error: Error) -> String {
+        if case HoloClient.HoloError.http(let code, let message) = error {
+            switch code {
+            case 401, 403: return "Your model server refused the key. Nothing was sent anywhere else."
+            case 500...599: return "Your model server has a problem. Nothing was sent anywhere else."
+            default: return "Your model server answered \(code)" + (message.isEmpty ? "." : ": \(message)")
+            }
+        }
+        if OwnServer.isBlockedHTTP(error) { return OwnServer.blockedHTTP }
+        if (error as? URLError)?.code == .timedOut { return "Your model server took too long to answer. Nothing was sent anywhere else." }
+        if error is URLError { return "Your model server does not answer. Check that it is running. Nothing was sent anywhere else." }
         return error.localizedDescription
     }
 

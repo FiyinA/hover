@@ -209,6 +209,8 @@ public final class CGContext {
     }
     public func saveGState() { canvas?.save() }
     public func restoreGState() { canvas?.restore() }
+    /// For what is filled.
+    public func setShouldAntialias(_ on: Bool) { canvas?.now.sharp = !on }
     public func setAlpha(_ alpha: CGFloat) { canvas?.now.alpha = alpha }
     public func setLineCap(_ cap: CGLineCap) { canvas?.now.round = cap == .round }
     public func setBlendMode(_ mode: CGBlendMode) { canvas?.now.clears = mode == .clear }

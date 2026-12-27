@@ -284,9 +284,13 @@ bool hv_path_bounds(hv_path a, float *box) {
   return true;
 }
 
-void hv_draw_fill(hv_path path, uint32_t c) {
+void hv_draw_fill(hv_path path, uint32_t c, bool sharp) {
   auto g = pen ? shape(path) : nullptr;
-  if (g) pen->FillGeometry(g.Get(), brush(c).Get());
+  if (!g) return;
+  auto was = pen->GetAntialiasMode();
+  if (sharp) pen->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+  pen->FillGeometry(g.Get(), brush(c).Get());
+  pen->SetAntialiasMode(was);
 }
 void hv_draw_stroke(hv_path path, uint32_t c, float width, bool round) {
   auto g = pen ? shape(path) : nullptr;

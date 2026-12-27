@@ -7,7 +7,7 @@ final class Canvas {
     struct State {
         var place = CGAffineTransform.identity
         var alpha = 1.0, fill = CGColor(gray: 0, alpha: 1), stroke = CGColor(gray: 0, alpha: 1), width = 1.0, round = false
-        var clears = false, shadow: Shadow?
+        var clears = false, sharp = false, shadow: Shadow?
     }
     var now: State
     private var saved: [State] = [], layers: [State] = []
@@ -29,7 +29,7 @@ final class Canvas {
                     $0, s.color.argb(now.alpha), Float(s.blur / 2), Float(s.offset.width), Float(now.place.isUp ? -s.offset.height : s.offset.height))
             }
         }
-        path.read { hv_draw_fill($0, now.fill.argb(now.alpha)) }
+        path.read { hv_draw_fill($0, now.fill.argb(now.alpha), now.sharp) }
     }
     func stroke(_ path: CGPath) {
         ready()
@@ -280,10 +280,23 @@ public func CTTypesetterSuggestLineBreak(_ t: CTTypesetter, _ from: Int, _ width
     return TextLayout.of(rest, width: max(1, width)).map { Int(hv_text_line($0.handle, 0)) } ?? rest.length
 }
 public final class CTLine {
-    let layout: TextLayout?
-    init(_ text: NSAttributedString) { layout = TextLayout.of(text) }
+    let layout: TextLayout?, words: NSAttributedString
+    init(_ text: NSAttributedString) { (layout, words) = (TextLayout.of(text), text) }
 }
 public func CTLineCreateWithAttributedString(_ text: NSAttributedString) -> CTLine { CTLine(text) }
+/// How far it goes, its last spaces included.
+public func CTLineGetTypographicBounds(
+    _ line: CTLine, _ ascent: UnsafeMutablePointer<CGFloat>?, _ descent: UnsafeMutablePointer<CGFloat>?, _ leading: UnsafeMutablePointer<CGFloat>?
+) -> Double {
+    assert(ascent == nil && descent == nil && leading == nil, "only the width is measured")
+    return Double(CTLineGetOffsetForStringIndex(line, line.words.length, nil))
+}
+public func CTLineGetTrailingWhitespaceWidth(_ line: CTLine) -> Double {
+    let all = line.words.string as NSString
+    let last = all.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted, options: .backwards)
+    let end = last.location == NSNotFound ? 0 : last.location + last.length
+    return Double(CTLineGetOffsetForStringIndex(line, all.length, nil) - CTLineGetOffsetForStringIndex(line, end, nil))
+}
 public func CTLineGetOffsetForStringIndex(_ line: CTLine, _ index: Int, _ secondary: UnsafeMutablePointer<CGFloat>?) -> CGFloat {
     guard let layout = line.layout else { return 0 }
     var x: Float = 0, y: Float = 0, height: Float = 0

@@ -77,6 +77,9 @@ extension AppDelegate: NSApplicationDelegate {
         let captions = NSMenuItem(title: "Show Live Captions", action: #selector(toggleLiveCaptions), keyEquivalent: "")
         captions.state = live ? .on : .off
         app.addItem(captions)
+        let pixels = NSMenuItem(title: "Pixel Art Look", action: #selector(togglePixelArt), keyEquivalent: "")
+        pixels.state = Preferences.pixelArt ? .on : .off
+        app.addItem(pixels)
         let tools = NSMenuItem(title: "Tools Hover Made", action: nil, keyEquivalent: "")
         tools.submenu = madeToolsMenu()
         app.addItem(tools)
@@ -204,7 +207,7 @@ extension AppDelegate: NSApplicationDelegate {
                     switch which {
                     case 2: app.stopFromShortcut()
                     case 3: app.toggleVoice()
-                    case 1: app.prepare(); app.orb.toggleTyping()
+                    case 1: app.prepare(); app.toggleTyping()
                     default: break
                     }
                 }

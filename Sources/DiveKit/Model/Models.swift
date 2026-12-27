@@ -45,22 +45,12 @@ public enum HoloModels {
         return ["api.hcompany.ai", "api.eu.hcompany.ai"].contains(url?.host?.lowercased() ?? "") ? nil : url
     }
 
-    /// Where the H models are: the H Models API, or `HOLO_BASE_URL` / `baseURL` when that names another remote server
-    /// (a local one is a self-hosted model's: H models never go there).
-    static var hostedBase: URL {
-        let b = HoloClient.baseURL
-        return ["127.0.0.1", "localhost", "::1"].contains(b.host ?? "") ? URL(string: HoloClient.defaultBaseURL)! : b
-    }
-
-    /// The profile of a model id. Unknown ids go to the general base URL (`HoloClient.baseURL`) as chat models.
+    /// The profile of a model id: on its own server (`endpoints`), else on the one Hover uses (`HoloClient.baseURL`).
     public static func profile(_ id: String) -> ModelProfile {
-        let base =
-            overrides[id].flatMap(url)
-            ?? (hosted.contains(id) ? hostedBase : HoloClient.baseURL)
-        // "auto" only on a tunnel to a bare vLLM (its qwen3_coder parser reads the model's own format); the H API
-        // takes "required".
-        let tunnel = ["127.0.0.1", "localhost", "::1"].contains(base.host ?? "")
-        let toolChoice = Preferences.toolChoice ?? (tunnel ? "auto" : "required")
+        let base = overrides[id].flatMap(url).flatMap { LocalOnly.allows($0) ? $0 : nil } ?? HoloClient.baseURL
+        // "auto" on a bare server (vLLM's qwen3_coder parser reads the model's own format); H's servers take "required".
+        let onH = base.host == "hcompany.ai" || base.host?.hasSuffix(".hcompany.ai") == true
+        let toolChoice = Preferences.toolChoice ?? (onH ? "required" : "auto")
         return ModelProfile(id: id, title: titles[id] ?? id, baseURL: base, toolChoice: toolChoice)
     }
 }

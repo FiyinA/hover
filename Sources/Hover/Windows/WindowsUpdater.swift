@@ -14,8 +14,8 @@
         private var waiting: Release.Ready? { didSet { onChange?() } }
         private var next: DispatchWorkItem?, work: Task<Void, Never>?
 
-        /// Nothing is sent on its own before the terms are accepted, or while the switch is off.
-        private var allowed: Bool { Terms.accepted && Preferences.checkForUpdates }
+        /// Nothing is sent on its own before the terms are accepted, while the switch is off, or while everything stays on this PC.
+        private var allowed: Bool { Terms.accepted && Preferences.checkForUpdates && !LocalOnly.on }
 
         /// Checks now, then about once a day.
         func start() {
@@ -29,14 +29,25 @@
             look(aloud: false)
         }
         /// "Check for Updates…": says what it finds.
-        func check() { if work == nil { look(aloud: true) } }
+        func check() {
+            Task {
+                if LocalOnly.on {
+                    let answer = await Dialog.ask(
+                        "Ask GitHub for a new version?",
+                        "You chose that nothing leaves this PC. This check goes online once: GitHub sees your IP address, and nothing of your work.",
+                        choices: [.yes("Check Once"), .no()])
+                    guard answer == 0 else { return }
+                }
+                if work == nil { look(aloud: true) }
+            }
+        }
 
         private func look(aloud: Bool) {
             work = Task { [weak self] in
                 var wait = 86_400.0
                 do {
-                    if let found = try await Release.look() {
-                        let ready = try await found.download()
+                    if let found = try await Release.look(asked: aloud) {
+                        let ready = try await found.download(asked: aloud)
                         self?.waiting = ready
                         if aloud {
                             await Dialog.tell(

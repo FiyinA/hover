@@ -956,6 +956,11 @@ extension NSWorkspace {
         Heart.shared.whenThemed = { [weak self] in self?.show(UINT(NIM_MODIFY)) }
         show(UINT(NIM_ADD))
     }
+    /// `draw` gives something else now.
+    public func redraw() {
+        dark = nil
+        show(UINT(NIM_MODIFY))
+    }
     public func remove() {
         var data = self.data
         Shell_NotifyIconW(DWORD(NIM_DELETE), &data)

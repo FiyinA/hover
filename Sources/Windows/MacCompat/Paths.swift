@@ -199,6 +199,12 @@ public final class CGMutablePath: CGPath, @unchecked Sendable {
     public func move(to p: CGPoint) { add(0, [p]) }
     public func addLine(to p: CGPoint) { add(1, [p]) }
     public func addCurve(to p: CGPoint, control1: CGPoint, control2: CGPoint) { add(2, [control1, control2, p]) }
+    /// From the first point to the last.
+    public func addLines(between points: [CGPoint]) {
+        guard let first = points.first else { return }
+        move(to: first)
+        for p in points.dropFirst() { addLine(to: p) }
+    }
     public func closeSubpath() { add(3, []) }
     public func addPath(_ path: CGPath) { append(path) }
     public func addEllipse(in r: CGRect) { ellipse(r) }

@@ -21,7 +21,7 @@
             if !GlobalKeys.set(
                 Int32(Self.type), [.control, .windows], key: 0x4A,
                 { [weak app] in
-                    app?.prepare(); app?.orb.toggleTyping()
+                    app?.prepare(); app?.toggleTyping()
                 })
             {
                 taken.append("Ctrl+Win+J")
@@ -48,6 +48,7 @@
             icon = TrayIcon(
                 tip: "Hover",
                 draw: { c, side, dark in
+                    guard !Preferences.pixelArt else { return Self.ball(c, side, dark ? H.paper : H.ink) }
                     let mark = Mark(side * 0.94)
                     c.translateBy(x: (side - mark.box.width) / 2, y: (side - mark.box.height) / 2)
                     c.setFillColor((dark ? H.paper : H.ink).cgColor)
@@ -56,7 +57,22 @@
                     c.addPath(mark.ball); c.fillPath()
                 }, pressed: { NSMenu(lines()).popUp() })
         }
+        /// The app's mark, or the pixel ball (`pixelArt`).
+        func dress() { icon.redraw() }
         func remove() { icon.remove() }
+
+        /// The orb in pixel art, its eyes left clear: twelve squares a side, whole pixels each.
+        private static func ball(_ c: CGContext, _ side: CGFloat, _ ink: NSColor) {
+            let half = 5, eyes = [-3, -2, 1, 2], cell = max(1, (side / CGFloat(2 * half)).rounded(.down))
+            c.translateBy(x: (side / 2).rounded(), y: (side / 2).rounded())
+            c.setShouldAntialias(false)
+            c.setFillColor(ink.cgColor)
+            c.addPath(
+                Pixels.path(cell: cell, columns: -half..<half, rows: -half..<half) { x, y in
+                    hypot(Double(x) + 0.5, Double(y) + 0.5) <= Double(half) && !(eyes.contains(x) && (-2...0).contains(y))
+                })
+            c.fillPath()
+        }
     }
 
     extension AppDelegate {
@@ -69,7 +85,9 @@
 
         /// The few lines needed at any time; Settings has all of them.
         func menuBarLines() -> [NSMenuItem] {
-            var out = [
+            // Not to be pressed: it only says so.
+            var out = LocalOnly.on ? [NSMenuItem("Nothing Leaves This PC"), .separator()] : []
+            out += [
                 NSMenuItem("Show Hover", keys: "Ctrl+Win+J") { [weak self] in self?.openBar() },
                 NSMenuItem(agent.voiceActive ? "Stop Listening" : "Start Listening", keys: "Ctrl+Win+H") { [weak self] in self?.toggleVoice() },
             ]
@@ -102,6 +120,7 @@
                 NSMenuItem("Spoken Input", menu: languageMenu()),
                 NSMenuItem("Work in the Background", on: agent.settings.background) { [weak self] in self?.toggleBackground() },
                 NSMenuItem("Show Live Captions", on: live) { [weak self] in self?.toggleLiveCaptions() },
+                NSMenuItem("Pixel Art Look", on: Preferences.pixelArt) { [weak self] in self?.togglePixelArt() },
                 NSMenuItem("Tools Hover Made", menu: madeToolsMenu()), NSMenuItem("Hidden from Holo", menu: hiddenMenu()), .separator(),
                 NSMenuItem("Uninstall Hover…") { [weak self] in self?.uninstallHover() },
             ]

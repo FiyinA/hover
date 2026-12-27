@@ -71,9 +71,18 @@ public final class CABasicAnimation {
     /// It was added after the views of the view that shows it.
     private(set) var isOverViews = false
     public func addSublayer(_ layer: CALayer) {
+        layer.removeFromSuperlayer()
         layer.host = host
         layer.isOverViews = host?.subviews.isEmpty == false
+        layer.superlayer = self
         sublayers = (sublayers ?? []) + [layer]
+        changed()
+    }
+    public func removeFromSuperlayer() { superlayer?.drop(self) }
+    private weak var superlayer: CALayer?
+    private func drop(_ layer: CALayer) {
+        sublayers?.removeAll { $0 === layer }
+        (layer.superlayer, layer.host) = (nil, nil)
         changed()
     }
     public func setAffineTransform(_ t: CGAffineTransform) { transform = CATransform3D(plane: t) }

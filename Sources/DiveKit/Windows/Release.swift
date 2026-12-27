@@ -63,12 +63,13 @@
 
         public enum Failure: Error { case unreachable, refused(String) }
 
-        /// The newer version there is, nil when this is the latest.
-        public static func look() async throws -> Release? {
+        /// The newer version there is, nil when this is the latest. `asked`: by the user, who may do it while the rest stays on this PC.
+        public static func look(asked: Bool) async throws -> Release? {
             guard let current else { throw Failure.refused("this build has no version") }
-            return offered(by: try await fetch(feed, most: 20_000), over: current)
+            return offered(by: try await fetch(feed, most: 20_000, asked: asked), over: current)
         }
-        private static func fetch(_ address: URL, most: Int) async throws -> Data {
+        static func fetch(_ address: URL, most: Int, asked: Bool) async throws -> Data {
+            if !asked { try LocalOnly.require(address) }
             var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
             // The same for everyone: neither the version nor the languages of the user.
             request.setValue("Hover-update-check", forHTTPHeaderField: "User-Agent")
@@ -97,9 +98,9 @@
             }
         }
 
-        public func download() async throws -> Ready {
+        public func download(asked: Bool) async throws -> Ready {
             guard let signer = Self.signer, let current = Self.current else { throw Failure.refused("this build is not signed") }
-            let data = try await Self.fetch(address, most: size)
+            let data = try await Self.fetch(address, most: size, asked: asked)
             guard data.count == size, SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == sha256 else {
                 throw Failure.refused("the download is not the file that was announced")
             }

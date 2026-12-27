@@ -15,6 +15,8 @@ enum H {
     /// The orb and everything that comes out of it.
     static let body = hex(0x131312)
     static let steel = hex(0x8A8A8A)
+    /// Steel, light enough to be read on glass over a white page.
+    static let mist = hex(0xB8B8B8)
     static let limestone = hex(0xE6E5E2)
     static let paper = NSColor.white
     /// Accent strokes, dots and progress on Ink.
@@ -99,6 +101,19 @@ struct Mark {
         ball = circle.copy(using: &place)!
         box = CGSize(width: whole.width * k, height: whole.height * k)
     }
+
+    /// In pixel art, `cell` the side of a square: an upright arrow, the ball for its stem.
+    init(cell: CGFloat) {
+        let drawing = Self.squares.map(Array.init), columns = drawing[0].count, rows = drawing.count
+        func part(_ ink: Character) -> CGPath { Pixels.path(cell: cell, columns: 0..<columns, rows: 0..<rows) { drawing[$1][$0] == ink } }
+        tip = part("#"); ball = part("o")
+        box = CGSize(width: CGFloat(columns) * cell, height: CGFloat(rows) * cell)
+    }
+
+    private static let squares = [
+        "#........", "##.......", "###......", "####.....", "#####....", "######...", "#######..", "########.",
+        "#########", "###......", "##..ooo..", "#..ooooo.", "...ooooo.", "...ooooo.", "....ooo..",
+    ]
 }
 
 /// A layer-backed view whose layers follow the screen's scale.

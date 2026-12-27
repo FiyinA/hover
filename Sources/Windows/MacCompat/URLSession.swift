@@ -167,6 +167,15 @@ public final class CachedURLResponse: Sendable {}
 
 /// Answers in place of the network, for tests.
 open class URLProtocol: NSObject, @unchecked Sendable {
+    /// For the calls of the shared session. Nil when there is none.
+    static var registered: [AnyClass]? { guarding.withLock { classes.isEmpty ? nil : classes } }
+    private static let guarding = NSLock()
+    nonisolated(unsafe) private static var classes: [AnyClass] = []
+    @discardableResult public class func registerClass(_ kind: AnyClass) -> Bool {
+        guarding.withLock { classes.append(kind) }
+        return true
+    }
+    public class func unregisterClass(_ kind: AnyClass) { guarding.withLock { classes.removeAll { $0 == kind } } }
     public let request: URLRequest
     public private(set) weak var client: URLProtocolClient?
     public required init(request: URLRequest, cachedResponse: CachedURLResponse?, client: URLProtocolClient?) {
@@ -353,7 +362,9 @@ open class URLSessionTask: NSObject, WireSink, URLProtocolClient, @unchecked Sen
         metrics.transactionMetrics.append(hop)
         count = 0
         if cancelled { lock.unlock(); return done(stopCode) }
-        if let kind = session.configuration.protocolClasses?.compactMap({ $0 as? URLProtocol.Type }).first(where: { $0.canInit(with: request) }) {
+        if let kind = (session === URLSession.shared ? URLProtocol.registered : session.configuration.protocolClasses)?.compactMap({ $0 as? URLProtocol.Type })
+            .first(where: { $0.canInit(with: request) })
+        {
             let mock = kind.init(request: kind.canonicalRequest(for: request), cachedResponse: nil, client: self)
             self.mock = mock
             lock.unlock()

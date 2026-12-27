@@ -102,6 +102,44 @@ import SwiftUI
                     }
                 ))
         }
+        let servers: [(String, String, URL?, [String])] = [
+            ("empty", "", nil, []), ("mac", "http://127.0.0.1:8000/v1", nil, []), ("remote", "http://192.168.1.20:8000/v1", nil, []),
+            ("connected", "", URL(string: "http://127.0.0.1:8000/v1"), ["Holo4-35B-A3B-4bit"]),
+            ("connected-remote", "", URL(string: "http://192.168.1.20:8000/v1"), ["Holo4-35B-A3B-4bit"]),
+        ]
+        for mode in [SetupModel.Mode.onboarding, .settings] {
+            for (name, address, server, models) in servers {
+                shots.append(
+                    (
+                        "\(mode)-own-server-\(name)",
+                        {
+                            model.mode = mode; model.page = .vault; model.tab = .vault; model.select(.own)
+                            model.ownAddress = address; model.ownServer = server; model.ownModels = models; model.ownModel = models.first ?? ""
+                        }
+                    ))
+            }
+        }
+        shots.append(
+            (
+                "onboarding-speech-local-only",
+                {
+                    model.mode = .onboarding; model.page = .speech; model.localVoice = .absent
+                }
+            ))
+        shots.append(
+            (
+                "onboarding-own-server-in-use-h-shown",
+                {
+                    model.page = .vault; model.select(.h)
+                }
+            ))
+        shots.append(
+            (
+                "onboarding-h-signed-out",
+                {
+                    model.ownServer = nil; model.inVault = [:]; model.elsewhere = [:]
+                }
+            ))
         for tab in SetupModel.Tab.allCases where tab != .advanced {  // it shows the menu of a running Hover
             shots.append(
                 (
@@ -132,6 +170,7 @@ import SwiftUI
                 else { continue }
                 try? png.write(to: dir.appendingPathComponent("\(name)-\(scheme).png"))
             }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))  // the page that goes away resets its choices: not those of the next shot
         }
         // The drag helper on its own (the first render of it can miss its images: rendered twice).
         for (scheme, palette) in [("light", SetupTheme.light), ("dark", SetupTheme.dark), ("light", SetupTheme.light)] {

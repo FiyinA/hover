@@ -59,7 +59,7 @@
             }
             guard model.page != .welcome else { return .gap(24) }
             let steps: [(SetupModel.Page, String)] = [
-                (.terms, "Privacy"), (.permissions, "Permissions"), (.vault, "Account"), (.speech, "Voice"), (.ready, "Ready"),
+                (.terms, "Privacy"), (.permissions, "Permissions"), (.vault, "Model"), (.speech, "Voice"), (.ready, "Ready"),
             ]
             return .row(22, .middle, steps.enumerated().map { step($0.offset + 1, $0.element.1, $0.element.0) }).pad(top: 12).frame(Self.size.width, 60)
         }
@@ -100,7 +100,7 @@
                 case .welcome: []
                 case .terms: [next(enabled: model.agrees) { model.acceptTerms() }]
                 case .permissions: model.permissionsReady ? [next()] : [later(), next(enabled: false)]
-                case .vault: model.hasHoloKey ? [next()] : model.signingIn ? [] : [later()]
+                case .vault: model.hasModel ? [next()] : model.signingIn || model.sourceInUse != nil ? [] : [later()]
                 case .speech: model.hasVoice ? [next()] : model.elevenWaiting || model.saving(Vault.elevenLabs.id) ? [] : [later()]
                 case .ready: [next(model.startsTalking ? "Start talking" : "Open Hover") { model.finish() }]
                 }
@@ -145,7 +145,7 @@
                     Node.text("Talk to your PC. It listens, looks at your screen\nand does the clicking while you watch.", 15, .regular, \.soft, side: .center)
                         .arrive(0.1),
                     placed.pad(top: 14).arrive(0.15),
-                    Node.text("A few minutes: your H account, your microphone and your voice.", 12.5, .regular, \.faint).pad(top: 18).arrive(0.2),
+                    Node.text("A few minutes: your microphone, a model and your voice.", 12.5, .regular, \.faint).pad(top: 18).arrive(0.2),
                 ])
             return Size({ CGSize(width: $0, height: 0) }).drawn { r, painter in
                 painter.dots(r)
@@ -158,7 +158,7 @@
             let facts = [
                 (
                     "\u{E7F4}", "Screen and requests",
-                    "When you type or speak, your words, screen images and screen text are sent to H’s servers. Images are deleted once processed, the rest after 30 days (90 outside the EEA). No training on your data."
+                    "Your words, screen images and screen text go to H’s servers, or to your own server on another machine. H deletes images once processed, the rest after 30 days (90 outside the EEA), and does not train on your data."
                 ),
                 (
                     "\u{E720}", "Voice",
@@ -166,14 +166,21 @@
                 ),
                 (
                     "\u{E7F8}", "On your PC",
-                    "Keys and logs stay here. Logs never include your words or screenshots. Hover checks GitHub for updates at launch and daily, which shares your IP. You can turn this off in Settings."
+                    "Keys and logs stay here, and logs never include your words or screenshots. GitHub is asked for updates at launch and daily: it sees your IP. You can turn this off in Settings."
                 ),
             ]
             return Node.column(
-                18, .start,
+                12, .start,
                 [
                     title("What Hover does with your data", "Hover doesn’t look at your screen or listen before you accept."),
-                    list(facts.map { Node.row(14, .middle, [rowIcon($0.0), words($0.1, $0.2)]).pad(14, 11) }, inset: 62).arrive(0.08),
+                    allLocal.arrive(0.05),
+                    .text("Otherwise, here is what is sent", 13, .semibold, \.soft),
+                    list(
+                        facts.map { icon, name, detail in
+                            let words = Node.column(1, .start, [.text(name, 13, .semibold), .text(detail, 12, .regular, \.soft)]).filling
+                            return Node.row(14, .middle, [rowIcon(icon), words]).pad(14, 6)
+                        }, inset: 62
+                    ).arrive(0.08),
                     Node.row(
                         16, .middle,
                         [
@@ -183,6 +190,29 @@
                     ).pad(14, 0).arrive(0.12),
                 ]
             ).pad(left: 48, top: 4, right: 48)
+        }
+        /// `LocalOnly`, before anything is chosen.
+        private var allLocal: Node {
+            let lines = [
+                "Vision (VLM): your own model server, on this PC. Choose it in step 3.",
+                "Speech (STT): the on-device model. Choose it in step 4, or only type.",
+                "Only the websites and apps Hover uses for you go online.",
+            ]
+            return Node.row(
+                18, .middle,
+                [
+                    .column(0, .middle, [.text("0", 40, .semibold, \.onAccent), .text("data sent", 12, .semibold, \.onAccent)]),
+                    Node.column(
+                        3, .start,
+                        [
+                            .row(
+                                7, .middle,
+                                [.icon("\u{EA18}", 15, \.onAccent), .text("Run both models on this PC, and nothing leaves it", 15, .semibold, \.onAccent)]),
+                            .column(1, .start, lines.map { .text($0, 12.5, .regular, \.onAccent) }),
+                        ]
+                    ).filling,
+                ]
+            ).pad(18, 8).wide.over { r, painter in painter.fill(r, painter.p.accent, radius: 12) }
         }
         private func permissions(settings: Bool) -> Node {
             let model = model
@@ -217,13 +247,17 @@
             let detail =
                 !Updater.available
                 ? "This build comes from the source: it does not update itself."
-                : model.updateReady.map { "Hover \($0) is installed when you quit." } ?? "Hover checks GitHub daily and updates when you quit."
+                : model.localOnly && model.updateReady == nil
+                    ? "Off: nothing leaves this PC. Check for Updates… in the menu asks GitHub once."
+                    : model.updateReady.map { "Hover \($0) is installed when you quit." } ?? "Hover checks GitHub daily and updates when you quit."
             return Node.row(
                 14, .middle,
                 [
                     rowIcon("\u{E896}"), words("Automatic updates", detail),
                     model.updateReady.map { v in .button("Restart for \(v)", .quiet) { model.onRestartToUpdate?() } },
-                    .toggle("Automatic updates", on: model.checksForUpdates && Updater.available, enabled: Updater.available) {
+                    .toggle(
+                        "Automatic updates", on: model.checksForUpdates && !model.localOnly && Updater.available, enabled: Updater.available && !model.localOnly
+                    ) {
                         model.setUpdateChecks(!model.checksForUpdates)
                     },
                 ]
@@ -242,36 +276,158 @@
                 if !model.hasHoloKey { model.checks[item.id] = nil }
             }
             let leave = Node.button(model.hasHoloKey ? "Back to account" : "Back to sign-in", .link, press: back)
-            guard settings else {
-                let top = Node.column(
-                    8, .middle,
-                    [
-                        Node.mark(76).over { r, painter in
-                            painter.dots(r.insetBy(dx: -137, dy: -26))
-                            painter.fill(r, painter.p.panel, radius: 19)
-                        }.pad(bottom: 12),
-                        .text(model.hasHoloKey ? "Your H account" : "Connect your H account", 24, .semibold),
-                        model.hasHoloKey
-                            ? advanced ? nil : status(item) : .text("Use Holo models to answer questions and take action on your PC.", 14, .regular, \.soft),
-                    ])
-                let rest: [Node] =
-                    model.hasHoloKey && !advanced
-                    ? [.button("Manage connection", .link) { state.advanced = true }]
-                    : model.hasHoloKey || advanced
-                        ? [card(item), leave] : [Node.column(14, .middle, [signIn(wide: false), signInDetail(side: .center).frame(420)])]
-                return Node.column(20, .middle, [top.arrive(0)] + rest).pad(48, 0).frame(Self.size.width, 420)
-            }
-            let account =
-                model.hasHoloKey || advanced
-                ? [card(item), model.hasHoloKey ? nil : leave]
-                : [
+            let account: [Node]
+            if let server = model.ownServer {
+                account = [
+                    Node.row(
+                        16, .middle,
+                        [
+                            Node.text("Hover runs on your own server, \(server.host ?? ""). Nothing goes to H.", 13).filling,
+                            .button("Use H instead", .quiet) { model.leaveOwnServer() },
+                        ]
+                    ).pad(16, 16).panel()
+                ]
+            } else if model.hasHoloKey, !settings, !advanced {
+                account = [
+                    Node.column(14, .middle, [status(item), .button("Manage connection", .link) { state.advanced = true }]).pad(top: 24)
+                ]
+            } else if model.hasHoloKey || advanced {
+                account = [card(item)] + (settings && model.hasHoloKey ? [] : [leave])
+            } else if settings {
+                account = [
                     Node.row(
                         16, .middle, [Node.column(5, .start, [.text("H account", 14, .semibold), signInDetail(side: .left)]).filling, signIn(wide: true)]
                     ).pad(16, 16).panel()
                 ]
-            let all = Node.column(12, .middle, account + [localVoice] + Vault.items.filter { !$0.required }.map(connection)).pad(
-                left: 48, top: 8, right: 48, bottom: 24)
+            } else {
+                account = [Node.column(14, .middle, [signIn(wide: false), signInDetail(side: .center).frame(420)]).pad(top: 24)]
+            }
+            let choice = [serverChoice(compact: settings)] + (model.source == .own ? ownServer : account)
+            guard settings else {
+                let lead = "It reads your screen and decides each click. This choice decides where your data goes."
+                return Node.column(16, .middle, [title("Where should the model run?", lead).wide.arrive(0)] + choice).pad(left: 48, top: 4, right: 48)
+            }
+            // Not under the form of the address, as on the Mac.
+            let voices = model.source == .h || model.ownServer != nil
+            let all = Node.column(
+                12, .middle,
+                choice + (voices ? [localVoice] : []) + (voices && !model.localOnly ? Vault.items.filter { !$0.required }.map(connection) : [])
+            ).pad(left: 48, top: 8, right: 48, bottom: 24)
             return .scroll("vault", all)
+        }
+
+        /// H's servers, or a server of the user's own. Looking at a side changes nothing: only its button does.
+        private func serverChoice(compact: Bool) -> Node {
+            let model = model
+            func card(_ source: SetupModel.Source, _ glyph: String, _ name: String, _ detail: String) -> Node {
+                let selected = model.source == source, id = "server " + name
+                let head = Node.row(
+                    9, .middle,
+                    [
+                        .icon(glyph, 15, selected ? \.accent : \.soft), .text(name, 14, .semibold), .space,
+                        model.sourceInUse == source ? .text("In use", 12, .medium, \.good) : nil,
+                    ])
+                let inner = Node.column(7, .start, [head, compact ? nil : .text(detail, 12.5, .regular, \.soft)]).pad(14, compact ? 9 : 12)
+                return Size(inner.size).drawn { r, painter in
+                    painter.fill(r, painter.p.panel, radius: 12)
+                    painter.edge(r, selected ? painter.p.accent : painter.p.hairline, radius: 12, width: selected ? 1.5 : 1)
+                    if painter.board.isRing(id) { painter.edge(r.insetBy(dx: -3, dy: -3), painter.p.accent, radius: 14, width: 2) }
+                    inner.paint(r, painter)
+                    painter.add(Spot(id: id, rect: r, kind: .button, label: name, isOn: selected) { model.select(source) })
+                }.filling
+            }
+            return Node.row(
+                12, .start,
+                [
+                    card(.h, "\u{E753}", "H’s servers", "Holo models, with your H account. Your words and screen images are sent to H."),
+                    card(.own, "\u{E7F8}", "Your own server", "Any OpenAI-compatible server. If it is on this PC, nothing leaves it."),
+                ])
+        }
+        /// The address of the user's server, then its model once it answers, with where their data goes in both cases.
+        private var ownServer: [Node] {
+            let form = model.ownServer.map(connected) ?? ownForm
+            return [form.pad(16, 16).panel()] + ((model.ownServer ?? OwnServer.address(model.ownAddress)).map { [whereDataGoes(OwnServer.place($0))] } ?? [])
+        }
+        private var ownForm: Node {
+            let model = model, connecting = model.ownState == .connecting
+            let empty = model.ownAddress.trimmingCharacters(in: .whitespaces).isEmpty
+            var note: Node?
+            if case .failed(let text) = model.ownState {
+                note = .text(localWords(text) + (model.hasHoloKey ? " Hover still uses H." : ""), 12.5, .regular, \.bad)
+            } else if model.hasHoloKey {
+                note = .text("Not connected yet: until then, Hover goes on using H.", 12.5, .regular, \.soft)
+            }
+            return Node.column(
+                10, .start,
+                [
+                    .text("Run vLLM, llama.cpp, LM Studio, Ollama… with a model that reads images and calls tools.", 12.5, .regular, \.soft),
+                    .row(
+                        10, .middle,
+                        [
+                            .field(
+                                "own address", model.ownAddress, hint: "http://127.0.0.1:8000/v1", label: "Address", enabled: !connecting && !model.signingIn,
+                                font: H.mono(13), change: { model.ownAddress = $0 }, submit: { model.connectOwnServer() }),
+                            Node.field(
+                                "own key", model.ownKey, hint: "Key (optional)", label: "Key", secret: true, enabled: !connecting && !model.signingIn,
+                                font: H.mono(13), change: { model.ownKey = $0 }, submit: { model.connectOwnServer() }
+                            ).frame(150),
+                            connecting ? .status(.waiting, 15) : nil,
+                            connecting
+                                ? .button("Cancel", .link, id: "cancel own", isCancel: true) { model.cancelOwnServer() }
+                                : .button("Connect", .quiet, id: "connect own", enabled: !empty && !model.signingIn) { model.connectOwnServer() },
+                        ]),
+                    note,
+                ])
+        }
+        private func connected(_ server: URL) -> Node {
+            let model = model
+            let models = NSMenu(
+                model.ownModels.map { id in
+                    let item = NSMenuItem(id) { model.chooseOwnModel(id) }
+                    (item.isOn, item.isChoice) = (id == model.ownModel, true)
+                    return item
+                })
+            return Node.column(
+                10, .start,
+                [
+                    .row(
+                        10, .middle,
+                        [
+                            .status(.granted, 16), Node.text(server.absoluteString, 13, .medium).filling,
+                            .button("Disconnect", .link, id: "leave own") { model.leaveOwnServer() },
+                        ]),
+                    .row(
+                        10, .middle,
+                        [
+                            .text("Model", 13, .regular, \.soft),
+                            model.ownModels.count > 1
+                                ? .button(model.ownModel, .quiet, id: "own model", icon: "\u{E70D}") { models.popUp() }
+                                : Node.text(model.ownModel, 13, .medium).filling,
+                        ]),
+                ])
+        }
+        /// Said from the address alone, as it is typed. `LocalOnly` holds the first case: keep the two in step.
+        private func whereDataGoes(_ place: OwnServer.Place) -> Node {
+            let here = place == .thisMac, title: String, detail: String
+            switch place {
+            case .thisMac:
+                title = "Nothing leaves this PC"
+                detail =
+                    "Your words, your voice and your screen stay here. Hover does not contact H, a voice service or GitHub. "
+                    + "If your server stops, Hover tells you and sends nothing elsewhere.\n"
+                    + "Websites and apps that Hover uses for you still go online, and your server must run the model itself, not pass requests on to a cloud."
+            case .elsewhere(let host, let encrypted):
+                title = "Your data goes to \(host)"
+                detail =
+                    "Your words, screen images and screen text are sent to that server, and never to H."
+                    + (encrypted ? "" : " The connection is not encrypted (http): use it only on a network you trust.")
+                    + " For nothing to leave this PC, run the server here and use an address that starts with http://127.0.0.1."
+            }
+            let words = Node.column(4, .start, [.text(title, 15, .semibold), .text(detail, 12.5, .regular, \.soft)]).filling
+            return Node.row(12, .start, [.icon(here ? "\u{EA18}" : "\u{E8A7}", 20, here ? \.good : \.soft), words]).pad(14, 14).wide.over { r, painter in
+                painter.fill(r, here ? painter.p.good.withAlphaComponent(0.12) : painter.p.panel, radius: 12)
+                painter.edge(r, here ? painter.p.good : painter.p.hairline, radius: 12, width: here ? 1.5 : 1)
+            }
         }
         private func signInDetail(side: NSTextAlignment) -> Node {
             if case .failed(let reason) = model.signIn { return .text(localWords(reason), 13, .regular, \.bad, side: side) }
@@ -306,8 +462,12 @@
             Node.column(
                 22, .start,
                 [
-                    title("How should Hover hear you?", "Choose what turns your voice into text. You can change it later in Settings."),
-                    Node.column(12, .start, [connection(Vault.elevenLabs), localVoice]).arrive(0.08),
+                    title(
+                        "How should Hover hear you?",
+                        model.localOnly
+                            ? "Nothing leaves this PC, so cloud voices are off. Your voice is turned into text here."
+                            : "Choose what turns your voice into text. You can change it later in Settings."),
+                    Node.column(12, .start, [model.localOnly ? nil : connection(Vault.elevenLabs), localVoice]).arrive(0.08),
                 ]
             ).pad(left: 48, top: 4, right: 48)
         }
@@ -322,6 +482,10 @@
                 detail = .text("Downloading, \(Int(done * Double(megabytes))) of \(megabytes) MB. You can go on meanwhile.", 12.5, .regular, \.soft)
             case .preparing: detail = .text("Getting it ready for this PC. This takes a few seconds.", 12.5, .regular, \.soft)
             case .failed(let reason): detail = .text(localWords(reason), 12.5, .regular, \.bad)
+            case .absent where model.localOnly:
+                detail = .text(
+                    "NVIDIA’s Parakeet hears ten European languages here. The download comes from Hugging Face, once; your audio never leaves this PC.", 12.5,
+                    .regular, \.soft)
             case .absent, .ready:
                 detail = .text(
                     "NVIDIA’s Parakeet hears English, French and eight more European languages here. Your audio never leaves this PC.", 12.5, .regular, \.soft)

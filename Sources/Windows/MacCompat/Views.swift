@@ -280,10 +280,11 @@ open class NSTextField: NSView {
     private struct Kept: Equatable { let text: String, font: NSFont?, ink: UInt32?, align: NSTextAlignment, width: CGFloat }
     private var last: (key: Kept, layout: TextLayout?)?
 
-    public func sizeToFit() {
+    public var fittingSize: CGSize {
         let size = TextLayout.of(attributedStringValue)?.size ?? .zero
-        setFrameSize(CGSize(width: size.width.rounded(.up) + 2 * Self.margin, height: size.height.rounded(.up)))
+        return CGSize(width: size.width.rounded(.up) + 2 * Self.margin, height: size.height.rounded(.up))
     }
+    public func sizeToFit() { setFrameSize(fittingSize) }
     public struct Cell {
         let field: NSTextField
         @MainActor public func cellSize(forBounds r: CGRect) -> CGSize {

@@ -37,7 +37,8 @@ bool hv_picture_begin(int32_t width, int32_t height);
 bool hv_picture_end(uint8_t *pixels);
 
 void hv_draw_transform(const float *m);
-void hv_draw_fill(hv_path path, uint32_t color);
+/// `sharp`: whole pixels, without softened edges.
+void hv_draw_fill(hv_path path, uint32_t color, bool sharp);
 void hv_draw_stroke(hv_path path, uint32_t color, float width, bool round);
 /// Clears what the pen passes over, in the group being drawn.
 void hv_draw_erase(hv_path path, float width);

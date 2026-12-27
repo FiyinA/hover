@@ -10,12 +10,15 @@ import DiveKit
     init(lines: @escaping () -> [NSMenuItem]) {
         self.lines = lines
         super.init()
-        item.button?.image = Self.mark()
+        dress()
         item.button?.toolTip = AppDelegate.branch.map { "Hover, \($0)" } ?? "Hover"
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
     }
+
+    /// The app's mark, or the pixel ball (`pixelArt`).
+    func dress() { item.button?.image = Preferences.pixelArt ? Self.ball() : Self.mark() }
 
     func menuNeedsUpdate(_ menu: NSMenu) { menu.items = lines() }
 
@@ -26,6 +29,24 @@ import DiveKit
             let mark = Mark(15)
             context.translateBy(x: bounds.midX - mark.box.width / 2, y: bounds.midY - mark.box.height / 2)
             context.addPath(mark.tip); context.addPath(mark.ball)
+            context.fillPath()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Hover"
+        return image
+    }
+
+    /// The orb in pixel art, its eyes left clear. A template image too.
+    private static func ball() -> NSImage {
+        let half = 5, eyes = [-3, -2, 1, 2]
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.translateBy(x: bounds.midX, y: bounds.midY)
+            let squares = Pixels.path(cell: 1.5, columns: -half..<half, rows: -half..<half) { x, y in
+                hypot(Double(x) + 0.5, Double(y) + 0.5) <= Double(half) && !(eyes.contains(x) && (-2...0).contains(y))
+            }
+            context.addPath(squares)
             context.fillPath()
             return true
         }
@@ -44,6 +65,11 @@ extension AppDelegate {
             return item
         }
         var out = Self.branch.map { [NSMenuItem(title: $0, action: nil, keyEquivalent: ""), .separator()] } ?? []
+        if LocalOnly.on {
+            let promise = NSMenuItem(title: "Nothing Leaves This Mac", action: nil, keyEquivalent: "")
+            promise.image = NSImage(systemSymbolName: "lock.shield.fill", accessibilityDescription: nil)
+            out += [promise, .separator()]
+        }
         out += [
             line("Show Hover", #selector(openBar), "h", [.control, .command]),
             line(agent.voiceActive ? "Stop Listening" : "Start Listening", #selector(toggleVoiceFromMenuBar), "h", .control),
