@@ -314,6 +314,35 @@ import Foundation
         form.progressed()
         check(form.check(at(102, 101, "From"), step: 5, name: "click", log: log) == nil, "the same form for the next city, once a price is noted, is no loop")
 
+        // A text typed before each click, on result pages that look alike: the clicks held.
+        func holds(typing texts: [String], then elements: [String]) -> [Int] {
+            var search = PointerGuard(), held: [Int] = [], count = 0
+            for text in texts {
+                search.wrote(text)
+                for (i, element) in elements.enumerated() {
+                    count += 1
+                    let click = at(160 + 260 * i, 560, element)
+                    if search.check(click, step: count, name: "click", log: log) == nil { search.record(click) } else { held.append(count) }
+                }
+            }
+            return held
+        }
+        check(holds(typing: ["lemons", "eggs", "sugar", "flour", "butter"], then: ["Add button"]) == [], "Add at the same place, for each product searched")
+        check(holds(typing: ["taxi", "hotel", "34.50", "receipt"], then: ["Search mail", "Clear search"]) == [], "another word searched each time is no loop")
+        check(holds(typing: ["taxi", "Taxi", " taxi ", "taxi"], then: ["Search button"]) == [4], "the same word again is no progress")
+        check(holds(typing: ["taxi", "hotel", "taxi", "hotel", "taxi"], then: ["Search button"]) == [5], "nor are two words in turn")
+        check(holds(typing: ["", "", "", ""], then: ["Save button"]) == [4], "nor is an empty text")
+        var box = PointerGuard()
+        box.record(at(300, 400, "Newsletter checkbox"))
+        box.record(at(500, 300, "Name field"))
+        box.wrote("Camille")
+        check(held(box.check(at(300, 400, "Newsletter checkbox"), step: 4, name: "click", log: log)) != nil, "a checkbox ticked before a text is still held")
+        var long = PointerGuard()
+        for i in 0..<12 { long.record(at(50 + 70 * i, 200, "Row \(i)")) }
+        long.wrote("notes")
+        for _ in 0..<3 { long.record(at(500, 900, "Save button")) }
+        check(held(long.check(at(500, 900, "Save button"), step: 16, name: "click", log: log)) != nil, "clicks after a text count once the oldest are dropped")
+
         var tiles = PointerGuard()
         tiles.record(at(200, 300, "Photo tile"))
         tiles.record(at(600, 300, "Next"))

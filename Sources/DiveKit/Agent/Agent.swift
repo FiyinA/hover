@@ -4109,6 +4109,7 @@ import ImageIO
             turn.pointer = pointer
             run.pointers.record(pointer)
         }
+        if call.name == "write", batch.touchedDesktop, !batch.failed { run.pointers.wrote(call.args["text"] as? String ?? "") }
         var report = batch.report.isEmpty ? "✓" : batch.report
         if checkInput, call.name == "click", !batch.failed, let witness = click.witness, witness.identity.isToggle {
             let receipt = await Task.detached(priority: .userInitiated) {
