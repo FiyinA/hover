@@ -115,7 +115,9 @@ final class FieldPage: DropPage {
         let narrow = word.frame.width + 2 * Bud.inset, open = ramp(size.width, narrow + 6, narrow + 44)
         word.setFrameOrigin(NSPoint(x: Bud.inset - 2, y: (size.height - word.frame.height) / 2))
         rest.setFrameOrigin(NSPoint(x: word.frame.maxX, y: word.frame.minY))
-        word.alphaValue = field.isEmpty ? mix(1, 0.7, open) : 0
+        // Opened with no pointer on the bead, the drop starts smaller than the word.
+        let fits = ramp(size.width, narrow - 24, narrow - 6) * ramp(size.height, 16, 26)
+        word.alphaValue = field.isEmpty ? mix(1, 0.7, open) * fits : 0
         // Not before all of it fits.
         let whole = rest.frame.maxX + Bud.inset
         rest.alphaValue = field.isEmpty ? 0.7 * ramp(size.width, whole - 16, whole) : 0
