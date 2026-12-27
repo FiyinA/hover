@@ -64,7 +64,7 @@ play2048.co. `holo4-27b` hits 24 targets of 30, all sites together.
 
 ### Browsers
 
-What is [hidden from Holo](../README.md#privacy-and-control) is checked in CI with real windows of **Safari, Chrome and
+What is [hidden from Holo](privacy.md#in-each-mode) is checked in CI with real windows of **Safari, Chrome and
 Firefox**, on test pages. Arc, Brave and Dia are untested.
 
 ### Replicas, not real sites

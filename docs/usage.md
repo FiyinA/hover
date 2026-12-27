@@ -112,6 +112,31 @@ Hover replies in the language of your request and can draft or translate text in
 English and back as you like: there is nothing to set. See [Languages](speech.md#languages) for what each
 speech engine hears, and [Speech options](speech.md) for the engines and hands-free checks.
 
+## Taking over, questions and replies
+
+- **Taking over.** Move the pointer, scroll, click or type, and the task pauses at once. Two seconds after you let go, Hover
+  looks at the screen again and goes on. What you say or type meanwhile corrects the task.
+- **It asks first.** Before anything that cannot be undone or that reaches other people (send, delete, buy, publish, share, install,
+  accept, call, account settings), Hover stops, says what it is about to do and waits for your yes, however long it takes, even
+  if you asked for it. No countdown, no setting. See [what asks and what does not](guardrails.md). Just before any click, Hover also
+  checks that the target still looks as it did in Holo's screenshot; if something moved, Holo looks again instead of clicking.
+- **Your bank, your passwords.** On a bank, tax or health record site, or in a password manager, Hover does nothing: it asks you to do the next
+  steps and goes on by itself once you have left.
+- **Orders and payments.** Hover never clicks a button that places an order or pays, nor presses return near one, until
+  it has told you the total and asked, you have said yes and nothing else, and the screen still shows that total. You
+  can ask something first ("how much is delivery?"): the order waits. One yes covers one order. This comes on top of
+  the check above and has no setting.
+
+- **Human checks.** A CAPTCHA, an “I'm not a robot” box or a “verify you are human” page is for you: Hover never clicks one.
+  It asks you to pass it, shows “Waiting for you”, and goes on by itself once the page has moved on. It recognises these
+  checks in English and in French.
+
+- **Links.** A `hover://run?task=…` link never starts a task by itself: Hover shows everything the link wrote,
+  says it does not come from you, and runs it only if you click Run.
+
+- **Language.** Hover replies in the language of your request, whatever the language of the screen,
+  and can draft or translate text in the language you ask for. What it says by itself during a task is in English or French.
+
 ## Working in the background
 
 Hover works in one app while you keep your pointer, your keyboard and the app in front. There are three ways:
@@ -261,7 +286,7 @@ when a corner shows again. The same goes for a window that is minimized or on an
 **Reacting.** When something moves by itself and must be followed, lined up with or avoided, Holo is too slow to choose each
 key: about a second per look. It points at the things that matter and writes a few lines of code once, then
 your Mac follows them and presses the keys many times a second. This needs *Holo may make tools*
-([`makesTools`](../README.md), off by default), since that code runs in the same sandbox as the tools Holo makes.
+([`makesTools`](configuration.md#preferences), off by default), since that code runs in the same sandbox as the tools Holo makes.
 
 It follows what glides, not what jumps from one square of a board to the next: there, Holo goes on at its own pace.
 
