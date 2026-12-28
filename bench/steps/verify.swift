@@ -70,7 +70,7 @@ for (index, t) in trials.enumerated() {
             kind: t.kind, request: t.request, claim: t.claim,
             before: screen(t.title, t.before), current: screen(t.title, positive ? t.after : t.wrong))
         let start = ProcessInfo.processInfo.systemUptime
-        let result = try await c.evaluate(client: client, model: "holo4-27b")
+        let result = try await c.evaluate(client: client, model: "holo4-27b").verdict
         let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
         let ok = positive ? result == .supported : result == .contradicted || result == .uncertain
         if ok { passed += 1 }
