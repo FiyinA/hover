@@ -127,7 +127,8 @@ import Foundation
     var sent: [UInt32] = []
     InputDriver.reached = { if let type = UInt32($0.dropFirst("event ".count)) { sent.append(type) } }
     /// Runs `act`, lets the user in after `after` seconds, and gives what was sent before and after that.
-    func interrupted(after: Double, _ input: InputDriver, _ act: @escaping @MainActor () async throws -> Void) async -> (
+    /// A slow Mac may have sent nothing yet by then: the user waits for an event (of type `first`, if given), 2 s at most.
+    func interrupted(after: Double, _ input: InputDriver, first type: UInt32? = nil, _ act: @escaping @MainActor () async throws -> Void) async -> (
         before: [UInt32], after: [UInt32], threw: Bool
     ) {
         sent = []
@@ -135,6 +136,8 @@ import Foundation
             do { try await act(); return false } catch { return true }
         }
         await pause(after)
+        let limit = now() + 2
+        while type.map({ !sent.contains($0) }) ?? sent.isEmpty, now() < limit { await pause(0.002) }
         let first = sent
         input.halted = true
         let threw = await job.value
@@ -147,13 +150,13 @@ import Foundation
     do {
         let input = InputDriver()
         let far = CGPoint(x: input.pointer.x + 900, y: input.pointer.y + 500)
-        let drag = await interrupted(after: 0.45, input) { try await input.drag(from: input.pointer, to: far) }
+        let drag = await interrupted(after: 0.45, input, first: left.drag) { try await input.drag(from: input.pointer, to: far) }
         check(drag.before.contains(left.down) && drag.before.contains(left.drag), "the drag was under way: \(drag.before.count) events")
         check(drag.after == [left.up] && drag.threw && !input.holdsAnything, "a drag stops where it is, its button goes up: \(drag.after)")
         let move = await interrupted(after: 0.05, input) { await input.move(to: far, speed: .deliberate) }
-        check(!move.before.isEmpty && move.after.isEmpty, "a movement stops: \(move.after)")
+        check(!move.before.isEmpty && move.after.isEmpty, "a movement stops: \(move.before.count) events, then \(move.after)")
         let wheel = await interrupted(after: 0.1, input) { await input.scroll(pixelsDown: 3000, right: 0) }
-        check(!wheel.before.isEmpty && wheel.after.isEmpty, "a scroll stops: \(wheel.after)")
+        check(!wheel.before.isEmpty && wheel.after.isEmpty, "a scroll stops: \(wheel.before.count) events, then \(wheel.after)")
         let keys = await interrupted(after: 0.2, input) { try await input.press(["down"], count: 20) }
         let downs = (keys.before + keys.after).filter { $0 == CGEventType.keyDown.rawValue }.count
         let ups = (keys.before + keys.after).filter { $0 == CGEventType.keyUp.rawValue }.count
