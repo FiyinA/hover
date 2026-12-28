@@ -4796,6 +4796,9 @@ import ImageIO
         }
         if OwnServer.isBlockedHTTP(error) { return OwnServer.blockedHTTP }
         if (error as? URLError)?.code == .timedOut { return "Your model server took too long to answer. Nothing was sent anywhere else." }
+        if (error as? URLError)?.code == .networkConnectionLost {
+            return "Your model server stopped before the end of its answer. Look at its log, then ask again. Nothing was sent anywhere else."
+        }
         if error is URLError { return "Your model server does not answer. Check that it is running. Nothing was sent anywhere else." }
         return error.localizedDescription
     }

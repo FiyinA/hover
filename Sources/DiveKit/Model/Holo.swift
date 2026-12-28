@@ -458,6 +458,8 @@ public final class HoloClient: @unchecked Sendable {
                     }
                     if parser.finished { break }
                 }
+                // Out of memory, for instance. macOS reports no error when the connection just closes.
+                if own, parser.isCut { throw URLError(.networkConnectionLost) }
                 for event in parser.finish() { continuation.yield(event) }
                 continuation.finish()
             } catch {
@@ -496,6 +498,8 @@ public struct HoloStreamParser {
     private(set) var failure: HoloClient.HoloError?
     /// A whole call is out: the task goes on with it, whatever happens to the rest of the response.
     var handedOut: Bool { calls.values.contains(where: \.emitted) }
+    /// Nothing says that the response is over: what it holds is not the answer.
+    var isCut: Bool { !finished && finishReason == nil && !handedOut }
 
     public init() {}
 

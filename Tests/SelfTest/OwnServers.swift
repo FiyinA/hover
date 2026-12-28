@@ -4,6 +4,8 @@ import Foundation
 /// Streams `replies`, one for each call, and notes which key came to which server.
 private final class StreamingServer: URLProtocol {
     nonisolated(unsafe) static var replies: [String] = []
+    /// The connection is lost after each reply.
+    nonisolated(unsafe) static var lost = false
     nonisolated(unsafe) private static var seen: [String] = []
     private static let lock = NSLock()
     /// "host key" of each request since the last call.
@@ -27,7 +29,7 @@ private final class StreamingServer: URLProtocol {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.utf8))
-        client?.urlProtocolDidFinishLoading(self)
+        if Self.lost { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) } else { client?.urlProtocolDidFinishLoading(self) }
     }
 }
 
@@ -50,8 +52,33 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
     await streamErrorChecks(own: false)
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
     await streamErrorChecks(own: true)
+    await cutAnswerChecks()
     await slowReadingChecks()
     await sentKeyChecks()
+}
+
+/// A server that stops in the middle of its answer, out of memory for instance: what came before is not the answer. macOS says nothing
+/// when the connection closes, except when the server had given a length.
+@MainActor private func cutAnswerChecks() async {
+    let agent = Agent()
+    _ = agent.connect("hk-test", protocols: [StreamingServer.self])
+    agent.settings.thinking = "task"
+    let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0)
+    let whole = "data: " + called("answer", "The total is 42.") + "\n\n", half = whole.replacingOccurrences(of: #"tal is 42.\"}"#, with: "")
+    let words = "data: " + #"{"choices":[{"delta":{"content":"The total is 4"}}]}"# + "\n\n"
+    for (what, reply, lost, answered) in [
+        ("words", words, false, false), ("words, and macOS says it", words, true, false), ("half a call", half, false, false), ("nothing", "", false, false),
+        ("a whole call", whole, false, true),
+    ] {
+        (StreamingServer.replies, StreamingServer.lost) = ([reply], lost)
+        defer { StreamingServer.lost = false }
+        let outcome = await agent.workLoop("What is the total?", gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: []))
+        switch outcome {
+        case .answered("The total is 42."): check(answered, "a cut after \(what)")
+        case .failed(let why): check(!answered && why.contains("stopped before the end of its answer"), "a cut after \(what): \(why)")
+        default: check(false, "a cut after \(what): \(outcome)")
+        }
+    }
 }
 
 /// Which key a server gets, from what the Vault, the environment and `.env.holo` hold.
