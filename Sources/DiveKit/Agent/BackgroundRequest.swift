@@ -239,7 +239,7 @@ struct BackgroundRequest {
             guard
                 words.range(
                     of: #"\b(?:current|this|here|visible|active|frontmost|cet|cette|ici|actuel|actuelle|ouvert|ouverte)\b"#,
-                    options: .regularExpression) != nil
+                    options: .regularExpression) != nil || BackgroundWords.pointsHere(unquoted)
             else { throw Self.unclear }
             destination = .current
         case "app":
@@ -283,9 +283,14 @@ struct BackgroundRequest {
     }
 
     /// Whether these words name the app, as its user may call it: "Excel" for Microsoft Excel, "Rappels" for Reminders.
+    /// The letters of another script end its name, "Safariで" and "Safari에서", and so do the cases of Finnish, "Excelissä".
     private static func names(_ app: String, in words: String) -> Bool {
-        let words = " " + Agent.normalize(words) + " "
-        return AppLauncher.names(of: app).contains { words.contains(" " + $0 + " ") }
+        let words = Agent.normalize(words)
+        return AppLauncher.names(of: app).contains { name in
+            let own = NSRegularExpression.escapedPattern(for: name), latin = name.unicodeScalars.allSatisfy { $0.value < 0x250 }
+            let ends = latin ? #"(?=$|[^\u0000-\u024F]| |i?(?:ss[aä]|st[aä]|ll[aä]|lt[aä]|lle|iin)(?: |$))"# : "(?= |$)"
+            return words.range(of: (latin ? #"(?<=^|[^\u0000-\u024F]| )"# : "(?<=^| )") + own + ends, options: .regularExpression) != nil
+        }
     }
 
     // Apply the same restrictions to advertised tools and actual model calls. `app`: the bundle ID of the app worked in.

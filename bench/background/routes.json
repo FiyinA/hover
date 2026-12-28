@@ -74,5 +74,12 @@
   {"kind": "languages", "lang": "ja", "say": "バックグラウンドで次の曲にして", "start": "music"},
   {"kind": "languages", "lang": "ko", "say": "백그라운드에서 리스본 사진으로 앨범을 만들어 줘", "start": "photos"},
   {"kind": "languages", "lang": "ar", "say": "في الخلفية، أنشئ ملاحظة فيها رمز المبنى 4512", "start": "notes"},
-  {"kind": "languages", "lang": "hi", "say": "बैकग्राउंड में बताओ कि मेरे डाउनलोड फ़ोल्डर में सबसे बड़ी फ़ाइलें कौन सी हैं", "start": "files"}
+  {"kind": "languages", "lang": "hi", "say": "बैकग्राउंड में बताओ कि मेरे डाउनलोड फ़ोल्डर में सबसे बड़ी फ़ाइलें कौन सी हैं", "start": "files"},
+  {"kind": "current", "lang": "de", "say": "Im Hintergrund: fasse dieses Fenster zusammen", "start": "current"},
+  {"kind": "current", "lang": "es", "say": "En segundo plano, resume esta página", "start": "current"},
+  {"kind": "current", "lang": "ja", "say": "バックグラウンドでこのウィンドウを要約して", "start": "current"},
+  {"kind": "current", "lang": "ko", "say": "백그라운드에서 이 창을 요약해 줘", "start": "current"},
+  {"kind": "named", "lang": "ja", "say": "バックグラウンドでSafariで東京の天気を調べて", "start": "app:Safari|web"},
+  {"kind": "named", "lang": "ko", "say": "백그라운드에서 TextEdit에 우유를 추가해 줘", "start": "app:TextEdit|document"},
+  {"kind": "named", "lang": "fi", "say": "Etsi taustalla Safarissa Helsingin sää", "start": "app:Safari|web"}
 ]

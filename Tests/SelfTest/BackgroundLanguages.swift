@@ -239,4 +239,38 @@ import Foundation
     }
     // An app named between the quotes of another language is not one the user asks for.
     check(BackgroundRequest("Schreib im Hintergrund „Open Mail“ in Notizen")?.mayOpen("Mail", known: []) == false, "quoted text cannot open an app, in German")
+
+    // What Holo chose, checked against the user's words: "this window", then an app by its name.
+    func start(_ words: String, _ target: String, app: String = "") -> BackgroundRequest.Destination? {
+        let choice = #"{"target":"\#(target)","app":"\#(app)","report":true,"then":[]}"#
+        return try? BackgroundRequest(words)?.parse(.init(id: "1", name: "background_target", arguments: choice)).destination
+    }
+    let here: [String: (here: [String], not: String)] = [
+        "de": (["Im Hintergrund: fasse dieses Fenster zusammen", "Übersetze das hier im Hintergrund"], "Such im Hintergrund einen Flug nach Lissabon"),
+        "es": (["En segundo plano, resume esta ventana", "Corrige la página abierta en segundo plano"], "Mira si está libre el hotel en segundo plano"),
+        "it": (["In background, riassumi questa finestra", "Riassumi questo in background"], "Cerca in background un volo per questo sabato"),
+        "pt": (["Em segundo plano, resume esta janela", "Traduz isto em segundo plano"], "Faz isso em segundo plano"),
+        "nl": (["Vat dit venster samen op de achtergrond", "Vat dit samen op de achtergrond"], "Zoek op de achtergrond een vlucht naar Lissabon"),
+        "pl": (["W tle podsumuj to okno", "Podsumuj to w tle"], "Zrób to w tle"),
+        "sv": (["I bakgrunden, sammanfatta det här fönstret", "Sammanfatta detta i bakgrunden"], "Kolla i bakgrunden om hon har svarat"),
+        "no": (["Oppsummer dette vinduet i bakgrunnen", "Oppsummer dette i bakgrunnen"], "Finn et fly til Lisboa i bakgrunnen"),
+        "fi": (["Tiivistä tämä ikkuna taustalla", "Käännä avoin sivu ja tämä teksti taustalla"], "Etsi taustalla lento Lissaboniin"),
+        "ar": (["في الخلفية، لخص هذه النافذة", "لخص الصفحة المفتوحة في الخلفية"], "ابحث في الخلفية عن رحلة إلى لشبونة"),
+        "hi": (["बैकग्राउंड में इस विंडो का सारांश दो", "background mein is page ka summary do"], "बैकग्राउंड में लिस्बन की फ्लाइट ढूंढो"),
+        "ja": (["バックグラウンドでこのウィンドウを要約して", "今開いているページをバックグラウンドで翻訳して"], "バックグラウンドでリスボン行きの便を調べて"),
+        "ko": (["백그라운드에서 이 창을 요약해 줘", "지금 보고 있는 페이지를 백그라운드에서 번역해 줘"], "백그라운드에서 이메일 확인해 줘"),
+    ]
+    for (code, phrases) in here.sorted(by: { $0.key < $1.key }) {
+        for words in phrases.here { check(start(words, "current") == .current, "\(code), the window in front: \(words)") }
+        check(BackgroundRequest(phrases.not) != nil && start(phrases.not, "current") == nil, "\(code), not the window in front: \(phrases.not)")
+    }
+    for (words, app) in [
+        ("バックグラウンドでSafariで天気を調べて", "Safari"), ("백그라운드에서 Safari로 날씨를 찾아줘", "Safari"), ("Avaa sivu Safarissa taustalla", "Safari"),
+        ("Lisää rivi TextEditiin taustalla", "TextEdit"), ("في الخلفية، افتح الصفحة بSafari", "Safari"),
+        ("Im Hintergrund, öffne die Seite in Safari", "Safari"),
+    ] { check(start(words, "app", app: app) == .app(app), "named: \(app) in \(words)") }
+    for (words, app) in [
+        ("Finde im Hintergrund meine Mailbox-Nummer", "Mail"), ("In the background, look up Safaricom", "Safari"), ("Etsi taustalla safarimatka", "Safari"),
+        ("バックグラウンドでMailboxを調べて", "Mail"),
+    ] { check(start(words, "app", app: app) == nil, "not named: \(app) in \(words)") }
 }

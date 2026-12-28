@@ -156,7 +156,7 @@ Start with the first one.
    “En arrière-plan”, “Im Hintergrund”, “En segundo plano”, “バックグラウンドで”…, and name the app as your Mac writes it:
    - “In the background, add milk to the list in TextEdit”
    - “En arrière-plan, cherche les horaires de train entre Paris et Lyon”: the web goes to Safari
-   - “In the background, summarize this window”: the window in front of you (“this window” in English or French only)
+   - “In the background, summarize this window”: the window in front of you
 3. Go on with your work. A question or some research ends with an answer on screen, a simple action with “Done in Notes”.
 
 One request can go through several apps, named or not: “In the background, check flights to Lisbon and write a summary

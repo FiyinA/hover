@@ -10,18 +10,22 @@ import Foundation
 struct BackgroundWords {
     let code: String
     private let asks, except: NSRegularExpression
+    /// "This window", "here": what the user has in front of them.
+    private let here: NSRegularExpression
     private let dictated: NSRegularExpression?
     /// Japanese has no spaces, and Korean puts them where it likes: both are read without any.
     private let tight: Bool
 
     /// In `except`, `%` stands for `asks`, and `&` for `asks` or `free`.
-    private init(_ code: String, asks: String, free: String, except: [String], dictated: String? = nil, tight: Bool = false) {
+    private init(_ code: String, asks: String, free: String, here: String, except: [String], dictated: String? = nil, tight: Bool = false) {
         func compiled(_ pattern: String) -> NSRegularExpression {
             let whole = pattern.replacingOccurrences(of: "&", with: "(?:%|\(free))").replacingOccurrences(of: "%", with: "(?:\(asks))")
             return try! NSRegularExpression(pattern: Self.fold(whole))
         }
         self.code = code
         self.asks = compiled(tight ? "&" : #"\b&\b"#)
+        // Korean ties its particles to the noun, and Japanese has no words to tell apart.
+        self.here = compiled(code == "ja" ? here : code == "ko" ? #"\b(?:\#(here))"# : #"\b(?:\#(here))\b"#)
         self.except = compiled(except.map { "(?:\($0))" }.joined(separator: "|"))
         self.dictated = dictated.map(compiled)
         self.tight = tight
@@ -51,6 +55,12 @@ struct BackgroundWords {
         // "Type in the background", with no quotes around the words to type.
         if !quoting, let dictated, matches(dictated, said) { return false }
         return matches(asks, except.stringByReplacingMatches(in: said, range: NSRange(said.startIndex..., in: said), withTemplate: " , "))
+    }
+
+    /// Whether a request for work in the background is about the window in front of the user, in a language of these rows.
+    static func pointsHere(_ text: String) -> Bool {
+        let words = words(text), range = NSRange(words.startIndex..., in: words)
+        return rows(for: fold(text)).contains { $0.asked(in: words, quoting: true) != nil && $0.here.firstMatch(in: words, range: range) != nil }
     }
 
     static func fold(_ text: String) -> String {
@@ -101,6 +111,7 @@ struct BackgroundWords {
     // MARK: the languages
 
     /// A language that builds its sentences as English does, or nearly. Each argument is what may be said, separated by bars:
+    /// - `here`: "this window". Not a bare "this" where it is as often "it".
     /// - `not`: also `never`; `what`: "what is", "what runs"; `how`: "how do I".
     /// - `play`, `music`: "play", and what plays. `on`: "turn on", "run", which play only with `music`.
     /// - `put`, `picture`: "put", "add", and what goes behind the rest of a page. `into`: the words that say where else it goes, which make
@@ -109,13 +120,13 @@ struct BackgroundWords {
     /// - `of`: "of the picture", after "in the background".
     /// - `write`: "type", "write", "say", "translate".
     private static func like(
-        _ code: String, asks: String, free: String, not: String, what: String, how: String, play: String, on: String = "", music: String,
+        _ code: String, asks: String, free: String, here: String, not: String, what: String, how: String, play: String, on: String = "", music: String,
         put: String, picture: String, into: String, after: String = "", and: String, of: String = "", write: String, more: [String] = []
     ) -> BackgroundWords {
         let or = "oder|o|u|ni|oppure|ou|nem|of|lub|albo|ani|eller|tai|eikä|أو"
         let gap = #"(?: (?!(?:\#(and)|\#(into))\b)\w+)"#, things = #"(?:\#(picture)|\#(music))\b"#
         return .init(
-            code, asks: asks, free: free,
+            code, asks: asks, free: free, here: here,
             except: more + (of.isEmpty ? [] : [#"\b% (?:\#(of))\b"#]) + [
                 #"\b(?:\#(not)) (?:\w+ ){0,6}&\b"#, #"\b& (?:\w+ )?(?:\#(not))$"#,
                 // "Don't open Safari, Notes or Mail in the background": these commas are inside a list.
@@ -156,6 +167,7 @@ struct BackgroundWords {
         free: #"(?:während|waehrend|solange) ich (?:\w+ ){0,3}(?:weiter)?arbeite|(?:während|waehrend) ich am arbeiten bin|ohne meine maus"#
             + "|ohne (?:mir )?(?:meine|die|meinen|den|mein) (?:maus|mauszeiger|zeiger|cursor|bildschirm)"
             + " (?:zu (?:benutzen|nutzen|verwenden|bewegen|nehmen|übernehmen|belegen|berühren)|wegzunehmen|anzufassen)",
+        here: #"dies(?:e|er|es|en|em)?|das hier|hier|aktuell\w*|(?:geöffnet|offen|sichtbar)\w* (?:\w*fenster|\w*seite|tab|dokument|datei)"#,
         not: "nicht|nie|niemals|nichts(?= im)",
         what: #"was (?:ist|läuft|passiert|macht|steht|sieht man|siehst du)|wer (?:ist|steht)|läuft|welche \w+ (?:laufen|sind)"#,
         how: "wie", play: "spiel|spiele|spielst|spielen|abspielen", on: "laufen|anmachen|mach(?= .* an$)",
@@ -175,6 +187,9 @@ struct BackgroundWords {
         free: "mientras (?:yo )?(?:(?:sigo|continúo|estoy|siga) )?(?:trabajo|trabajando)"
             + "|sin (?:usar|utilizar|mover|tocar|ocupar|quitarme|coger|cogerme|tomar|controlar|que (?:uses|muevas|toques|ocupes))(?: el control)?"
             + "(?: (?:de|del|mi|el))* (?:ratón|mouse|cursor|puntero|(?<=mi )pantalla)",
+        here:
+            #"est[ae] (?:\w+ )?(?:ventana|página|pestaña|documento|app|aplicación|archivo|pantalla|texto|artículo|lista|tabla|hoja|correo|mensaje|formulario|vídeo|sitio|web|pdf)"#
+            + "|esto|aquí|actual|(?:ventana|página|pestaña|documento|archivo) (?:abiert[ao]|visible)",
         not: #"no(?! (?:haz|hazlo|mejor)\b)|nunca|jamás"#,
         what: #"qué (?:es|hay|está|pasa|ocurre|corre|sucede|se)|quién (?:es|está|hay|sale)|qué \w+ (?:están|hay|corren|se)|hay algo"#, how: "cómo(?! tarea)",
         play: #"reproduce|reproducir|reproduzcas|toca(?! en\b)|tocar|suene"#, music: "música|jazz|radio|canción|canciones|podcasts?",
@@ -192,6 +207,9 @@ struct BackgroundWords {
         free: "mentre (?:io )?(?:lavoro|continuo a lavorare|sto lavorando)"
             + "|senza (?:usare|utilizzare|muovere|toccare|prendere|prendermi|occupare|spostare|rubarmi)(?: il controllo)?(?: (?:del|dello|il|lo|mio))*"
             + " (?:mouse|cursore|puntatore|(?<=mio )schermo)",
+        here:
+            #"quest[ao] (?:\w+ )?(?:finestra|pagina|scheda|documento|app|applicazione|file|schermata|schermo|testo|articolo|lista|elenco|tabella|foglio|mail|email|messaggio|modulo|video|sito|pdf)"#
+            + "|questo(?= in| ,|$)|qui|corrente|attuale|(?:finestra|pagina|scheda|documento|file) (?:apert[ao]|visibile)",
         not: "non|mai",
         what: #"(?:che )?cosa (?:c e|sta|succede|gira|è|si)|cos è|chi (?:c e|è)|che (?:c e|succede|gira)|(?:quali|che) \w+ (?:sono|girano|stanno|ci)"#,
         how: "come(?! attività)", play: "riproduci|riprodurre|suona|suonare", music: "musica|jazz|radio|canzone|canzoni|podcast",
@@ -209,6 +227,9 @@ struct BackgroundWords {
         free: "enquanto (?:eu )?(?:trabalho|(?:continuo|estou|estiver|sigo) (?:a )?trabalha(?:r|ndo))"
             + "|sem (?:usar|utilizar|mexer|mover|tocar|ocupar|tomar|tirar|pegar|roubar|controlar|que (?:uses|mexas))(?: (?:o )?control[eo])?"
             + "(?: (?:com|no|na|do|da|de|o|a|em|meu|minha))* (?:mouse|rato|cursor|ponteiro|(?<=minha )tela|(?<=meu )ecrã)",
+        here:
+            #"(?:d|n)?es(?:t|s)[ae] (?:\w+ )?(?:janela|página|aba|separador|guia|documento|app|aplicativo|aplicação|ficheiro|arquivo|tela|ecrã|texto|artigo|lista|tabela|planilha|folha|email|mensagem|formulário|vídeo|site|pdf)"#
+            + "|isto|(?<!(?:faz|faça|fazer|roda|rode) )isso|aqui|atual|(?:janela|página|aba|documento|arquivo|ficheiro) (?:abert[ao]|visível)",
         not: "não|nunca|jamais",
         what: #"(?:o )?que (?:é que )?(?:está|há|tem|roda|acontece|se passa|é)|quem (?:está|é)|(?:que|quais) \w+ (?:estão|rodam|correm|há)"#,
         how: "como(?! tarefa)", play: "toca|toque(?! (?:n[oa]|em) )|tocar|reproduz|reproduza|reproduzir", music: "músicas?|jazz|rádio|canção|canções|podcasts?",
@@ -225,6 +246,9 @@ struct BackgroundWords {
         free: #"terwijl ik (?:(?!naar|op|van)\w+ ){0,3}(?:werk|doorwerk|verderwerk|blijf werken)|zonder mijn muis"#
             + "|zonder (?:mijn|de) (?:muis|muisaanwijzer|cursor|scherm) (?:te (?:gebruiken|bewegen|pakken|verplaatsen|bezetten)|over te nemen|af te pakken|aan te raken)"
             + "|zonder gebruik (?:te maken )?van (?:mijn|de) muis",
+        here:
+            #"(?:dit|deze) (?:\w+ )?(?:venster|pagina|tabblad|document|app|bestand|scherm|tekst|artikel|lijst|tabel|blad|mail|bericht|formulier|video|site|website|pdf)"#
+            + "|dit samen|hier|huidige|(?:open|geopende|zichtbare) (?:venster|pagina|document|tabblad|bestand)",
         not: "niet|nooit", what: #"wat (?:is|draait|gebeurt|loopt|staat|zie je)|wie (?:is|staat)|draait er|welke \w+ (?:draaien|zijn|lopen|staan)"#, how: "hoe",
         play: "speel|spelen|afspelen", on: "draai", music: #"\w*muziek|jazz|radio|liedjes?|podcasts?|nummers?"#,
         put: "zet|zetten|plaats|plaatsen|leg|leggen|stel|voeg|toevoegen|invoegen|verplaats|verplaatsen|plak|plakken|breng",
@@ -242,6 +266,9 @@ struct BackgroundWords {
             + "|(?:podczas|w trakcie) mojej pracy"
             + "|(?:bez (?:używania|użycia|ruszania|poruszania|przejmowania|zabierania|zajmowania|dotykania)|nie (?:używając|ruszając|zabierając|przejmując|zajmując))"
             + "(?: mi)?(?: (?:mojej|mojego|moją|moim))? (?:myszki|myszy|myszką|myszą|kursora|kursorem|(?<=mojego )ekranu)",
+        here:
+            #"(?:to|tego|tym|ta|tę|tą|tej|ten) (?:\w+ )?(?:okn\w*|stron\w*|kart\w*|dokument\w*|aplikacj\w*|plik\w*|ekran\w*|tekst\w*|artykuł\w*|list\w*|tabel\w*|arkusz\w*|mail\w*|wiadomoś\w*|formularz\w*|film\w*|pdf\w*)"#
+            + #"|(?<!(?:zrób|zrobić|zrobił) )to(?= w tle)|tutaj|tu|bieżąc\w*|aktualn\w*|otwart\w* (?:okn\w*|stron\w*|dokument\w*|plik\w*)"#,
         not: #"nie(?! (?:\w+ając|zrób)\b)|nigdy"#,
         what: #"co (?:to|jest|działa|się|leci|robi|widać)|kto (?:to|jest|stoi)|czy coś|(?:jakie|które) \w+ (?:działają|są)"#, how: "jak",
         play: "graj|zagraj|odtwórz|odtwarzaj|puść|puszczaj", on: "włącz", music: "muzyk[aęi]|jazz|radio|piosenk[aęi]|podcast",
@@ -258,6 +285,10 @@ struct BackgroundWords {
         asks: "i bakgrunden|i bakgrund|som (?:en )?bakgrundsuppgift|^bakgrundsuppgift",
         free: #"(?:medan|samtidigt som|under tiden) jag (?:(?:\w+ )?(?:jobbar|arbetar)|fortsätter (?:att )?(?:jobba|arbeta))"#
             + "|utan att (?:du )?(?:använda|använder|röra|rör|ta|tar|flytta|flyttar|låna|lånar)(?: över)?(?: min)? (?:mus|musen|muspekare|muspekaren|pekaren|markören|skärm|skärmen)",
+        // Not "här" alone: without its accent it is "has".
+        here:
+            #"(?:det här|den här|detta|denna) (?:\w+ )?(?:fönstret|fönster|sidan|sida|fliken|flik|dokumentet|dokument|appen|filen|fil|skärmen|texten|text|artikeln|artikel|listan|lista|tabellen|arket|mejlet|mejl|meddelandet|formuläret|videon|webbplatsen|sajten|pdfen|pdf)"#
+            + #"|(?:det här|detta)(?= i bakgrund)|aktuell\w*|nuvarande|(?:aktiva|synliga) (?:fönstret|sidan|dokumentet|fliken)"#,
         not: "inte|aldrig|ej", what: #"vad (?:är|finns|körs|händer|pågår|gör|står|syns)|vem (?:är|står)|körs något|vilka \w+ (?:är|körs|kör|finns)"#,
         how: "hur",
         play: "spela|spelar", music: "musik|musiken|jazz|radio|radion|låtar|låten|podd|podden",
@@ -274,6 +305,9 @@ struct BackgroundWords {
         free: #"(?:mens|samtidig som) (?:jeg|eg) (?:(?:\w+ )?(?:jobber|jobbar|arbeider|arbeidar)|fortsetter? (?:med )?å (?:jobbe|arbeide))"#
             + "|(?:uten|utan) (?:å|at du) (?:bruke|bruker|røre|rører|ta|tar|flytte|flytter|låne|låner)(?: over)?(?: (?:min|mi))?"
             + " (?:mus|musa|musen|musepekeren|pekeren|markøren|skjerm|skjermen)",
+        here:
+            #"(?:dette|denne|det her|den her) (?:\w+ )?(?:vinduet|vindu|siden|side|fanen|fane|dokumentet|dokument|appen|filen|skjermen|teksten|artikkelen|listen|lista|tabellen|arket|e posten|eposten|meldingen|skjemaet|videoen|nettstedet|nettsiden|pdfen|pdf)"#
+            + "|dette(?= i bakgrunn)|her|gjeldende|nåværende|(?:aktive|åpne|synlige) (?:vinduet|siden|dokumentet|fanen)",
         not: "ikke|aldri|ikkje", what: #"(?:hva|kva) (?:er|kjører|skjer|foregår|gjør|står|ser du)|hvem (?:er|står)|kjører noe|hvilke \w+ (?:er|kjører|går)"#,
         how: "hvordan|korleis", play: "spill|spille|spiller", music: "musikk|musikken|jazz|radio|radioen|sang|sanger|sangen|podkast",
         put: "sett|sett inn|sett på|sette|sette på|legg|legg inn|legg til|legge|legge til|plasser|plassere|flytt|flytte|lim|lim inn",
@@ -290,6 +324,7 @@ struct BackgroundWords {
             #"(?:kun|sillä aikaa kun|samalla kun) (?:minä )?(?:teen (?:\w+ )?töitä|työskentelen|jatkan (?:töitä|työtä|työskentelyä))|työskennellessäni|tehdessäni töitä"#
             + "|(?:käyttämättä|liikuttamatta|koskematta|viemättä|ottamatta|varaamatta|valtaamatta)(?: minun)? (?:hiirtä|hiirtäni|hiireen|hiireeni|kursoria|kursoriani|näyttöäni|ruutuani)"
             + "|(?:hiirtä|hiirtäni|hiireen|hiireeni|kursoria|näyttöäni) (?:käyttämättä|liikuttamatta|koskematta|viemättä|varaamatta)",
+        here: #"tämä|tämän|tässä|tästä|tähän|tätä|täällä|nykyi\w+|avoime\w+|aktiivi\w+|näkyvä\w*"#,
         not: #"ei|en|ala(?= (?:tee|etsi|hae|kirjoita|lähetä|avaa|lisää)\b)"#, what: "mitä|mikä|mitkä|kuka|ketkä|pyöriikö|onko", how: "miten|kuinka",
         play: #"soita(?! \w+lle\b)|soittaa|soimaan|soi|soida|toista|toistaa"#,
         music: "musiikki|musiikin|musiikkia|jazz|jazzia|radio|radiota|kappale|kappaleita|podcast|podcastia",
@@ -305,6 +340,9 @@ struct BackgroundWords {
             + "|وأنا (?:أعمل|أشتغل|بشتغل|شغال|شغالة|عم أشتغل)|(?:أثناء|خلال) (?:عملي|شغلي)"
             + "|(?:بدون|دون|من غير) (?:أن |ما )?(?:استخدام|استعمال|تحريك|لمس|أخذ|تستخدم|تستعمل|تحرك|تلمس|تأخذ|السيطرة على|الاستيلاء على)"
             + " (?:الماوس|ماوسي|الفأرة|فأرتي|المؤشر|مؤشر الماوس|مؤشر الفأرة|شاشتي)",
+        here:
+            "(?:هذه|هذا|هذي|هاي) (?:النافذة|الصفحة|التبويب|المستند|الملف|التطبيق|الشاشة|النص|المقال|المقالة|القائمة|الجدول|الرسالة|البريد|النموذج|الفيديو|الموقع)"
+            + "|(?:النافذة|الصفحة|الشاشة|الملف|المستند) (?:هذه|هذا|دي|ده|المفتوحة|المفتوح|الظاهرة)|هذا(?= في الخلفية)|هنا|الحالي|الحالية",
         not: "لا|ليس|مش|مو|بلاش|لن",
         what: #"(?:ما|ماذا|من|شو|ايش|وش)(?: (?:هو|هي|هذا|الذي))?(?: (?:يعمل|تعمل|يحدث|يوجد|يجري|يظهر|شغال))?|ايه (?:اللي )?\w+|هل (?:هناك|يوجد)"#
             + #"|ما (?:هي )?(?:التطبيقات|البرامج) (?:التي )?\w+"#,
@@ -322,6 +360,8 @@ struct BackgroundWords {
             + "|(?:माउस|कर्सर|मेरी स्क्रीन|mouse|cursor)(?: (?:का|को|ka|ko))?(?: (?:इस्तेमाल|उपयोग|प्रयोग|यूज़|use|istemal))? (?:किए|किये|हिलाए|छुए|लिए|kiye|hilaye|chhue) (?:बिना|बगैर|bina)"
             + "|(?:बिना|bina) (?:(?:मेरा|मेरे|मेरी|mera|mere|meri) )?(?:माउस|कर्सर|स्क्रीन|mouse|cursor)(?: (?:का|को|ka|ko))?(?: (?:इस्तेमाल|उपयोग|प्रयोग|यूज़|use|istemal))?"
             + " (?:किए|किये|हिलाए|छुए|लिए|kiye|hilaye|chhue)",
+        here: #"(?:इस|इसी|यह|ये|is|iss|yeh|ye) (?:\w+ )?(?:विंडो|पेज|पृष्ठ|टैब|डॉक्यूमेंट|दस्तावेज़|ऐप|फ़ाइल|स्क्रीन|टेक्स्ट|लेख|आर्टिकल|लिस्ट|सूची|टेबल|मेल|ईमेल|मैसेज|संदेश|फ़ॉर्म|वीडियो|साइट|वेबसाइट"#
+            + "|window|page|tab|document|app|file|screen|article|list|mail|email|message|form|video|site)|यहाँ|मौजूदा|वर्तमान|yahan|current|mojuda",
         except: [
             // The verb comes last, and "not" just before it.
             #"& (?:, )?(?:\w+ ){0,6}?(?:मत|mat)\b"#, #"% (?:नहीं|नही|ना|न|nahi|nahin|na)\b"#,
@@ -341,6 +381,8 @@ struct BackgroundWords {
         free: "(?:作業|仕事)を?(?:続けてい?る|してい?る|する)(?:間|あいだ)|働いてい?る(?:間|あいだ)|(?:私|僕|俺|自分)[がの](?:作業|仕事)中に"
             + "|(?:マウス|カーソル|ポインター?)[をにはも]?(?:使わ|使用せ|使用し|動かさ|触ら|触れ|さわら|奪わ|取ら|操作せ|操作し)(?:ず|ないで|なくて)"
             + "|画面を?(?:使わ|占有せ|占有し|占領せ|占領し|奪わ|取ら)(?:ず|ないで)",
+        here: "(?:この|今の|いまの|現在の|(?:開いて|表示して|見て)い?る)(?:ウィンドウ|ウインドウ|ページ|画面|タブ|文書|書類|ドキュメント|アプリ|ファイル|文章|テキスト|記事|リスト|一覧|表|シート|メール|メッセージ|フォーム|動画|サイト|pdf)"
+            + "|これを|ここ|表示中",
         except: [
             // The verb comes last, with its "not". "Don't use my mouse" asks, "don't forget" is no "not".
             #"&(?!.*(?:マウス|カーソル|ポインタ|画面)).*(?:(?<!忘れ)ないで|しないように|ちゃだめ|てはだめ|ではいけない|(?:やめ|止め)て|(?:する|やる|開く)な)(?:ください|下さい|くれ|ほしい|欲しい|ね|よ)*$"#,
@@ -354,6 +396,9 @@ struct BackgroundWords {
         asks: "백그라운드(?:에서|상에서|작업으로)|백그라운드로(?=실행|돌려|돌리|처리|작업|진행|찾|검색|확인)|(?:뒤|배경)에서(?=조용히|몰래|실행|돌려|처리|작업|진행|알아서)",
         free: "(?:일|작업|업무)[을를]?(?:계속)?(?:하는|보는|할|하고있는)동안|(?:마우스|커서|포인터)[를을는]?(?:(?:쓰|사용하|움직이|건드리|만지|뺏|빼앗|가져가)지(?:않고|말고|않은채)|안(?:쓰|움직이|건드리)고)"
             + "|화면[을은]?(?:차지하|점유하|쓰|사용하|뺏|빼앗|가져가)지(?:않고|말고)",
+        // "이메일" is an email, and "이 메일" this one.
+        here: "(?:이|현재|지금) ?(?:창|페이지|화면|문서|앱|파일|기사|목록|사이트|동영상|pdf)|(?:이|현재) (?:탭|글|텍스트|표|시트|메일|이메일|메시지|양식|영상)"
+            + "|이거|이것|이걸|여기|(?:지금|현재) (?:보는|보고 ?있는|열린|열려 ?있는)",
         except: [
             #"&(?!.*(?:마우스|커서|포인터|화면)).*(?<!잊)(?:지마|지말|면안돼|면안되)"#, "백그라운드(?:에서|로)?[는은가]?(?:말고|아니|안돼)",
             "%(?:지금)?(?:뭐|뭘|무엇|무슨|어떤).{0,8}?(?:돌아가|실행중|실행되|하고있|있어|있나|있지|일어나)", "%(?:실행중인|실행되는|돌아가는|돌아가고있는)",
