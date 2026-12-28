@@ -47,10 +47,26 @@ KEYS = {
     "option": "Alt",
     "shift": "Shift",
 }
-# Headless Chrome does not draw the menu of a <select>: its options open in place instead, as the menu would on a Mac.
-MENUS = """for (const kind of ['focusin', 'focusout', 'change']) document.addEventListener(kind, e => {
-  const s = e.target; if (s.tagName !== 'SELECT' || s.multiple) return;
-  s.size = kind === 'focusin' ? Math.min(8, s.options.length) : 1; if (kind === 'change') s.blur(); }, true)"""
+# Headless Chrome does not draw the menu of a <select>: its options open over the page instead, whole on the screen as on a Mac.
+MENUS = """(() => {
+  let room = null;
+  const close = s => { if (!room) return; room.remove(); room = null; s.size = 1; s.removeAttribute('style'); };
+  const open = s => {
+    if (room) return;
+    const b = s.getBoundingClientRect();
+    room = document.createElement('div');
+    room.style.height = b.height + 'px';
+    s.after(room);
+    s.size = Math.max(2, Math.min(12, s.options.length));
+    Object.assign(s.style, { position: 'fixed', zIndex: 9999, left: b.left + 'px', width: b.width + 'px', height: 'auto' });
+    s.style.top = Math.max(0, Math.min(b.top, innerHeight - s.offsetHeight - 8)) + 'px';
+  };
+  for (const kind of ['focusin', 'focusout', 'change']) document.addEventListener(kind, e => {
+    const s = e.target;
+    if (s.tagName !== 'SELECT' || s.multiple) return;
+    if (kind === 'focusin') open(s); else if (kind === 'focusout') close(s); else s.blur();
+  }, true);
+})()"""
 # What the app reads of the field in focus, through macOS.
 FIELD = """() => { const e = document.activeElement, kind = e?.type;
   const text = e?.tagName === 'TEXTAREA' || (e?.tagName === 'INPUT' && ['text', 'search', 'email', 'tel', 'url', 'number'].includes(kind));
