@@ -1491,7 +1491,7 @@ import ImageIO
     /// Sets up a request on the right display, then puts the user's windows and pointer back.
     private func work(_ request: String, gen: Int, start: TimeInterval, gate: Gate?) async -> Outcome {
         guard isCurrent(gen), !Task.isCancelled else { return .aborted }
-        changed = false
+        changed = false; found = nil
         executor.beginRequest()
         if backgroundApp == nil, let order = BackgroundRequest(request) ?? BackgroundRequest(request, to: backgroundQuestion) {
             // Even opening a window must wait for the final words and the hands-free verdict.
@@ -2850,7 +2850,7 @@ import ImageIO
     private var takesNotes: Bool { settings.taskEvidence && backgroundTurn == nil && known.has(.gathers) }
 
     /// What the notes of the current request hold, for the user if it stops before its answer.
-    private var found: String?
+    var found: String?
 
     private func writeNotes(_ call: HoloClient.ToolCall, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         restartable = false; turn.ran = true

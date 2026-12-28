@@ -5,7 +5,7 @@ import AppKit
 @MainActor func requestStateChecks() async {
     let size = AXElement(
         ref: AXUIElementCreateSystemWide(), role: "AXPopUpButton", subrole: "", name: "Size", frame: .zero, pid: 1, enabled: true, actions: [])
-    /// The end of a request: Hover typed in a page, pasted a secret, clicked and read a list, and the user pressed a key.
+    /// The end of a request: Hover typed in a page, pasted a secret, clicked, read a list and took notes, and the user pressed a key.
     func afterOne() -> Agent {
         let agent = Agent()
         agent.settings.addressedCheck = false
@@ -17,6 +17,7 @@ import AppKit
         executor.lastUnread = "Dear Emma"
         executor.confirmedPaste = (4, 1)
         executor.userInterrupted = true
+        agent.found = "- Hotel A: 120 €"
         return agent
     }
     /// Two seconds at most.
@@ -33,6 +34,7 @@ import AppKit
         agent.turn("Write Dear Emma in the note", gen: 0)
         await until { ended }
         check(ended && isClean(agent.executor), "a request starts from nothing that the one before it did")
+        check(agent.found == nil, "and when it fails, it does not give the notes of the one before it")
     }
     do {
         let agent = afterOne()
