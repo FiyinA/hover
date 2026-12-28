@@ -14,7 +14,9 @@ struct BackgroundRequest {
         else { return nil }
         let plain = ReplyPolicy.unquoted(current)
             .replacingOccurrences(of: #"(?<!\w)['‘][^'’]+['’](?!\w)"#, with: " ", options: .regularExpression)
-        let words = Agent.intentKey(plain).folding(options: .diacriticInsensitive, locale: nil)
+        let words = Self.placed.reduce(Agent.intentKey(plain).folding(options: .diacriticInsensitive, locale: nil)) {
+            $0.replacingOccurrences(of: $1, with: " ", options: .regularExpression)
+        }
         func matches(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
 
         guard
@@ -33,10 +35,6 @@ struct BackgroundRequest {
                 #"^(?:what s|what is|who is|what is running|what s running|qu est ce qui (?:est|tourne)) (?:in (?:the )?background|en (?:arriere plan|fond))\b"#
             ),
             !matches(#"^(?:play|put on|keep playing|joue|mets (?:du|de la)) .*\b(?:in (?:the )?background|en (?:fond|arriere ?plan))$"#),
-            // "Put this picture in the background": behind the rest of a page, unless it says where else to put it.
-            !matches(
-                #"^(?:put|place|mets|place|passe) (?!.*\b(?:on|into|onto|to|under|inside|dans|sur|sous|a|au|aux|chez)\b)(?:\w+ )+(?:in (?:the )?background|en (?:fond|arriere ?plan))$"#
-            ),
             plain != current
                 || !matches(
                     #"^(?:type|write|dictate|say|translate|ecris|tape|traduis) (?:the words |the phrase |les mots )?(?:in (?:the )?background|en (?:arriere plan|fond))$"#
@@ -45,6 +43,21 @@ struct BackgroundRequest {
         text = current
         unquoted = plain
     }
+
+    /// "Put this picture in the background" is about what is behind the rest of a page. What is placed tells, when nothing else says where it
+    /// goes: "put my notes in order in the background" is work. In doubt it is work too, and the user keeps the mouse.
+    private static let placed = [
+        #"\b(?:put|place|move|insert|add|paste)(?: (?!(?:and|then|of|for|about|in|on|to|with|from|together|back|up|away)\b)\w+){0,4}"#
+            + #" (?:images?|pictures?|pics?|photos?|photographs?|videos?|logos?|icons?|drawings?|illustrations?|screenshots?|shapes?|rectangles?|squares?"#
+            + #"|circles?|ovals?|triangles?|stars?|layers?|colou?rs?|gradients?|patterns?|textures?|watermarks?|windows?|music)"#
+            + #"(?: (?:of|from|with|that|which|i|we|you)(?: (?!(?:and|then|in|on|into|onto|to|under|inside|at)\b)\w+)+)?"#
+            + #" in (?:the )?background(?= (?:and|then)\b|$)"#,
+        #"\b(?:met(?:s|tre|tez)|(?:de)?place[rz]?|passe[rz]?|insere[rz]?|ajoute[rz]?|colle[rz]?)(?: (?!(?:et|puis|de|du|des|d|en|dans|sur|a|au|aux)\b)\w+){0,3}"#
+            + #" (?:images?|photos?|videos?|logos?|icones?|dessins?|illustrations?|captures?|formes?|rectangles?|carres?|cercles?|ovales?|triangles?"#
+            + #"|etoiles?|calques?|couleurs?|degrades?|motifs?|textures?|filigranes?|fenetres?|musique)"#
+            + #"(?: (?!(?:et|puis|en|dans|sur|sous|a|au|aux|chez|ensemble)\b)\w+)*"#
+            + #" en (?:fond|arriere ?plan|background)(?= (?:et|puis)\b|$)"#,
+    ]
 
     /// What a background task ended with: the answer is for its app, not for the one the user is in by then.
     struct Question {
