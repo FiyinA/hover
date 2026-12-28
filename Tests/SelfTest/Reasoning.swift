@@ -213,4 +213,21 @@ import Foundation
     check(asked.count == 2 && String(describing: asked[1].last).contains("asks for this again"), "Holo is told to do it again")
     _ = await ask("What is the name of the photo?", [[.content("Rings.")]])
     check(asked.count == 1, "a question about the result is answered at once")
+
+    // Words that arrive with the answer: the task goes on with them, and they do not wait for the next one.
+    asked = []
+    let corrected = await agent.workLoop("Which folder is 7?", gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: [])) { history in
+        asked.append(history)
+        let first = asked.count == 1
+        return AsyncThrowingStream { stream in
+            Task { @MainActor in
+                stream.yield(answer(first ? "Page 7." : "Page 8."))
+                try? await Task.sleep(nanoseconds: 50_000_000)  // the answer is taken, the response not over
+                if first { agent.says("no, the one after") }
+                stream.finish()
+            }
+        }
+    }
+    if case .answered("Page 8.") = corrected {} else { check(false, "a correction said with the answer is followed: \(corrected)") }
+    check(asked.count == 2 && String(describing: asked.last?.last).contains("no, the one after"), "and Holo reads it at once")
 }

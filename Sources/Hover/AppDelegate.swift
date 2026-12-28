@@ -677,7 +677,7 @@ import DiveKit
 
     /// Both ⌃H and ⌃⌥V toggle listening.
     func toggleVoice() {
-        if agent.voiceActive {
+        if agent.voiceActive || agent.voiceOpening {
             answerBubble.dismiss()
             confirm.finish(false); agent.stop(nil); companion.finish()
             orb.state = .waiting; orb.ink = .steel

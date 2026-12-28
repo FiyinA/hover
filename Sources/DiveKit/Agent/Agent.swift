@@ -171,6 +171,8 @@ import ImageIO
     /// The current task's request message, where its history starts.
     private var taskMessage: String?
     private var steering: [String] = []
+    /// When the first of them was said.
+    private var steeredAt: TimeInterval = 0
     private(set) var replyPolicy = ReplyPolicy("")
     /// The current request is a yes to the rest of the last answer.
     private var restAsked = false
@@ -487,8 +489,9 @@ import ImageIO
     /// The next request starts from nothing: no earlier request, answer, screenshot or open question goes with it. What is
     /// under way stops. The microphone stays on. `asked`: the user's words, for the language of the reply.
     public func forgetConversation(asked: String? = nil) {
+        sorting.drop()
+        dropAsides()  // an answer still being written would bring it back
         if voiceActive {
-            sorting.drop()
             abortSpeculation()
             if busy { cancelRequest("Forgotten") }
         } else if running {
@@ -516,7 +519,10 @@ import ImageIO
         executor.reset()
         taskEpoch &+= 1
         let gen = generation
-        task = Task { await body(gen) }
+        task = Task {
+            guard isCurrent(gen) else { return }  // stopped before it began
+            await body(gen)
+        }
     }
 
     /// The last thing started, so a stopped or failed run can be continued.
@@ -540,7 +546,12 @@ import ImageIO
         lastWasVoice = true
         let continuing = followsUp()
         begin { [weak self] gen in await self?.voiceSession(gen: gen, continuing: continuing) }
+        openingVoice = generation
     }
+
+    /// The microphone is being opened: the shortcut that asked for it can take it back before `voiceActive`.
+    public var voiceOpening: Bool { openingVoice == generation }
+    private var openingVoice: Int?
 
     /// Push to talk: Hover hears only while the shortcut is held; releasing it ends the turn.
     public private(set) var pushToTalk = false
@@ -629,7 +640,7 @@ import ImageIO
         if let verdict = interjection(text, handsFree: false) {
             sort(text, by: verdict, gen: generation, spoken: false, handsFree: false, saidAt: saidAt)
         } else {
-            apply(Interjection.rules(text), to: text)
+            apply(Interjection.rules(text), to: text, saidAt: saidAt)
         }
     }
 
@@ -670,7 +681,7 @@ import ImageIO
     private func sort(
         _ text: String, by verdict: Task<Interjection.Kind, Never>, gen: Int, spoken: Bool, handsFree: Bool, saidAt: TimeInterval
     ) {
-        let epoch = taskEpoch, revision = speechRevision
+        let epoch = taskEpoch, revision = speechRevision, inBackground = backgroundTurn != nil
         if spoken { executor.holdForVoice(true) }
         sorting.add(verdict) { [weak self] kind in
             guard let self, self.isCurrent(gen) else { return }
@@ -679,14 +690,16 @@ import ImageIO
             if handsFree, let reason = kind.left {
                 if self.speechRevision == revision { self.leaveAlone(text, reason) }
             } else if self.busy, self.taskEpoch == epoch {
-                self.apply(kind, to: text)
+                self.apply(kind, to: text, saidAt: saidAt)
+            } else if inBackground, kind != .replacement {
+                self.log?.event("ignored", ["text": text])  // about a background task that is over: they never start one in front
             } else if kind != .none {
                 self.steer(text, saidAt: saidAt)  // that task is over: the words are for what runs now, or a request of their own
             }
         }
     }
 
-    private func apply(_ kind: Interjection.Kind, to text: String) {
+    private func apply(_ kind: Interjection.Kind, to text: String, saidAt: TimeInterval) {
         switch kind {
         case .none, .unsure, .unchecked:
             log?.event("ignored", ["text": text])
@@ -703,6 +716,7 @@ import ImageIO
             // It adds to the task: a correction, a name ("he's one of my connections, Marius Diaz"), the rest of a sentence.
             log?.event("steer", ["text": text])
             inputRevision &+= 1
+            if steering.isEmpty { steeredAt = saidAt }
             steering.append(text)
             asks.overtaken()
             if restartable { restartRequested = true } else { executor.userInterrupted = true }
@@ -790,7 +804,7 @@ import ImageIO
             }
             if self.taskEpoch == epoch, self.busy {
                 self.asides.append((question: question, answer: answer))
-            } else if !self.busy, self.gate == nil, self.voiceActive {
+            } else if !self.busy, self.gate == nil {
                 self.messages += Interjection.exchange(question, answer)  // the task is over: nothing else writes here
             }
         }
@@ -877,6 +891,10 @@ import ImageIO
 
     private func prepareSession(_ gen: Int, task: String, continuing: Bool = false) -> Bool {
         running = true
+        if standIn != nil {
+            openConversation("", continuing: continuing)
+            return true
+        }
         let log = TaskLog(task: task); self.log = log; executor.log = log
         guard AXIsProcessTrusted() else {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
@@ -931,12 +949,15 @@ import ImageIO
         busy = true
         let outcome = await work(text, gen: gen, start: t0, gate: nil)
         guard isCurrent(gen) else { return }
-        if case .aborted = outcome { endedAt = nil } else { endedAt = ProcessInfo.processInfo.systemUptime }
+        busy = false
+        let late = takeLateWords()
+        if case .aborted = outcome { endedAt = nil } else { joinAsides(); endedAt = ProcessInfo.processInfo.systemUptime }
         switch outcome {
         case .answered(let a): emit(gen, replyPolicy.completion(a))
         case .failed(let m): fail(gen, m)
-        case .aborted: break
+        case .aborted: return
         }
+        if let late { steer(late.text, saidAt: late.saidAt) }
     }
 
     private static let speechUnanswered =
@@ -957,8 +978,10 @@ import ImageIO
     private func voiceSession(gen: Int, continuing: Bool) async {
         // Once connected, callbacks run the session until stop() tears down the devices.
         defer { if isCurrent(gen), !voiceActive { running = false; busy = false; endMonitoring() } }
+        defer { if openingVoice == gen { openingVoice = nil } }
         requestText = nil
         guard prepareSession(gen, task: "(voice)", continuing: continuing) else { return }
+        guard standIn == nil else { voiceActive = true; return }
         emit(gen, .connecting)
         if let client { Task.detached { await client.warmUp() } }
         if !backgroundRequested { await returnFocus() }
@@ -976,6 +999,8 @@ import ImageIO
         reopened = nil
         do {
             try await ears.start()
+            // Stopped while the voice model loaded: the microphone stays closed.
+            guard isCurrent(gen), !Task.isCancelled else { ears.stop(); return }
             voice.onBuffer = { [weak ears] buffer in ears?.feed(buffer) }
             voice.onLevel = { [weak self] level in DispatchQueue.main.async { self?.onLevel?(level) } }
             voice.onReopened = { [weak self] in
@@ -1458,6 +1483,7 @@ import ImageIO
             }
             if self.gate === gate { self.gate = nil }
             self.busy = false
+            let late = self.takeLateWords()
             if case .aborted = outcome {
                 self.asides.removeAll()
             } else {
@@ -1482,8 +1508,17 @@ import ImageIO
                 self.emit(gen, .listening)
             case .aborted:
                 if self.messages.count > mark { self.messages.removeSubrange(mark...) }
+                return
             }
+            if let late { self.steer(late.text, saidAt: late.saidAt) }
         }
+    }
+
+    /// Words sent to a task after its last look at them (while the pointer went back to its place): a request of their own. They were said
+    /// before the reply of that task: a "yes" among them is no answer to it.
+    private func takeLateWords() -> (text: String, saidAt: TimeInterval)? {
+        defer { steering.removeAll() }
+        return steering.isEmpty ? nil : (steering.joined(separator: " "), steeredAt)
     }
 
     // MARK: the work loop
@@ -1508,6 +1543,7 @@ import ImageIO
         }
         replyPolicy = ReplyPolicy(request)
         restAsked = false
+        if let standIn { return await standIn(request, messages) }
         guard chooseBackground(gen) else { return .failed(unavailableApp) }
         observed = executor.background.flatMap(Self.display(of:)) ?? Displays.working()
         if screen?.displayID != observed || screen?.app != executor.background?.pid, let observed { await startStream(observed) }
@@ -2101,6 +2137,11 @@ import ImageIO
             Self.appendRound(
                 to: &messages, content: turn.content, calls: turn.calls, outputs: turn.outputs,
                 reasoning: reasons ? turn.reasoning : "")
+            if turn.answer != nil, !steering.isEmpty {
+                // They spoke while Holo was answering: the task is not over.
+                notes.append(takeSteering(&run))
+                continue
+            }
             if let answer = turn.answer {
                 // Hover did nothing but reply ("I can't write that"): the user has nothing else to see.
                 if run.step == 1, turn.calls.count == 1 { replyPolicy.showAnswer() }
@@ -2523,7 +2564,7 @@ import ImageIO
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
         var scene = ActionGuard.Scene(request: words, app: executor.background?.name ?? front?.localizedName, frame: frame)
         scene.background = executor.background != nil
-        scene.agreedToSend = steerLog.isEmpty && SendRule.agreed(words, reply: wait.reply)
+        scene.agreedToSend = steerLog.isEmpty && SendRule.agreed(words, reply: wait.reply(to: wordsAt))
         if settings.judgeRisky, let client {
             scene.judge = { [weak self] action, crop in
                 guard let self else { return nil }
@@ -2565,6 +2606,9 @@ import ImageIO
 
     /// Seconds between two looks while the user passes a check.
     var checkPause = 1.0
+    /// A self-test's task, from the request and the conversation before it, in place of the work on the Mac: no permission is asked for, the
+    /// microphone stays closed, and nothing is watched or captured.
+    var standIn: ((_ request: String, _ before: [Message]) async -> Outcome)?
     /// The screen while the user passes a check, nil while they are in another app. A self-test sets it.
     lazy var watched: @MainActor (Int, pid_t?) async -> Frame? = { [unowned self] gen, app in
         observationPID == app ? await capture(gen) : nil
@@ -3996,7 +4040,7 @@ import ImageIO
     /// The user's words for this request, the requests that it completes, and the question that a yes answers.
     private func saidSoFar(_ request: String) -> String {
         let words = request.components(separatedBy: "\n(Before this").first ?? request
-        let agreed = ReplyPolicy.asksBack(wait.reply) && OrderGate.approves(words) ? [wait.reply] : []
+        let reply = wait.reply(to: wordsAt), agreed = ReplyPolicy.asksBack(reply) && OrderGate.approves(words) ? [reply] : []
         return (openRequests + [words, steerLog] + steering + agreed).joined(separator: " / ")
     }
 
@@ -4037,7 +4081,7 @@ import ImageIO
     private func sendHeld(_ request: String) -> String? {
         guard !SendRule.isCalendar(windowInFront()) else { return nil }
         let words = request.components(separatedBy: "\n(Before this").first ?? request
-        return SendRule.held(words, said: ([steerLog] + steering).joined(separator: " "), reply: wait.reply)
+        return SendRule.held(words, said: ([steerLog] + steering).joined(separator: " "), reply: wait.reply(to: wordsAt))
     }
 
     /// The app and the title of the window in front. A self-test sets it.
@@ -4552,6 +4596,7 @@ import ImageIO
         let turn = BackgroundTurn(target: executor.background, history: messages, request: order.text, conversation: conversation)
         backgroundTurn = turn
         defer { if backgroundTurn?.id == turn.id { endBackgroundTurn() } }
+        if let standIn { return await standIn(order.text, messages) }
         screen?.stop()
         screen = nil
         do {
@@ -5493,6 +5538,7 @@ import ImageIO
     // MARK: takeover — real clicks/keys interrupt the batch; Esc twice stops the task.
 
     private func beginMonitoring() {
+        guard standIn == nil else { return }
         var kinds: NSEvent.EventTypeMask = [
             .keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown,
             .scrollWheel, .mouseMoved, .leftMouseDragged,
