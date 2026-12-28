@@ -7,6 +7,8 @@ public enum HServer: String, Sendable, CaseIterable {
     case us, europe
 
     var base: String { self == .europe ? "https://api.eu.hcompany.ai/v1" : "https://api.hcompany.ai/v1" }
+    /// A set, not a loop over the cases: optimized, that loop crashes the compiler of Swift 6.4.2 on Windows.
+    static let bases: Set<String> = [HServer.us.base, HServer.europe.base]
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var awayUntil: TimeInterval = 0

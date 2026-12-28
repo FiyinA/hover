@@ -11,7 +11,7 @@ public struct ModelProfile: Sendable, Equatable {
     /// `<tool_call>` format, where "required" would force JSON-schema decoding the models were not trained on.
     public let toolChoice: String
 
-    public var selfHosted: Bool { !HServer.allCases.contains { $0.base == baseURL.absoluteString } }
+    public var selfHosted: Bool { !HServer.bases.contains(baseURL.absoluteString) }
 }
 
 public enum HoloModels {
