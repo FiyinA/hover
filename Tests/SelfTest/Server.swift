@@ -12,11 +12,18 @@ final class SimulatedServer: URLProtocol {
     /// A streamed tool call, sent only after some seconds.
     nonisolated(unsafe) static var slowCall: (seconds: Double, name: String, arguments: String)?
     private static let lock = NSLock()
-    private static func model(_ request: URLRequest) -> String {
-        guard let stream = request.httpBodyStream else { return "" }
+    /// What this server says to a reasoning effort it does not know, and the efforts it was sent ("-": none given).
+    nonisolated(unsafe) static var effortRefusal: (level: String, words: String)?
+    nonisolated(unsafe) static var efforts: [String] = []
+    /// Refuses, as the template of Mistral does, the user or the assistant twice in a row. What it was sent, by role.
+    nonisolated(unsafe) static var strictTurns = false
+    nonisolated(unsafe) static var turns: [String] = []
+    private static func model(_ request: URLRequest) -> String { field("model", of: request) as? String ?? "" }
+    private static func field(_ name: String, of request: URLRequest) -> Any? {
+        guard let stream = request.httpBodyStream else { return nil }
         stream.open()
         defer { stream.close() }
-        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?["model"] as? String ?? ""
+        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?[name]
     }
     /// The servers asked since the last call.
     static func asked() -> [String] {
@@ -52,14 +59,39 @@ final class SimulatedServer: URLProtocol {
             let line = String(decoding: try! JSONSerialization.data(withJSONObject: chunk), as: UTF8.self)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             // Answered later, without holding the thread every other simulated call is loaded on.
-            let late = Timer(timeInterval: call.seconds, repeats: false) { [weak self] _ in
+            let answer = { [weak self] in
                 guard let self, !self.stopped else { return }
                 self.answered = true
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: Data("data: \(line)\n\ndata: [DONE]\n\n".utf8))
                 client?.urlProtocolDidFinishLoading(self)
             }
-            RunLoop.current.add(late, forMode: .common)
+            #if os(Windows)
+                DispatchQueue.global().asyncAfter(deadline: .now() + call.seconds) { answer() }  // calls are loaded on a queue there: no timer fires
+            #else
+                RunLoop.current.add(Timer(timeInterval: call.seconds, repeats: false) { _ in answer() }, forMode: .common)
+            #endif
+            return
+        }
+        if Self.strictTurns {
+            let messages = Self.field("messages", of: request) as? [[String: Any]] ?? []
+            let speakers = messages.compactMap { $0["tool_calls"] == nil ? $0["role"] as? String : nil }.filter { ["user", "assistant"].contains($0) }
+            let refused = speakers.enumerated().contains { $1 != ($0 % 2 == 0 ? "user" : "assistant") }
+            Self.lock.withLock { Self.turns.append((refused ? "refused " : "") + messages.map { String(($0["role"] as? String ?? "").prefix(1)) }.joined()) }
+            let words = "Jinja Exception: After the optional system message, conversation roles must alternate user and assistant roles"
+            let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 500 : 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["error": ["message": refused ? words : ""]]))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if let refusal = Self.effortRefusal {
+            let effort = Self.field("reasoning_effort", of: request) as? String ?? "-", refused = effort == refusal.level
+            Self.lock.withLock { Self.efforts.append(effort) }
+            let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["error": ["message": refused ? refusal.words : ""]]))
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
         let special = request.url!.host! == "api.eu.hcompany.ai" ? Self.europe : nil

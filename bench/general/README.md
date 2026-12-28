@@ -152,12 +152,11 @@ The 6 development scenes take up to 240 model calls per run, past the default bu
 
 `--history` sets what happens to old rounds: `record` (the default, as in the app's
 `historyRecord`: one line per dropped tool call and screen), `drop` (no record), or `full` (none
-dropped, to measure what dropping costs). `--images cache` lets earlier screenshots
-pile up to 5 (the H API takes at most 5 images per prompt), at full size, before going
-back to Hover's 3 and shrinking the older ones. Two requests in three then extend the
-previous one and the server's prefix cache holds. `inline`, the default, does as the app:
-it shrinks the previous screenshot and drops the oldest at every step, which changes the
-prompt from the previous round on. Compare runs for passes, turns and cached prompt tokens. Both settings are
+dropped, to measure what dropping costs). `--images inline`, the default, sends what Hover sends to H's
+servers: the previous screenshot is made small and the oldest dropped at every step, which changes the
+prompt from two steps back. `cache` sends what it sends to the user's own server (`SteadyPrompt`): each
+request extends the previous one until it holds 5 screenshots (the most the H API takes), so two in
+three are read from their new part only. Compare runs for passes, turns and cached prompt tokens. Both settings are
 stored in `run.json` and each result row.
 
 ## Reports and first reference

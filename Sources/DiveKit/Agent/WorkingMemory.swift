@@ -115,14 +115,28 @@ public enum WorkingMemory {
     /// Drop complete observation/tool rounds in chunks. Never split a call from its result.
     /// Above `limit` rounds, or `size` characters of text read on screens, the older half goes. With `record`, one message right after the request lists
     /// the dropped calls, their results and the text of the screens.
+    /// `whole`: for a server whose context may be short, `size` counts all that is written, reasoning and results of tools
+    /// included, and what stays is half of it at most, or the last round.
     public static func boundHistory(
-        _ messages: inout [Message], after requestIndex: Int, limit: Int = rounds, size: Int = 40_000, record: Bool = records
+        _ messages: inout [Message], after requestIndex: Int, limit: Int = rounds, size: Int = 40_000, whole: Bool = false, record: Bool = records
     ) {
         guard messages.indices.contains(requestIndex) else { return }
         let rounds = messages.indices.filter { $0 > requestIndex && messages[$0].role == .user && messages[$0].parts != nil }
-        let long = rounds.count >= 10 && rounds.reduce(0) { $0 + (screen(messages[$1])?.count ?? 0) } > size
-        guard rounds.count > limit || long, let first = rounds.suffix(min(limit, rounds.count) / 2).first else { return }
-        let note = record ? HistoryRecord.steps(replacing: messages[(requestIndex + 1)..<first]) : nil
+        let sizes = zip(rounds, rounds.dropFirst() + [messages.endIndex]).map { start, end in
+            whole ? messages[start..<end].reduce(0) { $0 + $1.written } : screen(messages[start])?.count ?? 0
+        }
+        let long = (whole || rounds.count >= 10) && sizes.reduce(0, +) > size
+        guard rounds.count > limit || long else { return }
+        var keep = min(limit, rounds.count) / 2
+        if whole {
+            var left = size / 2
+            let fits = sizes.reversed().prefix {
+                left -= $0; return left >= 0
+            }
+            keep = max(1, min(keep, fits.count))
+        }
+        guard keep < rounds.count, let first = rounds.suffix(keep).first else { return }
+        let note = record ? HistoryRecord.steps(replacing: messages[(requestIndex + 1)..<first], screens: min(12_000, size / 3)) : nil
         messages.removeSubrange((requestIndex + 1)..<first)
         if let note { messages.insert(note, at: requestIndex + 1) }
     }
