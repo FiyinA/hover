@@ -118,6 +118,9 @@ import Foundation
         ears.reset()
         try? await Task.sleep(nanoseconds: 60_000_000)
         check(!ears.isQuick, "the words are over: twice a second again")
+        let rounds = (1...180).filter { Agent.inUse(busy: false, lastActivity: 0, now: Double($0) * 20) }.count
+        check(rounds == 5, "an hour of silence: the connection to Holo is kept open for two minutes, not for the hour (\(rounds) rounds)")
+        check(Agent.inUse(busy: true, lastActivity: 0, now: 3_600), "a task keeps it open as long as it lasts")
     }
     check(
         Ears.continues("Open Slack and") && Ears.continues("Open Slack and...") && Ears.continues("Wait. Cl-") && !Ears.continues("Open Slack."),

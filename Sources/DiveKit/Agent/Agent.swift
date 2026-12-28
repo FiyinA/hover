@@ -273,13 +273,22 @@ import ImageIO
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 guard let self else { return }
-                let recent = ProcessInfo.processInfo.systemUptime - self.lastActivity < 120
-                if self.running || recent, let client = self.client { await client.warmUp() }
+                if self.inUse, let client = self.client { await client.warmUp() }
             }
         }
     }
     private var keepAlive: Task<Void, Never>?
     private var lastActivity: TimeInterval = 0
+    private var inUse: Bool { Self.inUse(busy: busy, lastActivity: lastActivity, now: ProcessInfo.processInfo.systemUptime) }
+    /// A microphone that listens all day is no use of the connection by itself.
+    nonisolated static func inUse(busy: Bool, lastActivity: TimeInterval, now: TimeInterval) -> Bool { busy || now - lastActivity < 120 }
+
+    /// The user speaks after a long silence: the connection opens before their words are complete.
+    private func reconnect() {
+        let wasInUse = inUse
+        lastActivity = ProcessInfo.processInfo.systemUptime
+        if !wasInUse, let client { Task.detached { await client.warmUp() } }
+    }
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
@@ -549,6 +558,7 @@ import ImageIO
             pushToTalk = true
             if voiceActive {
                 openScreen()
+                reconnect()
                 ears?.holdBegin()
             } else {
                 startVoice()
@@ -1041,6 +1051,7 @@ import ImageIO
         ears.onSpeechStart = { [weak self] in
             guard let self, self.isCurrent(gen) else { return }
             self.openScreen()
+            self.reconnect()
             self.onUserSpeech?(true)
             if self.speechFrom == nil { self.speechFrom = ProcessInfo.processInfo.systemUptime }
             self.speechRevision &+= 1
