@@ -107,7 +107,7 @@ import ImageIO
     public let executor: Executor
     public private(set) var log: TaskLog?
 
-    private var task: Task<Void, Never>?
+    var task: Task<Void, Never>?
     /// Bumped by every start/stop. A task only touches shared state while it is still current.
     private var generation = 0
     private func isCurrent(_ gen: Int) -> Bool { gen == generation }
@@ -625,6 +625,7 @@ import ImageIO
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if LocalIntent.forgets(text) { forgetConversation(asked: text); return }
+        if stops(text), hasTask { stopTask("Stopped"); return }
         if !noAnswer, answersQuestion(text, otherwise: { [weak self] in self?.steer(text, saidAt: saidAt, noAnswer: true) }) { return }
         if gate != nil { abortSpeculation() }
         guard running, busy else {
@@ -1035,7 +1036,7 @@ import ImageIO
             self.onHeard?(text)
             if self.executor.heldForVoice, self.words(text) >= 2 { self.executor.extendVoiceHold() }
             // "Stop" stops at once, before the sentence is even over.
-            if LocalIntent.isStop(text, soFar: true) {
+            if self.stops(text, soFar: true) {
                 self.stopRequest("Stopped")
                 return
             }
@@ -1049,7 +1050,7 @@ import ImageIO
         ears.onTurn = { [weak self, weak ears] text in
             guard let self, self.isCurrent(gen) else { return }
             // The user went on while these words were transcribed: they open the next turn.
-            if ears?.isSpeaking == true, !self.pushToTalk, !LocalIntent.isStop(text) {
+            if ears?.isSpeaking == true, !self.pushToTalk, !self.stops(text) {
                 self.reopened = Self.continued(text, after: self.reopened)
                 self.log?.event("turnReopened", ["text": text])
                 return
@@ -1150,7 +1151,7 @@ import ImageIO
     }
 
     /// End of the user's turn.
-    private func turn(_ spoken: String, gen: Int, noAnswer: Bool = false) {
+    func turn(_ spoken: String, gen: Int, noAnswer: Bool = false) {
         var text = spoken
         let now = ProcessInfo.processInfo.systemUptime
         let from = speechFrom ?? now
@@ -1159,6 +1160,7 @@ import ImageIO
         speechRevision &+= 1
         log?.event("heard", ["text": text])
         if LocalIntent.isStop(text) {
+            guard stops(text) else { _ = answersQuestion(text) {}; return }  // "cancel" needs no wake word there either
             sorting.drop()
             abortSpeculation()
             if busy { cancelRequest("Stopped"); emit(gen, .listening) }
@@ -1199,7 +1201,7 @@ import ImageIO
         // A late "in the background" invalidates even a matching foreground prediction.
         let backgroundOrder = BackgroundRequest(text) != nil
         if backgroundOrder { abortSpeculation() }
-        let recentCommand = lastInstantAt.map { now - $0 < 30 } ?? false
+        let recentCommand = lastInstant?.steers == true && lastInstantAt.map { now - $0 < 30 } ?? false
         if !backgroundOrder, backgroundTurn == nil,
             let command = instantCommand(text, lenient: recentCommand)
         {
@@ -1289,6 +1291,7 @@ import ImageIO
             guard self.isCurrent(gen), self.gate === held, held.accepts(decision) else { return }
             self.requestText = text
             self.takenWords = nil
+            self.lastInstant = nil
             self.replyPolicy = ReplyPolicy(text, requestedReport: self.restAsked && SpokenAnswer.saysGoOn(text))
             self.gate = nil
             held.resolve(true)
@@ -1820,6 +1823,7 @@ import ImageIO
             recordLatency(from: start)
             return batch.failed ? .failed(batch.report) : .answered(command.caption)
         }
+        if gate == nil { lastInstant = nil }  // "again" is now about this request
         // Local intent: no model call.
         if executor.background == nil, gate == nil, let intent = LocalIntent.match(request) {
             log?.event("intent", metrics: .init(), debug: ["line": intent.line], command: .open(intent.app))
@@ -2453,6 +2457,12 @@ import ImageIO
     }
 
     // MARK: the user's yes before an effect
+
+    /// "Stop" ends the task. So does "cancel", unless a question holds an action: there it is a no, and Holo goes on with the rest.
+    func stops(_ text: String, soFar: Bool = false) -> Bool {
+        guard LocalIntent.isStop(text, soFar: soFar) else { return false }
+        return asks.question.map { UserAsk.reads(text, to: $0.effect, question: $0.text) != false } ?? true
+    }
 
     /// Words said or typed while the question that holds an action is shown. Plain words answer at once; Holo reads the others. Who speaks is
     /// not checked. `otherwise`: they were no answer.
@@ -5692,6 +5702,7 @@ public enum LocalIntent {
         for prefix in ["please ", "can you ", "could you "] where t.lowercased().hasPrefix(prefix) {
             t = String(t.dropFirst(prefix.count))
         }
+        guard !SpokenLanguage.startsMore(t) else { return nil }
         let lower = t.lowercased()
         let verb = openVerbs.first(where: { lower.hasPrefix($0 + " ") })
         guard var name = verb.map({ String(t.dropFirst($0.count + 1)).trimmingCharacters(in: .whitespaces) }) ?? SpokenLanguage.appToOpen(t)
