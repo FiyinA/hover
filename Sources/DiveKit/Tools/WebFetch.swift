@@ -184,11 +184,17 @@ enum WebFetch {
             ("nbsp", " "), ("lt", "<"), ("gt", ">"), ("quot", "\""), ("apos", "'"), ("euro", "€"), ("pound", "£"), ("hellip", "…"),
             ("ndash", "–"), ("mdash", "—"), ("rsquo", "’"), ("eacute", "é"), ("egrave", "è"), ("agrave", "à"), ("ccedil", "ç"),
         ] { t = t.replacingOccurrences(of: "&\(name);", with: sign) }
-        while let r = t.range(of: "&#(x[0-9a-fA-F]{1,6}|[0-9]{1,7});", options: .regularExpression) {
-            let code = t[r].dropFirst(2).dropLast()
+        // In one pass: a long article has thousands of them.
+        let numbered = try! NSRegularExpression(pattern: "&#(x[0-9a-fA-F]{1,6}|[0-9]{1,7});"), source = t as NSString
+        var plain = "", end = 0
+        for match in numbered.matches(in: t, range: NSRange(location: 0, length: source.length)) {
+            plain += source.substring(with: NSRange(location: end, length: match.range.location - end))
+            let code = source.substring(with: match.range(at: 1))
             let n = code.hasPrefix("x") ? UInt32(code.dropFirst(), radix: 16) : UInt32(code)
-            t.replaceSubrange(r, with: n.flatMap(UnicodeScalar.init).map { String(Character($0)) } ?? "")
+            if let sign = n.flatMap(UnicodeScalar.init) { plain.unicodeScalars.append(sign) }
+            end = match.range.upperBound
         }
+        t = plain + source.substring(from: end)
         t = t.replacingOccurrences(of: "&amp;", with: "&")
         return t.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "\n")
     }
