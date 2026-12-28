@@ -54,4 +54,34 @@ import AppKit
         await until { kept }
         check(kept, "during a task, the instant command leaves the task its interruption")
     }
+
+    // A busy model: each request has its own retries.
+    do {
+        let agent = Agent()
+        _ = agent.connect("offline")
+        agent.settings.thinking = "off"
+        agent.settings.taskEvidence = false  // it asks which app is in front
+        let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: CGRect(x: 0, y: 0, width: 1000, height: 1000), displayID: 0)
+        var shown: [Agent.Phase] = []
+        agent.onPhase = { shown.append($0) }
+        /// Asks for something while Holo is busy for `refusals` calls.
+        func ask(refusals: Int) async -> (outcome: Agent.Outcome, calls: Int) {
+            var calls = 0
+            shown = []
+            let outcome = await agent.workLoop("Open the green folder", gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: [])) { _ in
+                calls += 1
+                let refused = calls <= refusals
+                return AsyncThrowingStream { stream in
+                    if !refused { stream.yield(.toolCall(.init(id: "1", name: "answer", arguments: #"{"content": "It is open."}"#))) }
+                    stream.finish(throwing: refused ? HoloClient.HoloError.rateLimited(retryAfter: 0, "test") : nil)
+                }
+            }
+            return (outcome, calls)
+        }
+        let first = await ask(refusals: .max)
+        guard case .failed = first.outcome else { return check(false, "a request gives up when Holo stays busy: \(first)") }
+        let next = await ask(refusals: 1)
+        if case .answered("It is open.") = next.outcome {} else { check(false, "the request after it waits for Holo too: \(next)") }
+        check(shown.first == .thinking, "and shows that Hover is at work: \(shown)")
+    }
 }

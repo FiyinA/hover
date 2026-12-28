@@ -161,7 +161,6 @@ import ImageIO
     /// The selected model's endpoint and request fields.
     public var profile: ModelProfile { HoloModels.profile(settings.model) }
 
-    private var rateRetries = 0
     private var messages: [Message] = []
     /// Sent with every step as `x-session-id`, so the H Models API serves the whole conversation from one replica
     /// and its prefix cache: renewed when the history starts over.
@@ -892,7 +891,7 @@ import ImageIO
             return false
         }
         _ = connect(key)
-        activeModel = settings.model; rateRetries = 0
+        activeModel = settings.model
         // Stable for the whole session, so it stays in the cached prefix.
         let browser = Browser.defaultName().map { "\n- The user's browser is \($0). Open websites in it, never in another browser unless they name one." } ?? ""
         let webcam =
@@ -1658,6 +1657,8 @@ import ImageIO
         var gate: Gate?
         var latencyStart: TimeInterval
         var sendKeys = SendRule.Keys()
+        /// Model calls refused in a row, for the limit of requests per minute.
+        var rateRetries = 0
         var firstAction = true
         var succeeded = false
         var pointers = PointerGuard()
@@ -1911,7 +1912,7 @@ import ImageIO
             ]
             log?.event("request", metrics: .init(step: run.step, bytes: frame.jpeg.count), debug: requestInfo)
             // After a refused request, "busy" stays until Holo answers.
-            if run.gate == nil, rateRetries == 0 { emit(gen, options.thinking && Preferences.steadyCaption ? .reasoning : .thinking) }
+            if run.gate == nil, run.rateRetries == 0 { emit(gen, options.thinking && Preferences.steadyCaption ? .reasoning : .thinking) }
 
             let context = StepContext(
                 client: client, frame: frame, frontAtLook: frontAtLook, text: screenText(frame.jpeg))
@@ -1998,13 +1999,13 @@ import ImageIO
                 restartable = false
                 if Task.isCancelled || !isCurrent(gen) { return .aborted }
                 log?.event("error", ["message": "\(error)"])
-                if case HoloClient.HoloError.rateLimited = error, turn.calls.isEmpty, rateRetries < 6 {
+                if case HoloClient.HoloError.rateLimited = error, turn.calls.isEmpty, run.rateRetries < 6 {
                     // Every model of the key is at its per-minute limit: wait for the first free slot.
                     run.step -= 1
                     messages.removeLast()
-                    rateRetries += 1
+                    run.rateRetries += 1
                     let wait = min(20, pool.wait())
-                    log?.event("rateLimited", metrics: .init(waitMs: Int(wait * 1000), retry: rateRetries))
+                    log?.event("rateLimited", metrics: .init(waitMs: Int(wait * 1000), retry: run.rateRetries))
                     emit(gen, .delayed(Self.busyModel))
                     try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
                     guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
@@ -2013,7 +2014,7 @@ import ImageIO
                 }
                 return .failed(Self.describe(error))
             }
-            rateRetries = 0
+            run.rateRetries = 0
             await sorting.settled()  // a reply in plain text ends the task too
             restartable = false
             if Task.isCancelled || !isCurrent(gen) { return .aborted }
