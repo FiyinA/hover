@@ -1656,6 +1656,8 @@ import ImageIO
         var cuts = 0
         /// The user's own server refused the history: a quarter of it from here on, and earlier requests in a line each.
         var short = false
+        /// The whole history, until the server takes that one.
+        var whole: [Message]?
         /// The last thing that was watched for, whether it happened, and the window it was in.
         var watched: (watch: Watch, met: Bool, window: WatchedWindow?, step: Int)?
         /// The screen changed by itself while Holo was looking at it (`movesOn`).
@@ -1852,7 +1854,10 @@ import ImageIO
         run.readsRest = goesOn
         run.asksAgain = asksAgain
         defer {
-            if isCurrent(gen), !Task.isCancelled { taskMessage = nil }
+            if isCurrent(gen), !Task.isCancelled {
+                taskMessage = nil
+                if let whole = run.whole { messages = whole }  // refused all the same: its length was not the reason
+            }
             // A newer task may be using it: it gives it back at its own end.
             if isCurrent(gen) { FullPages.close() }
         }
@@ -1897,7 +1902,7 @@ import ImageIO
             }
             run.step += 1
             if run.gate == nil {
-                WorkingMemory.boundHistory(&messages, after: run.taskIndex, size: run.short ? 10_000 : 40_000, whole: ownServer)
+                WorkingMemory.boundHistory(&messages, after: run.taskIndex, size: run.short ? Self.shortHistory : 40_000, whole: ownServer)
             }
             let frontAtLook = observationPID
             let revisionAtLook = inputRevision
@@ -1960,6 +1965,7 @@ import ImageIO
                         }
                     case .toolCall(let call):
                         slow?.cancel()
+                        run.whole = nil
                         let receivedMs = ms(since: t0)
                         if let g = run.gate {
                             // Speculative call: nothing runs before the user has really finished.
@@ -2018,7 +2024,7 @@ import ImageIO
                     if !steering.isEmpty { notes.append(takeSteering(&run)) }
                     continue
                 }
-                if ownServer, turn.calls.isEmpty, steady.extends || !run.short, case HoloClient.HoloError.http(400, _) = error {
+                if ownServer, turn.calls.isEmpty, case HoloClient.HoloError.http(400, _) = error {
                     // Longer than its context, or more screenshots than it takes: each server says it in its own words, and at once.
                     // Asked again without the extra screenshots, then with less history.
                     if let g = run.gate {
@@ -2028,20 +2034,13 @@ import ImageIO
                         guard allowed, !Task.isCancelled, isCurrent(gen) else { return .aborted }
                         if let t = turnEnd { run.latencyStart = t }
                     }
-                    run.step -= 1
-                    messages.removeLast()
-                    if steady.extends {
-                        steady.pictures = 0
-                    } else {
-                        run.short = true
-                        if run.taskIndex > 1 {
-                            let earlier = [HistoryRecord.requests(replacing: messages[1..<run.taskIndex])].compactMap { $0 }
-                            messages.replaceSubrange(1..<run.taskIndex, with: earlier)
-                            run.taskIndex = 1 + earlier.count
-                        }
+                    if steady.extends || shorten(&run) {
+                        if steady.extends { steady.pictures = 0 }
+                        run.step -= 1
+                        messages.removeLast()
+                        log?.event("refused", metrics: .init(step: run.step + 1), debug: ["short": run.short])
+                        continue
                     }
-                    log?.event("refused", metrics: .init(step: run.step + 1), debug: ["short": run.short])
-                    continue
                 }
                 return .failed(Self.describe(error))
             }
@@ -2090,6 +2089,7 @@ import ImageIO
             }
             // A retry rebuilds the observation. Consume its notes only once the turn is accepted.
             notes.removeAll()
+            run.whole = nil
             // History: the parsed calls, then one result per call. Reasoning is kept only if Holo reasons all along.
             if turn.calls.isEmpty {
                 messages.append(.assistant(turn.content))
@@ -4385,6 +4385,24 @@ import ImageIO
         messages.removeSubrange(1..<cut)
         if let note { messages.insert(note, at: 1) }
     }
+
+    /// The user's own server refused the history: what comes before the last screen gets shorter, earlier requests in a line each and a
+    /// quarter of this one. False when nothing can go.
+    private func shorten(_ run: inout TaskRun) -> Bool {
+        guard !run.short else { return false }
+        var shorter = Array(messages.dropLast()), request = run.taskIndex
+        if request > 1 {
+            let earlier = [HistoryRecord.requests(replacing: shorter[1..<request])].compactMap { $0 }
+            shorter.replaceSubrange(1..<request, with: earlier)
+            request = 1 + earlier.count
+        }
+        WorkingMemory.boundHistory(&shorter, after: request, size: Self.shortHistory, whole: true)
+        guard shorter.count < messages.count - 1 else { return false }
+        (run.whole, run.short, run.taskIndex) = (messages, true, request)
+        messages = shorter + messages.suffix(1)
+        return true
+    }
+    private static let shortHistory = 10_000
 
     /// A request stopped for repeating itself: the steps that only did the actions of `loop` leave the history, and one
     /// line says what was tried. Left there, they were copied by the next request, whatever it asked for.
