@@ -171,6 +171,12 @@ The image benchmark accepts `--model`, `--thinking` and `--width`.
 `bench/screen.html` renders the test screen (`screen.png`). The target box is the Dark thumbnail on Holo's
 0–1000 grid. Make test speech with `say -v Samantha -o file.aiff "…"`.
 
+### SkyBench
+
+[SkyBench](https://github.com/0xtigerclaw/skybench) asks an agent to fill a job application from a CV. `bench/skybench/run.sh`
+runs Hover's decisions on it in headless Chrome, with a model of H or of your own server; `bench/skybench/screen.sh` runs the
+app itself. See the [guide](../bench/skybench/README.md).
+
 ### Ask a failed step again
 
 Turn on **Hover → Record Tasks on This Mac**, or run the task with `-logLevel debug`. When Holo takes a wrong step, ask it
