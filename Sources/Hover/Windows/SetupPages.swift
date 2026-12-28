@@ -372,6 +372,10 @@
                                 ? .button("Cancel", .link, id: "cancel own", isCancel: true) { model.cancelOwnServer() }
                                 : .button("Connect", .quiet, id: "connect own", enabled: !empty && !model.signingIn) { model.connectOwnServer() },
                         ]),
+                    model.ownUnlisted
+                        ? .field(
+                            "own name", model.ownName, hint: "Name of the model", label: "Model", enabled: !connecting && !model.signingIn,
+                            font: H.mono(13), change: { model.ownName = $0 }, submit: { model.connectOwnServer() }) : nil,
                     note,
                 ])
         }

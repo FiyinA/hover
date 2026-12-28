@@ -111,7 +111,14 @@ func bare(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScal
     func rest(losing most: Int = 0) async -> Bool {
         typing?.cancel()
         let kept = await until(3) { text == before + typed || most > 0 && before.count + typed.count - text.count <= most } && !typed.isEmpty
-        if !kept { print("  typed \(typed.count) letters, \(text.count - before.count) arrived: “\(text.dropFirst(before.count))”") }
+        if !kept {
+            // From a few letters before the first difference: it may be in what an earlier task left.
+            let wanted = before + typed, held = text
+            let from = max(0, zip(wanted, held).prefix { $0 == $1 }.count - 12)
+            print("  typed \(typed.count) letters after \(before.count), \(held.count - before.count) arrived")
+            print("  expected “…\(wanted.dropFirst(from))”")
+            print("  read     “…\(held.dropFirst(from))”")
+        }
         return kept
     }
 }

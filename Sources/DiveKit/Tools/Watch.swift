@@ -10,13 +10,13 @@ struct Watch: Equatable {
     /// What must appear or go away.
     var text: String
     var minutes: Double
-    /// How many times in a row this zone was already watched for a change, and changed.
+    /// How many times in a row this zone was already watched for the same thing, a change or an end, and it came.
     var again = 0
 
     /// A zone that keeps changing, a percentage or a list that fills, must not call Holo each time: from the second time on, it is called
-    /// once the zone has settled, or after longer and longer.
+    /// once the zone has settled, or after longer and longer. One that Holo watches again was not at its end: it must be still for longer.
     func follows(_ last: Watch?) -> Watch {
-        guard let last, until == .changes, last.until == .changes, near(last) else { return self }
+        guard let last, until == .changes || until == .still, last.until == until, near(last) else { return self }
         var next = self
         next.again = last.again + 1
         return next
@@ -75,8 +75,32 @@ struct Watch: Equatable {
         String(
             s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars.filter(CharacterSet.alphanumerics.contains))
     }
-    /// The text, on one line or going on over the next ones.
-    static func holds(_ text: String, _ lines: [String]) -> Bool { plain(lines.joined()).contains(plain(text)) }
+    /// The text, on one line or going on over the next ones. It begins where a word does: "Done" is not in "abandoned", nor "10" in "100".
+    /// It may end before the word does: "Complete" is in "Completed". A number is the whole number: "100" is in "100.0%", not in "1,100".
+    static func holds(_ text: String, _ lines: [String]) -> Bool {
+        let page = lines.joined(separator: "\n"), round = page.replacingOccurrences(of: noDecimals, with: "", options: .regularExpression)
+        return holds(text, page) || round != page && holds(text, round)
+    }
+    private static let noDecimals = #"(?<=\d)[.,]0{1,2}(?![.,]?\d)"#
+    /// What stands between the digits of one number: "1,100", "3.10", "2 100". There are two in "3/3 100%" or "00:05 100%".
+    private static let inNumber = #"(?<=\d)[.,'’](?=\d)|(?<=(?<![\d/:.,])\d{1,3})\h(?=\d{3}(?!\d|\h?%))"#
+    private static func holds(_ text: String, _ page: String) -> Bool {
+        let sought = Array(plain(text).unicodeScalars), digits = CharacterSet.decimalDigits
+        var all: [Unicode.Scalar] = [], begins: [Bool] = [], last: Character?
+        for c in page.replacingOccurrences(of: inNumber, with: "", options: .regularExpression) {
+            let kept = plain(String(c)).unicodeScalars
+            // A word also begins at the capital of "ExportComplete". Chinese or Arabic letters have no case, and tell nothing of words.
+            let within = last.map { $0.isNumber ? c.isNumber : $0.isCased && c.isCased && !($0.isLowercase && c.isUppercase) } ?? false
+            for (i, scalar) in kept.enumerated() { all.append(scalar); begins.append(i == 0 && !within) }
+            last = c
+        }
+        guard !sought.isEmpty, all.count >= sought.count else { return false }
+        return (0...all.count - sought.count).contains { at in
+            let end = at + sought.count
+            guard begins[at], all[at..<end].elementsEqual(sought) else { return false }
+            return end == all.count || begins[end] || !digits.contains(sought[sought.count - 1]) || !digits.contains(all[end])
+        }
+    }
 
     /// How different two pictures of the zone are, from 0 to 1.
     static func difference(_ a: Pixels, _ b: Pixels) -> Double {
@@ -103,7 +127,9 @@ struct Watch: Equatable {
     /// Follows the zone, one picture after the other. True once it has happened.
     struct Eye {
         let watch: Watch
-        private var first: Pixels?, last: Pixels?, seenAt: TimeInterval?
+        /// `last`: the zone when it last moved. What is too slow to show from one look to the next adds up.
+        /// `before`: what it was until then. A cursor that blinks only goes from one to the other.
+        private var first: Pixels?, last: Pixels?, before: Pixels?, seenAt: TimeInterval?
         private var changedAt: TimeInterval?, differs: TimeInterval?, met = 0
         init(_ watch: Watch) { self.watch = watch }
 
@@ -118,6 +144,8 @@ struct Watch: Equatable {
 
         /// Still for this long: a bar that fills by jerks has not ended.
         static let quiet = 4.0
+        /// A long export moves less than once in that time.
+        private var stillFor: Double { min(120, Self.quiet * pow(3, Double(min(watch.again, 4)))) }
 
         /// What went on in the zone has ended without the text: Holo had guessed its words, or it failed. Better look than wait on.
         /// It is sure sooner when a label says something else: from "Rendering 41%" to "Export complete", not to "Rendering 42%".
@@ -127,15 +155,29 @@ struct Watch: Equatable {
         /// Nothing could be seen for a while. What has changed since went on meanwhile: that is no single change.
         private var missed = false
 
+        /// The window is minimized or on another desktop: it has no picture at all.
+        mutating func away(at time: TimeInterval) {
+            let since = awayAt ?? time
+            awayAt = since
+            if time - since > 5 { blind = true }
+        }
+        private var awayAt: TimeInterval?
+
         /// Whether the picture is worth reading again, for a text.
         var changed = true
+        private var readAt: TimeInterval?
+        /// Read again after this long, even if nothing seems to have moved: a small word on a whole screen is too few points to tell.
+        static let reread = 5.0
 
         mutating func saw(_ pixels: Pixels, at time: TimeInterval) -> Bool {
-            defer { last = pixels; seenAt = time }
+            defer { (seenAt, awayAt) = (time, nil) }
             // Out of sight for a while: nothing tells that it was still.
             if let seenAt, time - seenAt > 2 { (changedAt, differs, missed) = (time, nil, true) }
-            let moved = last.map { Watch.difference($0, pixels) > 0.001 } ?? true
-            changed = changed || moved
+            let by = last.map { Watch.difference($0, pixels) } ?? 1
+            let blinks = by < 0.01 && before.map { Watch.difference($0, pixels) <= 0.001 } ?? false
+            let moved = by > 0.001 && !blinks
+            if moved { (before, last) = (last, pixels) }
+            changed = changed || moved || readAt.map { time - $0 >= Self.reread } ?? false
             if moved || changedAt == nil {
                 moves += missed ? 4 : 1
                 missed = false
@@ -164,18 +206,24 @@ struct Watch: Equatable {
                 guard again > 0 else { return time - since >= 0.5 }
                 return quietFor >= Self.quiet || time - since >= min(300, 10 * pow(2, Double(min(again, 6) - 1)))
             case .still:
-                return quietFor >= Self.quiet
+                return quietFor >= stillFor
             case .text, .gone: return false
             }
         }
 
+        /// The text was read at least once. One that never was cannot be said to have gone.
+        private(set) var shown = false
+
         /// Twice in a row: a text can be misread once, or be hidden for a moment.
         mutating func read(_ lines: [String]) -> Bool {
+            readAt = seenAt
             let now = Set(lines.joined(separator: " ").lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 2 })
             if words == nil, !now.isEmpty { words = now }
             // More than a few words are a page or a log, where new ones always come.
             if let words { otherWords = now.count <= 12 && !now.isEmpty && now.isDisjoint(with: words) }
-            met = Watch.holds(watch.text, lines) == (watch.until == .text) ? met + 1 : 0
+            let held = Watch.holds(watch.text, lines)
+            shown = shown || held
+            met = held == (watch.until == .text) ? met + 1 : 0
             changed = met == 1  // the second reading is of the same picture, or the next one
             return met >= (watch.until == .text ? 1 : 2)
         }

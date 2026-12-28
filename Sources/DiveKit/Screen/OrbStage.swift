@@ -59,3 +59,13 @@ public struct OrbStage {
         }
     }
 }
+
+/// How often the orb is drawn. The microphone can stay on all day.
+public enum OrbPace {
+    /// Frames a second. `moves`: something is on its way, or the pointer is near. `breathes`: nothing else than the octopus at rest,
+    /// whose head moves by less than a tenth of a pixel from one image to the next but one.
+    public static func frames(moves: Bool, breathes: Bool) -> Double { moves ? 120 : breathes ? 30 : OrbAct.rate }
+
+    /// Whether the voice (0 to 1) changed by something the eye can see. In a quiet room it changes a little all the time.
+    public static func shows(_ voice: Double, after last: Double) -> Bool { abs(voice - last) > 0.05 || voice == 0 && last > 0 }
+}

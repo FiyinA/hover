@@ -94,6 +94,33 @@ import Foundation
         check(!run(&g8, room(1.0) + voice(0.6, 0.004)), "the same soft voice does not start speech without Silero")
         var g7 = VoiceGate(userLevel: -26); g7.speech = 0.9
         check(!run(&g7, room(1.0) + voice(1.0, 0.004)), "a far voice Silero hears still does not start speech")
+
+        // The microphone can stay on all day: the pauses are timed only while someone speaks.
+        let engine = Preferences.speechEngine
+        defer { Preferences.speechEngine = engine }
+        Preferences.speechEngine = "local"
+        let ears = Ears(), mono = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        func hear(_ x: [Float]) async {
+            for start in stride(from: 0, to: x.count, by: 1_600) {
+                let part = x[start..<min(x.count, start + 1_600)], buffer = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: 1_600)!
+                buffer.frameLength = AVAudioFrameCount(part.count)
+                for (i, v) in part.enumerated() { buffer.floatChannelData![0][i] = v }
+                ears.feed(buffer)
+            }
+            try? await Task.sleep(nanoseconds: 60_000_000)
+        }
+        ears.listen()
+        defer { ears.stop() }
+        await hear(room(1.0))
+        check(!ears.isQuick, "nobody speaks: the ears look twice a second")
+        await hear(voice(0.6, 0.05))
+        check(ears.isSpeaking && ears.isQuick, "a voice: 40 times a second, at once")
+        ears.reset()
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        check(!ears.isQuick, "the words are over: twice a second again")
+        let rounds = (1...180).filter { Agent.inUse(busy: false, lastActivity: 0, now: Double($0) * 20) }.count
+        check(rounds == 5, "an hour of silence: the connection to Holo is kept open for two minutes, not for the hour (\(rounds) rounds)")
+        check(Agent.inUse(busy: true, lastActivity: 0, now: 3_600), "a task keeps it open as long as it lasts")
     }
     check(
         Ears.continues("Open Slack and") && Ears.continues("Open Slack and...") && Ears.continues("Wait. Cl-") && !Ears.continues("Open Slack."),

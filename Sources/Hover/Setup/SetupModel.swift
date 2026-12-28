@@ -59,6 +59,9 @@ import SwiftUI
     @Published var ownServer = OwnServer.current
     @Published var ownAddress = ""
     @Published var ownKey = ""
+    /// The model of a server that lists none: asked for once the server has shown it.
+    @Published var ownName = ""
+    @Published private(set) var ownUnlisted = false
     @Published var ownState: OwnState = .idle
     @Published var ownModels: [String] = []
     @Published var ownModel = Preferences.model ?? ""
@@ -67,6 +70,8 @@ import SwiftUI
     var onFinish: (() -> Void)?
     var onTermsAccepted: (() -> Void)?
     var onKeysChanged: (() -> Void)?
+    /// H accepted the key that was just saved.
+    var onKeyWorks: (() -> Void)?
     var onServerChanged: (() -> Void)?
     var onSpeechChanged: (() -> Void)?
     /// The voice model is ready, or will not be: the download failed or was cancelled.
@@ -153,21 +158,24 @@ import SwiftUI
             ownState = .failed("This is not the address of a server of yours. Example: http://127.0.0.1:8000/v1")
             return
         }
-        let key = ownKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = ownKey.trimmingCharacters(in: .whitespacesAndNewlines), name = ownName.trimmingCharacters(in: .whitespacesAndNewlines)
         ownState = .connecting
         ownTask = Task {
-            let answer = await OwnServer.models(at: url, key: key)
+            let answer = await OwnServer.models(at: url, key: key, named: name)
             guard !Task.isCancelled else { return }
             ownTask = nil
             switch answer {
             case .failed(let reason): ownState = .failed(reason)
+            case .unlisted:
+                ownUnlisted = true
+                ownState = .failed("This server does not list its models. Check the address, or type the name of the model it runs.")
             case .models(let ids):
                 guard let id = OwnServer.preferred(among: ids), OwnServer.use(url, key: key, model: id) else {
                     ownState = .failed("Hover couldn’t save the key on this Mac")
                     return
                 }
                 ownState = .idle
-                ownKey = ""
+                (ownKey, ownName, ownUnlisted) = ("", "", false)
                 ownModels = ids
                 sheet = nil
                 serverChanged()
@@ -202,7 +210,7 @@ import SwiftUI
     func listOwnModels() {
         guard let server = ownServer, ownModels.isEmpty else { return }
         Task {
-            guard case .models(let ids) = await OwnServer.models(at: server, key: Credentials.value(OwnServer.keyName) ?? ""), server == ownServer
+            guard case .models(let ids) = await OwnServer.models(at: server, key: OwnServer.key(for: server) ?? ""), server == ownServer
             else { return }
             ownModels = ids.contains(ownModel) ? ids : [ownModel] + ids
         }
@@ -227,7 +235,7 @@ import SwiftUI
                 signIn = .idle
                 refreshKeys()
                 onKeysChanged?()
-                check(id)
+                check(id, isNew: true)
             } catch {
                 guard !Task.isCancelled else { return }
                 if error as? HSignIn.Failure == .denied { NSApplication.shared.activate(ignoringOtherApps: true) }
@@ -414,7 +422,7 @@ import SwiftUI
         checks[id] = verified
         if id == Vault.hModels.id {
             onKeysChanged?()
-            check(id)
+            check(id, isNew: true)
         } else {
             speechConnected(id, isNew: isNew)
         }
@@ -526,7 +534,8 @@ import SwiftUI
         }
     }
 
-    func check(_ id: String) {
+    /// `isNew`: it was just saved, and Hover is ready if it works.
+    func check(_ id: String, isNew: Bool = false) {
         if id == Vault.elevenLabs.id && elevenConnected {
             checking.insert(id)
             Task {
@@ -552,6 +561,7 @@ import SwiftUI
             guard key == currentKey(id) else { return }
             checking.remove(id)
             withAnimation(SetupTheme.ease) { checks[id] = result }
+            if isNew, case .ok = result { onKeyWorks?() }
         }
     }
 

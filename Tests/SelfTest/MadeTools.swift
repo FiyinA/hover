@@ -23,6 +23,10 @@ import Foundation
     check(await run("const a = 1").error.contains("return"), "code without return is told so")
     check(await run("return nope()").error.contains("nope"), "a mistake is told")
     check(!(await run("return (")).error.isEmpty, "code that cannot be read is told")
+    let lowest = await run("throw {message: 'x', line: JSON.rawJSON('-9223372036854775808')}")
+    check(!lowest.error.isEmpty, "a mistake on any line: \(lowest)")
+    check(await run("return JSON.rawJSON('-1e400')").value == nil, "an infinite number is no result")
+    check(HoloClient.ToolCall(id: "1", name: "sum_rows", arguments: #"{"n":-1e400}"#).args.isEmpty, "nor an argument")
     check(await run("await new Promise(() => {}); return 1").error.contains("did not finish"), "a promise nobody keeps does not hang")
 
     // Calls to Hover
@@ -120,6 +124,9 @@ import Foundation
             "<head><title>x</title></head><script>var a='<p>no</p>'</script><h1>Caf&eacute; &amp; co</h1><!-- <p>no</p> --><table><tr><td>A</td><td>1&nbsp;&#8364;</td></tr></table>&amp;lt;"
     )
     check(text == "Café & co\nA\t1 €\n&lt;", "the words of a page: \(text)")
+    let article = String(repeating: "<p>It&#8217;s &#x1F419; a long article&#0;, with many words in each line of it.</p>\n", count: 5000)
+    let begun = ProcessInfo.processInfo.systemUptime, read = WebFetch.text(ofHTML: article), took = ProcessInfo.processInfo.systemUptime - begun
+    check(read.hasPrefix("It’s 🐙 a long article") && read.split(separator: "\n").count == 5000 && took < 3, "a long page is read at once: \(took) s")
 
     // Google Sheets
     typealias G = GoogleSheet

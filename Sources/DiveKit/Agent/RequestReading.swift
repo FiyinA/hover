@@ -97,7 +97,7 @@ public struct RequestReading: Equatable, Sendable {
                 throw ReadingError.none
             }
             group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(timeout * 1e9))
+                try await Task.sleep(nanoseconds: UInt64(HoloClient.patience(timeout) * 1e9))
                 throw ReadingError.late
             }
             defer { group.cancelAll() }

@@ -282,6 +282,7 @@ movement stops. You can work in another app meanwhile: Hover looks at the watche
 partly behind others or moved, and reads its text when it is done. Leave a corner of it visible: browsers and other apps stop
 drawing a window that is entirely covered, so nobody can tell what goes on in it. Hover then says so, and goes on
 when a corner shows again. The same goes for a window that is minimized or on another desktop. In a browser, keep the same tab in front.
+Your Mac stays awake while Hover waits. If you lock it or close it, Hover looks again once it is open.
 
 **Reacting.** When something moves by itself and must be followed, lined up with or avoided, Holo is too slow to choose each
 key: about a second per look. It points at the things that matter and writes a few lines of code once, then

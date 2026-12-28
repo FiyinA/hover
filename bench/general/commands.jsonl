@@ -31,7 +31,7 @@
 {"id":"chess-08","commands":[["click 584,700"],["click 584,165"],[]]}
 {"id":"maps-08","commands":[["click 450,710"],[]]}
 {"id":"search-01","commands":[["type C++ books"],["click 458,250"],["type C++ books"],["click 799,250"],[]]}
-{"id":"search-05","commands":[["type  4K / 60 fps"],["click 456,251"],["appendtext  4K / 60 fps"],[]]}
+{"id":"search-05","commands":[["type \\s4K / 60 fps"],["click 456,251"],["appendtext \\s4K / 60 fps"],[]]}
 {"id":"research-10","commands":[["click 892,699"],["click 137,42"],["type Morpheus"],["click 461,224"],["type Morpheus"],["click 878,224"],["click 191,368"],[]]}
 {"id":"search-07","commands":[["type Parks & Rec"],["click 456,253"],["replacetext Parks & Rec"],["click 799,253"],["click 808,516"],[]]}
 {"id":"search-06","commands":[["type north-east route"]]}

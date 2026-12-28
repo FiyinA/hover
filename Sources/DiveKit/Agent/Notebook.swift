@@ -138,7 +138,7 @@ struct Notebook: Sendable {
             func group(_ i: Int) -> String? { match.range(at: i).location == NSNotFound ? nil : whole.substring(with: match.range(at: i)) }
             func number(_ s: String) -> String { String(format: "%.2f", Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0) }
             let said = whole.substring(with: match.range).trimmingCharacters(in: .whitespacesAndNewlines)
-            if let hours = group(1) { return (said, "t\((Int(hours) ?? 0) * 60 + (group(2).flatMap(Int.init) ?? 0))") }
+            if let hours = group(1) { return (said, "t\((Int(hours) ?? 0) &* 60 &+ (group(2).flatMap(Int.init) ?? 0))") }
             if let amount = group(6) { return (said, "m" + number(amount)) }
             let unit = group(4)?.lowercased() ?? "", value = group(3) ?? ""
             return (said, unit == "min" ? "t\(Int(value) ?? 0)" : (unit == "km" ? "d" : "m") + number(value))

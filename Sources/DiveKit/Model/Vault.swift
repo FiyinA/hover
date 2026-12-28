@@ -49,9 +49,6 @@ public enum Vault {
         required: false, link: nil, linkTitle: "", placeholder: "Optional")
     public static let items = [hModels, elevenLabs, gradium, mistral, openAI, groq, ownVoice]
 
-    /// Posted on the main queue after a secret changes.
-    public static let didChange = Notification.Name("HoverVaultDidChange")
-
     /// One file per bundle id, so a preview build never touches the installed app's keys.
     static let file = SecretFile(
         url: URL.applicationSupportDirectory.appendingPathComponent(Bundle.main.bundleIdentifier ?? "io.holodive.agent", isDirectory: true)
@@ -94,7 +91,6 @@ public enum Vault {
             return true
         }
         if ok, name == hModels.id { Preferences.server = nil }  // another key can belong to the other server
-        DispatchQueue.main.async { NotificationCenter.default.post(name: didChange, object: name) }
         return ok
     }
 

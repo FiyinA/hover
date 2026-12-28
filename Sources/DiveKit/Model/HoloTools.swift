@@ -211,7 +211,9 @@ public enum HoloTools {
             "sort_table", "Sort the rows of the table in front by one column, whole rows together",
             [
                 "column": ["type": "string", "description": "Its letter, e.g. B"], "order": ["type": "string", "enum": ["ascending", "descending"]],
-                "has_header": ["type": "boolean", "description": "The first row is a header and stays on top (default true)"], "table": tableName,
+                "has_header": ["type": "boolean", "description": "The first row is a header and stays on top (default true)"],
+                "header_row": ["type": "integer", "description": "The row the table starts at, when something is above it, e.g. 4 (default 1)"],
+                "table": tableName,
             ], ["column", "order"]),
         tool(
             "list_files",
@@ -291,7 +293,7 @@ public enum HoloTools {
             step.caption = "Centering" + (what.map { " · " + $0 } ?? "")
         case "zoom":
             guard let p = xy() else { step.error = "zoom needs x and y."; return step }
-            let steps = max(1, min(10, Int(num("steps") ?? 3)))
+            let steps = Int(max(1, min(10, num("steps") ?? 3)))
             let inward = (args["direction"] as? String ?? "in").lowercased() != "out"
             step.lines = ["scroll \(p) \(inward ? "up" : "down") \(steps)"]
             step.caption = (inward ? "Zoom in" : "Zoom out") + (what.map { " · " + $0 } ?? "")
@@ -359,7 +361,7 @@ public enum HoloTools {
             if !note.isEmpty { step.lines.append("label \(cx),\(min(985, cy + 45)) purple id pointer : \(note)") }
             step.caption = caption("Here")
         case "look_at_display":
-            guard let n = num("display") ?? num("number"), n >= 1 else { step.error = "look_at_display needs a display number."; return step }
+            guard let n = num("display") ?? num("number"), (1..<100).contains(n) else { step.error = "look_at_display needs a display number."; return step }
             step.display = Int(n)
             step.caption = "Display \(Int(n))"
         case "answer":
@@ -424,9 +426,24 @@ public enum HoloTools {
         return words.contains { t.contains(" \($0) ") }
     }
 
-    /// `type` reads \n as Return and \\ as a backslash.
+    /// `type` reads \n as Return, \t as a tab, \s as a space, \u{202F} as the character of that number and \\ as a backslash.
+    /// A command line loses the white space around it, of any kind (`CommandParser`): that of the text (" and more", an indented
+    /// line, the narrow space before a euro sign) is written that way.
     static func escape(_ text: String) -> String {
-        text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n")
+        let scalars = text.unicodeScalars
+        var out = ""
+        for i in scalars.indices {
+            let edge = i == scalars.startIndex || scalars.index(after: i) == scalars.endIndex
+            switch scalars[i] {
+            case "\\": out += "\\\\"
+            case "\n": out += "\\n"
+            case "\t": out += "\\t"
+            case " " where edge: out += "\\s"
+            case let c where edge && CharacterSet.whitespaces.contains(c): out += "\\u{" + String(c.value, radix: 16, uppercase: true) + "}"
+            case let c: out.unicodeScalars.append(c)
+            }
+        }
+        return out
     }
 
     /// The keys a click holds, as one combination; nil for a plain click.

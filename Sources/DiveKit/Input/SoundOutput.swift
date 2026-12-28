@@ -15,7 +15,7 @@ public enum VolumeChange: Equatable, Sendable {
         default:
             guard let n = Int(text) else { return nil }
             if text.hasPrefix("+") || text.hasPrefix("-") {
-                guard n != 0, abs(n) <= 100 else { return nil }
+                guard n != 0, (-100...100).contains(n) else { return nil }
                 self = .by(n)
             } else {
                 guard n <= 100 else { return nil }

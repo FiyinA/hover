@@ -76,17 +76,55 @@ func checkField(_ probe: Object) throws -> Object {
     var evidence = TaskEvidence()
     var correction = ""
     var step = 0
+    var steady = SteadyPrompt()
     var conversation = UUID().uuidString
+    /// For `checks`: the last screen, and what a report has to be checked against.
+    var lastShot = Data()
+    var pending = OutcomeVerifier.PendingResult()
+    var acted = false, refused = false
 
     init() throws {
         let env = ProcessInfo.processInfo.environment
         let path = env["HOLO_CREDENTIALS_DIR"] ?? FileManager.default.currentDirectoryPath
-        guard !HoloClient.isSelfHosted,
-            let key = Credentials.holoKey(searchFrom: URL(fileURLWithPath: path, isDirectory: true))
-        else { throw Failure("Expected configured Holo credentials") }
+        // A server of one's own has to be asked for: a HOLO_BASE_URL left in a file does not change what a run measures.
+        let own = env["HOLO_BENCH_OWN_SERVER"] == "1"
+        guard own == HoloClient.isSelfHosted else { throw Failure("HOLO_BASE_URL and HOLO_BENCH_OWN_SERVER go together") }
+        let key = own ? "none" : Credentials.holoKey(searchFrom: URL(fileURLWithPath: path, isDirectory: true))
+        guard let key else { throw Failure("Expected configured Holo credentials") }
         model = env["HOLO_BENCH_MODEL"] ?? "holo4-27b"
-        pool = ModelPool([model], limit: 24)
+        pool = ModelPool([model], limit: own ? 100_000 : 24)
         client = HoloClient(apiKey: key)
+    }
+
+    /// What the last actions did to the screen, as the app sees it.
+    private func effect(on now: Data) -> TaskEvidence.Effect {
+        func frame(_ jpeg: Data) -> Frame { Frame(jpeg: jpeg, pixelSize: .zero, bounds: .zero, displayID: 0) }
+        let last = previous.last
+        let aim = (last?.args["x"] as? NSNumber).flatMap { x in (last?.args["y"] as? NSNumber).map { (x: x.doubleValue, y: $0.doubleValue) } }
+        let targeted = last.map { RiskJudge.verbs.contains($0.name) || ["scroll", "drag_and_drop"].contains($0.name) } ?? false
+        switch FrameDiff.effect(frame(lastShot), frame(now), focus: aim, inspectLocal: targeted || aim == nil) {
+        case nil: return .delivered
+        case .unchanged: return .unchanged
+        default: return .changed
+        }
+    }
+
+    /// The check of a report before the user hears it, as `Agent.checkReport` makes it. Nil: accepted.
+    private func refusal(of claim: String, reasoning: Bool) async -> (note: String, over: Bool)? {
+        guard !ReplyPolicy.asksBack(claim) else { return nil }
+        let proof = pending.needsProof(gathered: false)
+        let wantsText = ReplyPolicy(request).wantsText
+        guard OutcomeVerifier.checksReport(needsProof: proof, changed: acted, wantsText: wantsText, reasoning: reasoning) else { return nil }
+        let screens = WorkingMemory.screens(in: history, after: 1)
+        let check = OutcomeVerifier.Check(
+            kind: .result, request: request, correction: correction, claim: claim,
+            references: WorkingMemory.ends(screens, limit: 9_000).map { screens[$0] }.joined(separator: "\n"), before: pending.before, current: lastShot,
+            reasoning: reasoning)
+        pool.noteCall(model)
+        let checked = (try? await check.evaluate(client: client, model: model)) ?? .unavailable
+        if checked.allowsReport(needsProof: proof) { return nil }
+        defer { refused = true }
+        return (checked.refusedReport(lookOnly: false), refused || !reasoning)
     }
 
     func decide(_ input: Object) async throws -> Object {
@@ -97,9 +135,13 @@ func checkField(_ probe: Object) throws -> Object {
         }
         if let text = input["request"] as? String {
             step = 0
+            steady = SteadyPrompt()
             conversation = UUID().uuidString
             evidence = TaskEvidence()
             correction = ""
+            pending = .init()
+            acted = false
+            refused = false
             request = text
             inFront = MapView.words(input["title"] as? String)
             let hints = Agent.hints(for: text + inFront)
@@ -115,7 +157,13 @@ func checkField(_ probe: Object) throws -> Object {
             } else if feedback.contains(where: { !$0.hasPrefix("OK") }) {
                 evidence.record(.failed)
             } else {
-                evidence.record(.delivered)
+                evidence.record(input["checks"] as? Bool == true ? effect(on: jpeg) : .delivered)
+            }
+            for call in previous {
+                pending.record(
+                    HoloTools.translate(name: call.name, args: call.args), tool: call.name, args: call.args, irreversible: false, touched: true,
+                    frame: lastShot)
+                acted = acted || OutcomeVerifier.mayChangeState(call.name)
             }
             if let text = input["correction"] as? String {
                 correction = text
@@ -128,35 +176,21 @@ func checkField(_ probe: Object) throws -> Object {
         let screen = [input["context"] as? String ?? "Frontmost app: Browser", address].compactMap { $0 }.joined(separator: "\n")
         // record (Hover's default, `historyRecord`), drop (no record), or full: no rounds dropped, to measure what
         // dropping costs.
-        let mode = input["history"] as? String ?? "record"
-        if mode != "full" { WorkingMemory.boundHistory(&history, after: 1, record: mode == "record") }
-        // inline: Hover's 3 screenshots, the newest full size and the earlier ones shrunk, the oldest replaced at
-        // every step, which changes the prompt from the previous round on. cache: earlier screenshots pile up to 5
-        // (the H API's limit per prompt) and are shrunk only when they go back to 3, so two steps in three only append
-        // and the server can reuse the whole previous prompt.
-        let cache = input["images"] as? String == "cache"
-        let shown = history.reduce(0) { n, m in
-            n
-                + (m.parts?.filter {
-                    if case .image = $0 { return true }
-                    return false
-                }.count ?? 0)
-        }
-        let trim = !cache || shown + 1 > 5
-        if trim {
-            history = Agent.observing(
-                jpeg, text: ScreenText(jpeg), context: screen, in: history, after: 1, keep: Agent.Settings().images)
-        } else {
-            history.append(Agent.observation(jpeg, context: screen))
-        }
+        let mode = input["history"] as? String ?? "record", own = HoloClient.isSelfHosted
+        if mode != "full" { WorkingMemory.boundHistory(&history, after: 1, whole: own, record: mode == "record") }
+        history = Agent.observing(
+            jpeg, text: ScreenText(jpeg), context: screen, in: history, after: 1, keep: Agent.Settings().images)
         step += 1
+        lastShot = jpeg
         let enabled = input["evidence"] as? Bool == true
         let notice =
             enabled
             ? evidence.notice(
                 request: request, correction: correction, step: step,
                 limit: input["turns"] as? Int ?? 10) : nil
-        let context = TaskEvidence.applying(notice, to: history)
+        // inline: as to H's servers. cache: as to the user's own server. A driver that names neither gets what the app sends to the one in use.
+        var context = TaskEvidence.applying(notice, to: history)
+        if input["images"] as? String ?? (own ? "cache" : "inline") == "cache" { context = steady.next(context) }
         let schemas = HoloTools.schemas(for: request + inFront)
         let tools = enabled ? TaskEvidence.tools(schemas) : schemas
         // As the app does by default ("task"): no reasoning on the first step, then at every one, at the server's temperature.
@@ -206,6 +240,13 @@ func checkField(_ probe: Object) throws -> Object {
                 if step.risky != nil { action["sensitive"] = true }
                 actions.append(action)
             }
+        }
+        // As the app: a report the screen does not support goes back to Holo once, then the task ends as not verified.
+        if input["checks"] as? Bool == true, let i = actions.firstIndex(where: { $0["name"] as? String == "answer" }),
+            let claim = (actions[i]["args"] as? Object)?["content"] as? String, let no = await refusal(of: claim, reasoning: reasons)
+        {
+            actions[i]["invalid"] = no.note
+            actions[i]["unverified"] = no.over
         }
         var result: Object = [
             "model": model, "ms": ms, "finish": finish, "actions": actions,

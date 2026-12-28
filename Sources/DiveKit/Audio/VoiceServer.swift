@@ -124,7 +124,7 @@ public struct VoiceServer: Sendable, Equatable {
             default: return .unreachable("The service answered \(error.status)")
             }
         } catch {
-            return .unreachable(OwnServer.isBlockedHTTP(error) ? OwnServer.blockedHTTP : "No answer: check the address and your connection")
+            return .unreachable(OwnServer.refusal(error) ?? "No answer: check the address and your connection")
         }
     }
 }

@@ -20,6 +20,8 @@ import ApplicationServices
         var unjudged = false
         /// Where it lands, on the 0–1000 grid.
         var point: (x: Double, y: Double)?
+        /// Where a drag takes what it drops at `point`.
+        var from: (x: Double, y: Double)?
         var focus: ActionGate.Focus?
         /// The call clicks that field first.
         var clicksFocus = false
@@ -60,6 +62,8 @@ import ApplicationServices
     private var sendUsed = false
     private var opened: (effect: ActionGate.Effect, at: TimeInterval)?
 
+    /// Something else was done without a question: a dialog that opens now is not the confirmation of what was agreed.
+    func passed() { opened = nil }
     /// A new request.
     func begin() { declined = []; sendUsed = false; opened = nil }
     /// The user spoke: what they refused may be wanted now.
@@ -82,13 +86,14 @@ import ApplicationServices
         let element = args["element"] as? String ?? ""
         for (index, line) in lines.enumerated() {
             guard case .success(let command)? = CommandParser.parse(line) else { continue }
+            let before = action
             switch command {
             case .url(let address):
                 action = Action(tool: tool, deed: .open(address), reading: ActionGate.address(address))
-            case .drag(_, _, let x, let y):
+            case .drag(let x0, let y0, let x, let y):
                 let written = await ClickGuard.words { [jpeg = frame.jpeg] in ClickGuard.text(at: x, y, in: jpeg) }
                 let trash = (labels(frame.point(x, y)) + [written]).contains(where: ActionGate.isTrash)
-                action = Action(tool: tool, deed: .drop, reading: trash ? .asks(.delete) : .free, point: (x, y))
+                action = Action(tool: tool, deed: .drop, reading: trash ? .asks(.delete) : .free, point: (x, y), from: (x0, y0))
             case .click(let x?, let y?, .left, _, _):
                 action = await click(tool, x: x, y: y, element: element, witness: witness, frame: frame, app: app, window: window)
             case .press, .type, .typeReplacing, .typeAppending:
@@ -99,7 +104,10 @@ import ApplicationServices
                 let text =
                     lines.contains { $0.hasPrefix("type ") || $0.hasPrefix("replacetext ") || $0.hasPrefix("appendtext ") } ? args["text"] as? String : nil
                 let breaks = LineBreak.kind(app: app, window: window, field: [there.label]) == .full
-                let reading = ActionGate.keys(rest, in: there, mail: mail, breaksLines: breaks)
+                let keys = ActionGate.keys(rest, in: there, mail: mail, breaksLines: breaks)
+                // Nothing to say of the keys: what the click does is the question.
+                if keys == .free, action.reading != .free { return action }
+                let reading = action.reading.and(keys)
                 let pressed = rest.compactMap { $0.hasPrefix("press ") ? String($0.dropFirst(6)) : nil }.joined(separator: ", ")
                 let centre = there.frame.flatMap { frame.grid(CGPoint(x: $0.midX, y: $0.midY)) }.map { (x: Double($0.x), y: Double($0.y)) }
                 return Action(
@@ -108,7 +116,9 @@ import ApplicationServices
                     inDialog: { there.inDialog })
             default: continue
             }
-            if action.reading != .free { return action }
+            if case .asks = action.reading { return action }
+            // What was in doubt stays so when the next line is harmless.
+            if action.reading == .free, before.reading != .free { action = before }
         }
         return action
     }
@@ -220,7 +230,10 @@ import ApplicationServices
         }
         guard let point = action.point, asks.standIn == nil || now != nil else { return true }  // a self-test has no screen to look at again
         guard let now, now.displayID == seen.displayID else { return false }
-        return [seen, before].contains { !ClickGuard.moved(seen: $0, now: now, x: point.x, y: point.y) }
+        // What a drag takes must be the same too: a list may have moved by one line meanwhile.
+        return [point, action.from].compactMap { $0 }.allSatisfy { at in
+            [seen, before].contains { !ClickGuard.moved(seen: $0, now: now, x: at.x, y: at.y) }
+        }
     }
 
     /// The same app and window. Counters in a title change by themselves: "(3) Inbox".

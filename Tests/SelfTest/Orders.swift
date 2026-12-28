@@ -4,6 +4,23 @@ import Foundation
 
 // OrderGate: nothing is ordered or paid without the user's yes to the total.
 @MainActor func orderChecks() async {
+    // Two columns read as one number, or a page made to stop Hover: the order still waits, and no yes covers that total.
+    let nineteen = "It comes to €19.04. Shall I place the order?"
+    for digits in Array(1...40) + [400, 4000] {
+        for number in [String(repeating: "9", count: digits), (["9"] + Array(repeating: "999", count: digits)).joined(separator: " ")] {
+            let page = "Total €\(number) Visa ending 4242"
+            check(OrderGate.pays("Confirm", shown: page) && OrderGate.pays("Order", shown: page), "a total of \(digits) digits or groups is a total")
+            check(!OrderGate.approved(reply: nineteen, request: "Yes", shown: page), "and a yes to €19.04 does not cover \(digits) digits or groups")
+            check(
+                digits < 13 || !OrderGate.approved(reply: "It comes to €\(number). Shall I place the order?", request: "Yes", shown: page),
+                "nor a yes to those \(digits) digits or groups")
+        }
+    }
+    check(OrderGate.approved(reply: nineteen, request: "Yes", shown: "Total €19.04 Visa ending 4242"), "it covers €19.04")
+    check(
+        OrderGate.amounts("¥1,234,567,890 then ₩999 999 999 999 then €99999999999999999.50 then €19.04") == [
+            123_456_789_000, 99_999_999_999_900, 100_000_000_000_050, 1904,
+        ], "large prices are read as they are, and what is longer as a very large one")
     for label in [
         "Place order and pay", "Commander et payer", "Place your order", "Buy now", "Pay now", "Pay €19.04", "PAY", "Pay button",
         "Payer 19,04 €", "Payer", "Confirm order", "Confirm and pay", "Passer la commande", "Valider ma commande", "Complete purchase",
@@ -300,8 +317,9 @@ import Foundation
         let agent = Agent()
         agent.withoutPointer = { _ in nil }
         func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+        func later() -> TimeInterval { now() + 0.1 }  // two readings of this clock in a row are often the same
         func orders(_ words: String) async -> Bool { await agent.orderHeld([button], request: words, frame: checkout) == nil }
-        func asks() { agent.emit(0, .finished(ask)); agent.wordsAt = now() }
+        func asks() { agent.emit(0, .finished(ask)); agent.wordsAt = later() }
 
         for words in ["Yes", "Yes, go ahead.", "Oui, vas-y."] {
             asks()
@@ -325,7 +343,7 @@ import Foundation
                 let okay = await orders("Okay")
                 check(!okay, "“okay” can be for that answer")
             }
-            agent.wordsAt = now()
+            agent.wordsAt = later()
             let yes = await orders("Yes")
             check(yes, "and the order still waits for its yes, question answered \(beside ? "beside a task" : "on its own")")
         }
@@ -337,7 +355,7 @@ import Foundation
         for answer in ["Delivery is €4.90. Do you want express delivery?", "It comes to €19.04. Shall I go on?"] {
             asks()
             agent.answeredAside(answer, to: "")
-            agent.wordsAt = now()
+            agent.wordsAt = later()
             let yes = await orders("Yes")
             check(!yes, "a yes to a side question approves no order: \(answer)")
         }
@@ -345,10 +363,34 @@ import Foundation
         agent.wait.told("It is €4.90. Do you want express delivery?", after: "How much is delivery?", changed: false, at: now())
         let express = await orders("Yes")
         check(!express, "nor does a yes to the question of a later reply")
-        agent.wordsAt = now() - 0.01  // two readings of this clock in a row are often the same
+        agent.wordsAt = now() - 0.01
         agent.emit(0, .finished(ask))
         let early = await orders("Yes")
         check(!early, "nor a yes that was said before Hover asked")
+    }
+    // The whole way: a yes said as the task that asks is ending reaches Holo after the question, and approves nothing.
+    for (spoken, early) in [(false, true), (false, false), (true, true), (true, false)] {
+        let ask = "It comes to €19.04. Shall I place the order?", yes = "Yes, go ahead"
+        let agent = quietAgent()
+        var placed: Bool?
+        agent.standIn = { [unowned agent] request, _ in
+            if request == order {
+                if early { agent.steer(yes) }
+                return .answered(ask)
+            }
+            check(request == yes && agent.wait.reply == ask, "the yes comes after the question: \(request)")
+            placed = await agent.orderHeld([button], request: request, frame: checkout) == nil
+            return .answered("Done.")
+        }
+        await say(order, to: agent, spoken: spoken)
+        if !early {
+            await soon("Hover asks") { !agent.busy && agent.wait.reply == ask }
+            try? await Task.sleep(nanoseconds: 40_000_000)  // the clock of Windows moves by 15 ms
+            agent.steer(yes)
+        }
+        await soon("the yes") { placed != nil }
+        check(placed == !early, "a yes said \(early ? "before" : "after") the question, \(spoken ? "spoken" : "typed"): placed \(placed == true)")
+        agent.stop(nil)
     }
 
     // A reservation needs the day, the time and for how many.

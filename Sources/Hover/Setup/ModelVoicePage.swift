@@ -537,6 +537,13 @@ struct ConnectSheet: View {
                 SecureField("API key", text: $model.ownKey, prompt: Text("")).onSubmit(model.connectOwnServer)
             }
         }
+        if model.ownUnlisted {
+            labelled("Model") {
+                InputField(hint: model.ownName.isEmpty ? "Name of the model" : nil) {
+                    TextField("Model", text: $model.ownName, prompt: Text("")).onSubmit(model.connectOwnServer)
+                }
+            }
+        }
         if let url = OwnServer.address(model.ownAddress) { WhereDataGoes(place: OwnServer.place(url)).padding(.bottom, 4) }
         end(
             busy: model.ownState == .connecting, ready: !model.ownAddress.trimmingCharacters(in: .whitespaces).isEmpty,

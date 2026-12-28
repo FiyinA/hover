@@ -93,7 +93,7 @@ public final class ModelPool: @unchecked Sendable {
             if let r = message.range(of: #"allowed RPM: (\d+)"#, options: .regularExpression),
                 let n = Int(message[r].split(separator: " ").last ?? "")
             {
-                models[i].limit = n
+                models[i].limit = max(1, n)
             }
             models[i].blockedUntil = now() + (retryAfter ?? 5)
         }

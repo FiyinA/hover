@@ -145,6 +145,9 @@ import Foundation
                 && arrows.allSatisfy { a in ids.contains((a["startBinding"] as! [String: Any])["elementId"] as! String) }
                 && els.filter { ($0["type"] as? String) == "text" }.compactMap { $0["containerId"] as? String }.allSatisfy { ids.contains($0) },
             "Excalidraw clipboard: every binding points to an element")
+        func box(_ x: Any, _ w: Any) -> [String: Any] { ["text": "A", "shape": "rectangle", "x": x, "y": 100, "w": w, "h": 150] }
+        let odd = Diagram.parse(["nodes": [box(80, 250), box("nan", 250), box(1e300, 250), box(600, "inf")]])
+        check(odd?.excalidrawClipboard().isEmpty == false && odd?.nodes.map(\.x) == [80, 600], "a box that is nowhere is dropped")
     }
 }
 
@@ -155,6 +158,8 @@ import Foundation
     check(art.inks.map(\.part) == ["outline", "head", "body", "eyes"], "a line that is no shape and a lone pixel are dropped")
     check(art.rows.allSatisfy { $0 == $0.reversed() } && art.rows.count == PixelArt.side, "a mirrored part has its twin")
     check(PixelArt.parse(["shapes": ["dot #ffffff rect 6 6 2 2"]]) == nil, "a drawing with almost nothing on it is no draft")
+    let far = ["\(Int.max) 0 2 2", "\(Int.min) 0 2 2 mirror", "0 \(Int.max) 2 2"].map { "far #00ff00 rect " + $0 }
+    check(PixelArt.parse(["shapes": cat + far])?.rows == art.rows, "a shape far outside is not drawn")
     func pixels(_ json: String) -> [[String: Any]] {
         ((try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any])?["pixels"] as? [[String: Any]] ?? []
     }
@@ -220,6 +225,11 @@ import Foundation
             && Locate.tidyBefore("Scroll down to the diagram") == "" && Locate.tidyAfter("Copy it as a picture") == ""
             && Locate.tidyAfter("Paste it into a new Google Doc") == "Paste it into a new Google Doc"
             && Locate.mayAskForPicture("Take a screenshot of the pricing table") && !Locate.mayAskForPicture("Play 2048"), "picture requests split")
+    func found(_ x1: Any, _ x2: Any) -> [Double]? {
+        Locate.box(["x1": x1, "y1": "80", "x2": x2, "y2": 1040]).map { [$0.x1, $0.y1, $0.x2, $0.y2] }
+    }
+    check(found(700, 200) == [200, 80, 700, 1000], "a found box, whatever the order of its corners")
+    check(found(1e300, 2e300) == nil && found("nan", 300) == nil, "a box outside the screen is none")
     do {
         func names(_ r: String) -> Set<String> { Set(HoloTools.schemas(for: r).compactMap { (($0["function"] as? [String: Any])?["name"] as? String) }) }
         let plain = names("Play 2048")
@@ -287,7 +297,7 @@ import Foundation
         HoloTools.translate(name: "write", args: ["text": "H Company", "x": 500, "y": 375, "mode": "replace"]).lines == [
             "click 500,375", "replacetext H Company",
         ]
-            && HoloTools.translate(name: "write", args: ["text": " — thanks", "mode": "append"]).lines == ["appendtext  — thanks"]
+            && HoloTools.translate(name: "write", args: ["text": " — thanks", "mode": "append"]).lines == ["appendtext \\s— thanks"]
             && CommandParser.parse("replacetext H Company").map { (try? $0.get()) == .typeReplacing("H Company") } == true,
         "write can replace or append to text already there")
     check(
