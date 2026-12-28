@@ -27,11 +27,6 @@ public final class HoloClient: @unchecked Sendable {
     public static var isSelfHosted: Bool { saved.flatMap(HoloModels.url) != nil }
     public static var endpoint: URL { baseURL.appendingPathComponent("chat/completions") }
     static var hEndpoint: URL { URL(string: defaultBaseURL + "/chat/completions")! }
-    /// The key for a self-hosted server (HOLO_BASE_KEY), never the H key: that one goes to H only.
-    /// An address chosen in the Vault has its key there: one in the environment or `.env.holo` is for the address that is there.
-    static var selfHostedKey: String {
-        (Preferences.baseURL == nil ? Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) : Vault.get(OwnServer.keyName)) ?? "none"
-    }
     /// While the server of one model (`endpoints`) is unreachable (a dropped tunnel), its calls go to the H Models API for a
     /// minute. Never when the user runs Hover on their own server (`isSelfHosted`).
     public static let hFallbackModel = Preferences.hFallbackModel
@@ -45,12 +40,10 @@ public final class HoloClient: @unchecked Sendable {
     nonisolated(unsafe) private static var downUntil: [String: Date] = [:]
     public static func isDown(_ url: URL) -> Bool { downLock.withLock { Date() < (downUntil[url.host ?? ""] ?? .distantPast) } }
     static func markDown(_ url: URL) { downLock.withLock { downUntil[url.host ?? ""] = Date().addingTimeInterval(60) } }
-    /// The H key goes to H's own servers only; another server gets HOLO_BASE_KEY.
+    /// The H key goes to H's own servers only; another server gets the key that is for it (`OwnServer.key`).
     static func key(for url: URL, hKey: String) -> String {
-        if let host = url.host, host == "hcompany.ai" || host.hasSuffix(".hcompany.ai") {
-            return Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? hKey
-        }
-        return selfHostedKey
+        let onH = url.host.map { $0 == "hcompany.ai" || $0.hasSuffix(".hcompany.ai") } == true
+        return OwnServer.key(for: url) ?? (onH ? hKey : "none")
     }
     /// Calls that went to the H Models API instead (for benches and logs).
     nonisolated(unsafe) private static var fallbacks = 0
@@ -224,7 +217,7 @@ public final class HoloClient: @unchecked Sendable {
     /// is still streaming (a speculation left to finish, a hedge) does not pay a handshake; then ramps one up (`ramp`).
     public func warmUp(connections: Int = 2) async {
         var request = URLRequest(url: Self.baseURL.appendingPathComponent("models"))
-        request.setValue("Bearer \(Self.isSelfHosted ? Self.selfHostedKey : key)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(Self.isSelfHosted ? Self.key(for: Self.baseURL, hKey: key) : key)", forHTTPHeaderField: "Authorization")
         guard LocalOnly.allows(request.url) else { return }
         let session = session(for: Self.baseURL)
         await withTaskGroup(of: Void.self) { group in

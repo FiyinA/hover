@@ -190,7 +190,7 @@ import SwiftUI
     func listOwnModels() {
         guard let server = ownServer, ownModels.isEmpty else { return }
         Task {
-            guard case .models(let ids) = await OwnServer.models(at: server, key: Credentials.value(OwnServer.keyName) ?? ""), server == ownServer
+            guard case .models(let ids) = await OwnServer.models(at: server, key: OwnServer.key(for: server) ?? ""), server == ownServer
             else { return }
             ownModels = ids.contains(ownModel) ? ids : [ownModel] + ids
         }
