@@ -20,6 +20,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+BRIDGE = ROOT / ".build/swiftc/debug/GeneralBench"
 W, H = 1280, 800
 KEYS = {
     "return": "Enter",
@@ -67,9 +68,8 @@ class Hover:
         env |= {"HOLO_BENCH_MODEL": model, "HOLO_CREDENTIALS_DIR": str(ROOT)}
         if url:
             env |= {"HOLO_BENCH_OWN_SERVER": "1", "HOLO_BASE_URL": url}
-        bridge = ROOT / ".build/swiftc/debug/GeneralBench"
         self.process = subprocess.Popen(
-            [bridge, *(["-server", "europe"] if europe else [])],
+            [BRIDGE, *(["-server", "europe"] if europe else [])],
             cwd=ROOT,
             env=env,
             stdin=subprocess.PIPE,
@@ -212,8 +212,13 @@ def task(page, hover, prompt, thinking, turns=60):
 
 
 def version():
+    """Of the code that runs: read once for all the seeds, and marked when it has changes that are not committed."""
+    sources = [ROOT / "bench/general/main.swift", *(ROOT / "Sources/DiveKit").rglob("*.swift")]
+    if not BRIDGE.exists() or BRIDGE.stat().st_mtime < max(s.stat().st_mtime for s in sources):
+        sys.exit("The bridge is missing or older than the code: bench/general/live.sh --build-only")
     script = (ROOT / "scripts/build.sh").read_text()
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout
+    describe = ["git", "describe", "--always", "--dirty", "--exclude=*"]
+    commit = subprocess.run(describe, cwd=ROOT, capture_output=True, text=True, check=True).stdout
     return re.search(r"CFBundleShortVersionString</key><string>([\d.]+)", script)[1] + "+" + commit.strip()
 
 
@@ -222,7 +227,7 @@ def attempt(seed, opts):
     limit = opts.limit or info["limit_seconds"]
     where = ["--where", "offline", "--billing", "local"] if opts.url else ["--where", "cloud", "--billing", "api"]
     command = [sys.executable, "-u", "skybench.py", "run", "--no-open", "--challenge", opts.challenge, "--seed", seed]
-    command += ["--agent", "hover-headless", "--agent-version", version(), "--model", opts.model, *where]
+    command += ["--agent", "hover-headless", "--agent-version", opts.version, "--model", opts.model, *where]
     # SkyBench starts the clock when the page is open. The agent is this script, so its command waits for the end of the task.
     stop = opts.out / f".stop-{seed}-{os.getpid()}"
     wait = f"sh -c 'until [ -e \"{stop.resolve()}\" ]; do sleep 0.2; done; exit 1'"
@@ -278,6 +283,7 @@ if __name__ == "__main__":
     if not options.skybench:
         ap.error("--skybench or SKYBENCH: the path of a checkout of https://github.com/0xtigerclaw/skybench")
     options.out.mkdir(parents=True, exist_ok=True)
+    options.version = version()
     for number in options.seeds.split(","):
         attempt(number, options)
         sys.stdout.flush()
