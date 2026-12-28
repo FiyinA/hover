@@ -102,6 +102,7 @@ import Foundation
             "Je n’ai pas pu le confirmer à l’écran. Vérifiez avant de recommencer quoi que ce soit.",
         "The screen kept changing while I checked the conditions for that action, so I did not do it.":
             "L’écran changeait sans cesse pendant que je vérifiais les conditions de cette action : je ne l’ai pas faite.",
+        Agent.movedAfterYes: "L’écran a changé après votre oui : je ne l’ai pas fait.",
         "I couldn't verify the conditions for that action, so I did not do it.":
             "Je n’ai pas pu vérifier les conditions de cette action : je ne l’ai pas faite.",
         "I waited ten minutes for the human check on this page. Ask me again once you have passed it.":

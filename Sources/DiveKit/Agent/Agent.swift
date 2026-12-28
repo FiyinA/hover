@@ -570,7 +570,7 @@ import ImageIO
         ears?.cancelHold()
         pushToTalk = false
     }
-    public private(set) var voiceActive = false
+    public internal(set) var voiceActive = false
     /// When the user opened the microphone for hands-free listening.
     private var voiceOpenedAt: TimeInterval?
     /// Whether words said at `saidAt` are for Hover without asking Holo: the user has just opened the microphone to talk to
@@ -1354,7 +1354,8 @@ import ImageIO
         log?.event("instant", metrics: .init(presses: command.lines.count))
         emit(gen, .caption(command.caption))
         Task { @MainActor [weak self] in
-            guard let self, self.isCurrent(gen), self.backgroundTurn == nil, self.chooseBackground(gen) else { return }
+            guard let self, self.isCurrent(gen), self.backgroundTurn == nil else { return }
+            guard self.chooseBackground(gen) else { return self.instantEnded(text, failure: self.unavailableApp, gen: gen) }
             if await self.couldOrder(command, gen: gen) {
                 if self.busy { self.steer(text) } else { self.beginTurn(text, spoken: text, gen: gen, after: nil) }
                 return
@@ -1362,18 +1363,27 @@ import ImageIO
             guard self.isCurrent(gen) else { return }
             let main = CGMainDisplayID()
             let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: CGDisplayBounds(main), displayID: main)
-            if await self.held(command, request: text, frame: frame, gen: gen) != nil {
-                if self.isCurrent(gen), self.voiceActive, !self.busy { self.emit(gen, .listening) }
-                return
+            if let why = await self.held(command, request: text, frame: frame, gen: gen) {
+                // They know about their own no.
+                return self.instantEnded(text, failure: why == ActionGate.moved ? Self.movedAfterYes : nil, gen: gen)
             }
             guard self.isCurrent(gen) else { return }
             self.executor.mayPaste = true  // "paste": the user's own words. A task's next step sets it again.
-            _ = await self.executor.run(command.lines, on: frame, step: 0)
+            let batch = await self.executor.run(command.lines, on: frame, step: 0)
             self.executor.mayPaste = false
             self.recordLatency(from: start)
-            self.takenWords = nil
-            if self.voiceActive, !self.busy { self.emit(gen, .listening) }
+            self.instantEnded(text, failure: batch.failure, gen: gen)
         }
+    }
+
+    static let movedAfterYes = "The screen changed after your yes, so I did not do it."
+
+    /// `failure`: why the command was not done. A task under way goes on: it is said beside it.
+    private func instantEnded(_ text: String, failure: String?, gen: Int) {
+        guard isCurrent(gen) else { return }
+        if let failure, busy { answeredAside(failure, to: text) } else if let failure { emit(gen, .failed(failure)) }
+        takenWords = nil
+        if voiceActive, !busy { emit(gen, .listening) }
     }
     private var speculations = 0
 
@@ -1774,7 +1784,7 @@ import ImageIO
             executor.mayPaste = true  // the command is the user's own words
             let batch = await executor.run(command.lines, on: frame, step: 0)
             recordLatency(from: start)
-            return batch.failed ? .failed(batch.report) : .answered(command.caption)
+            return batch.failure.map(Outcome.failed) ?? .answered(command.caption)
         }
         // Local intent: no model call.
         if executor.background == nil, gate == nil, let intent = LocalIntent.match(request) {

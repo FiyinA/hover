@@ -14,6 +14,8 @@ public struct BatchResult: Sendable {
     public var said: [String] = []
     public var touchedDesktop = false
     public var failed: Bool { results.contains { !$0.ok } }
+    /// Why the first line that failed did.
+    var failure: String? { results.first { !$0.ok }?.note }
     public var report: String { results.map(\.description).joined(separator: "\n") }
 }
 
