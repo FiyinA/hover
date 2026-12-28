@@ -1171,7 +1171,7 @@ import ImageIO
         // A late "in the background" invalidates even a matching foreground prediction.
         let backgroundOrder = BackgroundRequest(text) != nil
         if backgroundOrder { abortSpeculation() }
-        let recentCommand = lastInstantAt.map { now - $0 < 30 } ?? false
+        let recentCommand = lastInstant?.steers == true && lastInstantAt.map { now - $0 < 30 } ?? false
         if !backgroundOrder, backgroundTurn == nil,
             let command = instantCommand(text, lenient: recentCommand)
         {

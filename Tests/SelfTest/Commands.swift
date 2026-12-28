@@ -128,6 +128,13 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
         InstantCommand.parse("Yes.", lenient: true) == nil && InstantCommand.parse("Hello..", lenient: true) == nil, "game on: yes and hello are not directions"
     )
     check(InstantCommand.parse("Rye.", lenient: true)?.lines == ["press right"], "game on: Rye → right")
+    for (text, line) in [("Droit.", "right"), ("Gauch", "left"), ("Haute", "up"), ("Dow", "down"), ("Rights", "right"), ("Let", "left")] {
+        check(InstantCommand.parse(text, lenient: true)?.lines == ["press " + line], "game on: \(text) → \(line)")
+    }
+    for text in ["Wait", "Reply", "Delete", "Done", "Look", "Later", "Undo it", "Reset", "Restart", "Lire", "Dix", "Upload"] {
+        check(InstantCommand.parse(text, lenient: true) == nil, "game on: \(text) is no direction")
+    }
+    check(InstantCommand.parse("up left")?.steers == true && InstantCommand.parse("next tab")?.steers == false, "only arrows are a game")
     check(InstantCommand.parse("hello everyone", lenient: true) == nil, "game on: sentences still go to the model")
 }
 
