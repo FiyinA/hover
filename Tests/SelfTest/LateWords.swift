@@ -64,6 +64,8 @@ import Foundation
         check(asked.count == 1 && !agent.running, "after a stop, nothing follows, \(how): \(asked)")
     }
     await openingVoiceChecks()
+    guard !HoloClient.isSelfHosted else { return }
+    await lateAsideChecks()
 }
 
 /// ⌃H twice quickly: the second press takes the first one back.
@@ -87,4 +89,69 @@ import Foundation
     agent.stop(nil)
     try? await Task.sleep(nanoseconds: 50_000_000)
     check(!agent.running, "a task stopped before it began does not begin")
+}
+
+/// Says that the words are a question, then answers it once told to.
+private final class AsideServer: URLProtocol {
+    nonisolated(unsafe) static var answers = false
+    nonisolated(unsafe) static var asked = false
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        var body = Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 65_536)
+            while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { body.append(contentsOf: buffer[..<n]) }
+        }
+        if String(decoding: body, as: UTF8.self).contains("top_logprobs") {
+            return send(#"{"choices":[{"logprobs":{"content":[{"top_logprobs":[{"token":"C","logprob":-0.01}]}]}}]}"#)
+        }
+        guard !body.isEmpty else { return send("{}") }  // the warm-up
+        Self.asked = true
+        DispatchQueue.global().async { [self] in
+            for _ in 0..<400 where !Self.answers { usleep(5_000) }
+            send("data: " + #"{"choices":[{"delta":{"content":"Thursday at 3 pm."},"finish_reason":"stop"}]}"# + "\n\ndata: [DONE]\n\n")
+        }
+    }
+    private func send(_ text: String) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(text.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// A question asked beside a typed task, answered after the task.
+@MainActor private func lateAsideChecks() async {
+    for forgotten in [false, true] {
+        AsideServer.answers = false; AsideServer.asked = false
+        let agent = quietAgent()
+        agent.settings.asides = true
+        _ = agent.connect("hk-test", protocols: [AsideServer.self])
+        var before: [Message]?, answer: String?
+        agent.onAside = { if case .answer(_, let text) = $0 { answer = text } }
+        agent.standIn = { [unowned agent] request, messages in
+            if request != "Open the budget" { before = messages; return .answered("Moved.") }
+            agent.steer("When is the meeting with Camille?")
+            await soon("the question is asked beside the task") { AsideServer.asked }
+            return .answered("")
+        }
+        agent.start("Open the budget")
+        await soon("the task ends") { AsideServer.asked && !agent.running }
+        if forgotten { agent.start("Forget everything") }
+        AsideServer.answers = true
+        if forgotten { try? await Task.sleep(nanoseconds: 300_000_000) } else { await soon("the answer") { answer != nil } }
+        check((answer == nil) == forgotten, "an answer for a forgotten conversation is not shown")
+        agent.start("Move it to Friday")
+        await soon("the next request") { before != nil }
+        let told = String(describing: before ?? [])
+        check(
+            told.contains("When is the meeting with Camille?") == !forgotten && told.contains("Thursday at 3 pm.") == !forgotten,
+            forgotten ? "nor kept" : "what was answered beside a task is known to the next request")
+        agent.stop(nil)
+    }
 }

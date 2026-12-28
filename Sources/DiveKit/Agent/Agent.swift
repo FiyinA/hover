@@ -489,8 +489,9 @@ import ImageIO
     /// The next request starts from nothing: no earlier request, answer, screenshot or open question goes with it. What is
     /// under way stops. The microphone stays on. `asked`: the user's words, for the language of the reply.
     public func forgetConversation(asked: String? = nil) {
+        sorting.drop()
+        dropAsides()  // an answer still being written would bring it back
         if voiceActive {
-            sorting.drop()
             abortSpeculation()
             if busy { cancelRequest("Forgotten") }
         } else if running {
@@ -800,7 +801,7 @@ import ImageIO
             }
             if self.taskEpoch == epoch, self.busy {
                 self.asides.append((question: question, answer: answer))
-            } else if !self.busy, self.gate == nil, self.voiceActive {
+            } else if !self.busy, self.gate == nil {
                 self.messages += Interjection.exchange(question, answer)  // the task is over: nothing else writes here
             }
         }
