@@ -187,7 +187,7 @@ public enum ToolSandbox {
                 continue
             }
             if let error = message["error"] as? String {
-                let line = (message["line"] as? Int).map { " (line \(max(1, $0 - 2)) of the code)" } ?? ""
+                let line = (message["line"] as? Int).map { " (line \(max(3, $0) - 2) of the code)" } ?? ""
                 throw InputError(String(error.prefix(600)) + line)
             }
             if message["nothing"] != nil { throw InputError("The code returned nothing: end it with return.") }

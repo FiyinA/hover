@@ -23,6 +23,8 @@ import Foundation
     check(await run("const a = 1").error.contains("return"), "code without return is told so")
     check(await run("return nope()").error.contains("nope"), "a mistake is told")
     check(!(await run("return (")).error.isEmpty, "code that cannot be read is told")
+    let lowest = await run("throw {message: 'x', line: JSON.rawJSON('-9223372036854775808')}")
+    check(!lowest.error.isEmpty, "a mistake on any line: \(lowest)")
     check(await run("await new Promise(() => {}); return 1").error.contains("did not finish"), "a promise nobody keeps does not hang")
 
     // Calls to Hover
