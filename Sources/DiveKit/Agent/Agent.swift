@@ -1806,7 +1806,7 @@ import ImageIO
         let first: Frame? = if let initialFrame { initialFrame } else { await capture(gen) }
         guard var frame = first else { return .failed(Self.unseen()) }
         if Task.isCancelled || !isCurrent(gen) { return .aborted }
-        if gate == nil { Self.compact(&messages, limit: ownServer ? 40 : 80, keep: ownServer ? 30 : 60) }
+        if gate == nil { Self.compact(&messages) }
         WorkingMemory.forgetScreens(&messages)
         var pointerHint: String?
         if executor.background == nil, settings.hybridControls, ControlHints.referencesPointer(request), executor.unseen(at: executor.input.pointer) == nil {
@@ -4364,8 +4364,9 @@ import ImageIO
 
     /// Long voice sessions: past `limit` messages, drop the oldest whole requests (a request
     /// starts with the user's words), keeping the system prompt. With `record`, one message
-    /// right after it lists the dropped requests and their answers.
-    nonisolated static func compact(_ messages: inout [Message], limit: Int = 80, keep: Int = 60, record: Bool = WorkingMemory.records) {
+    /// right after it lists the dropped requests and their answers. The user's own server may have a short context: half of that.
+    nonisolated static func compact(_ messages: inout [Message], record: Bool = WorkingMemory.records) {
+        let (limit, keep) = HoloModels.profile(Preferences.model ?? HoloModels.main).selfHosted ? (40, 30) : (80, 60)
         guard messages.count > limit else { return }
         let earliest = messages.count - keep
         guard

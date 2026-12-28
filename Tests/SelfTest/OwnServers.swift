@@ -48,7 +48,10 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
         StreamingServer.replies = []
     }
     await streamErrorChecks(own: false)
+    let onH = spokenHistory()
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
+    let here = spokenHistory()
+    check(onH.kept == onH.before && here.kept < 35 && here.mark == here.kept, "a spoken request keeps what one's own server takes: \(here), on H \(onH)")
     await streamErrorChecks(own: true)
     await slowReadingChecks()
     await sentKeyChecks()
@@ -169,6 +172,18 @@ private func keyChecks() {
         default: check(false, "\(place), \(times) errors then an answer: \(outcome)")
         }
     }
+}
+
+/// A system prompt and `count` requests with their answers.
+private func conversation(_ count: Int) -> [Message] {
+    [.system("s")] + (0..<count).flatMap { [.user("The user says: which folder is \($0)?"), .assistant("Page \($0).")] }
+}
+
+/// The history once the user has spoken after 25 requests.
+@MainActor private func spokenHistory() -> (before: Int, kept: Int, mark: Int) {
+    var history = conversation(25)
+    let before = history.count, gate = Agent.gate(for: "And Friday?", after: &history)
+    return (before, history.count, gate.mark)
 }
 
 /// One's own server also takes its time for the questions asked beside a step: the user is told that it is still working.
