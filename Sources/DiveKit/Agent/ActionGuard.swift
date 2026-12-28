@@ -60,6 +60,8 @@ import ApplicationServices
     private var sendUsed = false
     private var opened: (effect: ActionGate.Effect, at: TimeInterval)?
 
+    /// Something else was done without a question: a dialog that opens now is not the confirmation of what was agreed.
+    func passed() { opened = nil }
     /// A new request.
     func begin() { declined = []; sendUsed = false; opened = nil }
     /// The user spoke: what they refused may be wanted now.

@@ -248,6 +248,12 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     check(
         SendRule.agreed("Sí", reply: "It is ready. Shall I send it?") && !SendRule.agreed("Tak", reply: "It is ready. Shall I send it?"),
         "a yes to “Shall I send it?”")
+    for reply in ["The draft is ready, I will not send it. Should I add Paul in copy?", "Which attachment should I send?", "I can send it. Is Monday right?"] {
+        check(!SendRule.agreed("Yes", reply: reply), "a yes to “\(reply)” sends nothing")
+    }
+    for (yes, reply) in [("Yes", "Should I send this to paul@example.com?"), ("Oui", "C'est prêt. Voulez-vous que j'envoie le message ?")] {
+        check(SendRule.agreed(yes, reply: reply), "“\(yes)” to “\(reply)” does")
+    }
 
     let asks = UserAsk()
     func question(_ text: String) -> UserAsk.Question { .init(text: text, detail: "", point: nil, french: false, effect: .send) }
@@ -338,6 +344,11 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     _ = await g.weigh(Action(tool: "click", deed: .click("Photo"), reading: .free), scene)
     let later = await g.weigh(click(.delete, dialog: true), scene)
     check(later == .agreed && questions.count == 2, "not after something else was done")
+    g = guardrail()
+    _ = await g.weigh(click(.delete), scene)
+    g.passed()  // a plain click, which nobody weighs
+    _ = await g.weigh(click(.delete, dialog: true), scene)
+    check(questions.count == 2, "nor after a click that asked nothing: \(questions.count) questions")
 
     // While the user thought, the window changed.
     var titles = ["Mail — Camille", "Mail — Paul"], moving = scene

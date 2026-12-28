@@ -2422,7 +2422,7 @@ import ImageIO
         let action: ActionGuard.Action
         var frame = c.frame
         if let target = click.target {
-            guard click.asksFirst else { return nil }
+            guard click.asksFirst else { guardrail.passed(); return nil }
             let name = [click.witness?.identity.label, click.words, target.element].compactMap { $0 }.first { !$0.isEmpty } ?? target.element
             let reading: ActionGate.Reading =
                 (click.verdict?.effect ?? ActionGate.guess(name + " " + target.element)).map { .asks($0) } ?? .unsure(action: "click: " + target.element)

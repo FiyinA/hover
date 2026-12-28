@@ -66,7 +66,17 @@ enum SendRule {
 
     /// "Shall I send it?" "Yes.": the user has just answered the question that the guard would ask.
     static func agreed(_ request: String, reply: String) -> Bool {
-        OrderGate.approves(request) && OrderGate.sameLanguage(request, as: reply) && reply.contains("?") && has(words(reply), #"\b(?:send|envoy\w+|envoie)\b"#)
+        OrderGate.approves(request) && OrderGate.sameLanguage(request, as: reply) && offersToSend(reply)
+    }
+
+    /// The reply ends by asking whether to send. "I will not send it. Should I add Paul?" and "Which file should I send?" do not: a yes there
+    /// is not a yes to that.
+    private static func offersToSend(_ reply: String) -> Bool {
+        guard let end = reply.lastIndex(of: "?") else { return false }
+        let sentences = reply[..<end].replacingOccurrences(of: #"[.!?:;]\s+|\n+"#, with: "\n", options: .regularExpression).split(separator: "\n")
+        let question = words(String(sentences.last ?? ""))
+        return has(question, #"\b(?:send|envoy\w+|envoie)\b"#)
+            && !has(question, #"\b(?:what|which|who|whom|when|where|how|why|not|quel\w*|quand|comment|combien|pourquoi|pas)\b"#)
     }
 
     /// "If Jade wrote, reply that it is booked and send it. Otherwise don't send anything": the refusal is for the other case.
