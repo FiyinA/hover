@@ -61,7 +61,10 @@ class Hover:
     """The bridge: one JSON line in, one decision out."""
 
     def __init__(self, model, url, europe):
-        env = {**os.environ, "HOLO_BENCH_MODEL": model, "HOLO_CREDENTIALS_DIR": str(ROOT)}
+        # A server left in the environment would answer in the place of H's, under its name.
+        servers = ("HOLO_BENCH_OWN_SERVER", "HOLO_BASE_URL", "HOLO_ENDPOINTS")
+        env = {k: v for k, v in os.environ.items() if k not in servers}
+        env |= {"HOLO_BENCH_MODEL": model, "HOLO_CREDENTIALS_DIR": str(ROOT)}
         if url:
             env |= {"HOLO_BENCH_OWN_SERVER": "1", "HOLO_BASE_URL": url}
         bridge = ROOT / ".build/swiftc/debug/GeneralBench"
