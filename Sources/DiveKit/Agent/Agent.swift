@@ -138,7 +138,7 @@ import ImageIO
     let guardrail = ActionGuard()
     /// The call under way places the order the user said yes to.
     private var ordering = false
-    private var monitor: Any?
+    private var monitors: [Any] = []
     private var lastEsc: TimeInterval = 0
 
     private var client: HoloClient?
@@ -5419,13 +5419,22 @@ import ImageIO
             fingers = FingerTap { [weak self] in self?.takeOver(by: .gesture) }
             if fingers == nil { log?.event("fingerTapRefused") }
         }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: kinds) { [weak self] event in
+        let others = NSEvent.addGlobalMonitorForEvents(matching: kinds) { [weak self] event in
             guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != InputDriver.tag else { return }
             Task { @MainActor in self?.userInput(event) }
         }
+        monitors = [others, watchOwnField()].compactMap { $0 }
     }
 
-    /// The user's input in another app during a task.
+    /// What the user writes to Hover, which a global monitor does not see. At once: the Return that sends a request comes before its task.
+    func watchOwnField() -> Any? {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) != InputDriver.tag { MainActor.assumeIsolated { self?.userInput(event) } }
+            return event
+        }
+    }
+
+    /// The user's input during a task, in another app or in Hover's own field.
     func userInput(_ event: NSEvent) {
         let isEsc = event.type == .keyDown && event.keyCode == 53
         let type = event.type
@@ -5473,8 +5482,8 @@ import ImageIO
 
     private func endMonitoring() {
         fingers?.stop(); fingers = nil
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
     }
 }
 
