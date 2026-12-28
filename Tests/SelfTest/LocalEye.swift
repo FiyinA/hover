@@ -9,7 +9,18 @@ func localEyeChecks() {
     board.disc(310, 110, 8, 0xEF4444)
     board.box(100, 200, 18, 18, 0x16A34A)
     let told = LocalEye.missed(["food"], board.pixels(side: Pixels.fine), zone: CGRect(x: 200, y: 100, width: 400, height: 800))
-    check(told.contains("red at 510,320") && told.contains("green at 309,518"), "what can be pointed at is listed, on the whole screen: \(told)")
+    // A pixel of rounding between two systems.
+    let red = told.contains("red at 510,320") || told.contains("red at 510,321")
+    check(red && told.contains("green at 309,518"), "what can be pointed at is listed, on the whole screen: \(told)")
+
+    // `reflex` accepts a point a little outside its zone. In a small zone that is far from the picture.
+    for (x, y) in [(500, 209), (609, 150), (391, 150), (500, 91)] {
+        let reflex = try? Reflex([
+            "zone": ["x1": 400, "y1": 100, "x2": 600, "y2": 200], "things": [["name": "ball", "x": x, "y": y]], "code": "return []",
+        ])
+        let seen = LocalEye(shown: board.pixels(), now: board.pixels(sharp: true), names: reflex?.things ?? [])
+        check(reflex?.things.count == 1 && seen == nil, "a point just outside the zone, where nothing is: \(x),\(y)")
+    }
 
     // Pong: a paddle that is held, a target that crosses.
     do {

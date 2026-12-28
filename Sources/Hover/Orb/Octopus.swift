@@ -21,6 +21,8 @@ import simd
 
     /// Its images cannot be read: the dots stay.
     var isMissing: Bool { acts.missing }
+    /// Its arms are down, and its eyes look at the same place.
+    var rests: Bool { !isMissing && stage.act == .rest && !eyes.moving }
     /// Its outline for the menu bar, eyes left clear, 16 points wide around the origin, y down. In the colour the context has.
     static func mark(_ c: CGContext) {
         let arms = CGMutablePath(), eyes = CGMutablePath()
@@ -160,6 +162,8 @@ private struct Eyes {
     /// Where they look, and their size: 1 open.
     private var x: Float = 0, y: Float = 0, tall: Float = 1, wide: Float = 1
     private var closed: Float = 0
+    /// They glide or blink, by something the eye can see.
+    private(set) var moving = false
 
     mutating func tick(_ sphere: Sphere, _ dt: Double) {
         let still = Motion.still, t = sphere.time, age = sphere.age
@@ -192,11 +196,13 @@ private struct Eyes {
         case .done: next = .happy; look = [0, still || age > 0.7 ? 0 : 0.6 * abs(sin(age * 9))]
         case .failed: next = .crossed; look = [still ? 0 : 0.5 * exp(-age * 5) * sin(age * 46), 0]
         }
+        let before = SIMD4(x, y, self.tall, closed)
         func near(_ now: inout Float, _ to: Double, _ time: Double) { now += (Float(to) - now) * (still ? 1 : Float(1 - exp(-dt / time))) }
         near(&x, look.x, 0.06); near(&y, look.y, 0.06); near(&self.tall, tall, 0.07); near(&self.wide, wide, 0.07)
         near(&closed, shut || next != shape ? 1 : 0, 0.028)
         if closed > 0.85, next != shape { shape = next }
         if still { closed = 0 }
+        moving = simd_distance(before, SIMD4(x, y, self.tall, closed)) > 0.01
     }
 
     /// How much of the eyes covers this place of the ball, and how much they shine there. `blur`: the size of a pixel.

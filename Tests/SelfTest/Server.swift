@@ -9,12 +9,23 @@ final class SimulatedServer: URLProtocol {
     nonisolated(unsafe) private static var hosts: [String] = []
     /// The probability of each first token, by model; any other model needs credits (402).
     nonisolated(unsafe) static var tokens: [String: [String: Double]]?
+    /// A streamed tool call, sent only after some seconds.
+    nonisolated(unsafe) static var slowCall: (seconds: Double, name: String, arguments: String)?
     private static let lock = NSLock()
-    private static func model(_ request: URLRequest) -> String {
-        guard let stream = request.httpBodyStream else { return "" }
+    /// An answer with nothing in it, but whole.
+    private static let end = Data("data: [DONE]\n\n".utf8)
+    /// What this server says to a reasoning effort it does not know, and the efforts it was sent ("-": none given).
+    nonisolated(unsafe) static var effortRefusal: (level: String, words: String)?
+    nonisolated(unsafe) static var efforts: [String] = []
+    /// Refuses, as the template of Mistral does, the user or the assistant twice in a row. What it was sent, by role.
+    nonisolated(unsafe) static var strictTurns = false
+    nonisolated(unsafe) static var turns: [String] = []
+    private static func model(_ request: URLRequest) -> String { field("model", of: request) as? String ?? "" }
+    private static func field(_ name: String, of request: URLRequest) -> Any? {
+        guard let stream = request.httpBodyStream else { return nil }
         stream.open()
         defer { stream.close() }
-        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?["model"] as? String ?? ""
+        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?[name]
     }
     /// The servers asked since the last call.
     static func asked() -> [String] {
@@ -26,7 +37,13 @@ final class SimulatedServer: URLProtocol {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    private var stopped = false, answered = false
+    /// Calls that were dropped before their answer.
+    nonisolated(unsafe) static var dropped = 0
+    override func stopLoading() {
+        stopped = true
+        if !answered { Self.dropped += 1 }
+    }
     override func startLoading() {
         Self.lock.withLock { Self.hosts.append(request.url!.host!) }
         if let tokens = Self.tokens {
@@ -38,11 +55,52 @@ final class SimulatedServer: URLProtocol {
             client?.urlProtocolDidFinishLoading(self)
             return
         }
+        if let call = Self.slowCall {
+            let function: [String: Any] = ["name": call.name, "arguments": call.arguments]
+            let chunk = ["choices": [["delta": ["tool_calls": [["index": 0, "id": "1", "function": function]]], "finish_reason": "tool_calls"]]]
+            let line = String(decoding: try! JSONSerialization.data(withJSONObject: chunk), as: UTF8.self)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            // Answered later, without holding the thread every other simulated call is loaded on.
+            let answer = { [weak self] in
+                guard let self, !self.stopped else { return }
+                self.answered = true
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data("data: \(line)\n\ndata: [DONE]\n\n".utf8))
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            #if os(Windows)
+                DispatchQueue.global().asyncAfter(deadline: .now() + call.seconds) { answer() }  // calls are loaded on a queue there: no timer fires
+            #else
+                RunLoop.current.add(Timer(timeInterval: call.seconds, repeats: false) { _ in answer() }, forMode: .common)
+            #endif
+            return
+        }
+        if Self.strictTurns {
+            let messages = Self.field("messages", of: request) as? [[String: Any]] ?? []
+            let speakers = messages.compactMap { $0["tool_calls"] == nil ? $0["role"] as? String : nil }.filter { ["user", "assistant"].contains($0) }
+            let refused = speakers.enumerated().contains { $1 != ($0 % 2 == 0 ? "user" : "assistant") }
+            Self.lock.withLock { Self.turns.append((refused ? "refused " : "") + messages.map { String(($0["role"] as? String ?? "").prefix(1)) }.joined()) }
+            let words = "Jinja Exception: After the optional system message, conversation roles must alternate user and assistant roles"
+            let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 500 : 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: refused ? try! JSONSerialization.data(withJSONObject: ["error": ["message": words]]) : Self.end)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if let refusal = Self.effortRefusal {
+            let effort = Self.field("reasoning_effort", of: request) as? String ?? "-", refused = effort == refusal.level
+            Self.lock.withLock { Self.efforts.append(effort) }
+            let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: refused ? try! JSONSerialization.data(withJSONObject: ["error": ["message": refusal.words]]) : Self.end)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let special = request.url!.host! == "api.eu.hcompany.ai" ? Self.europe : nil
         guard let status = special ?? Self.status, status != 0 else { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"error":{"message":"simulated"}}"#.utf8))
+        client?.urlProtocol(self, didLoad: status == 200 ? Self.end : Data(#"{"error":{"message":"simulated"}}"#.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }

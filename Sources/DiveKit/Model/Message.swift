@@ -67,6 +67,20 @@ public struct Message: Sendable, Equatable {
         set { if let newValue { content = .parts(newValue) } }
     }
 
+    /// Bytes of text it sends, pictures aside: what a server reads grows with it.
+    var written: Int {
+        var texts = [reasoning] + toolCalls.flatMap { [$0.name, $0.arguments] } + [text ?? ""]
+        for case .text(let s) in parts ?? [] { texts.append(s) }
+        return texts.reduce(0) { $0 + $1.utf8.count }
+    }
+
+    var pictures: Int {
+        (parts ?? []).reduce(0) {
+            if case .image = $1 { return $0 + 1 }
+            return $0
+        }
+    }
+
     /// The last part's text, when the content is parts ending with text: the text after an observation's screenshot.
     public var closingText: String? {
         get {
@@ -95,7 +109,8 @@ public struct Message: Sendable, Equatable {
         }
         if !toolCalls.isEmpty {
             out["tool_calls"] = toolCalls.map {
-                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments]] as [String: Any]
+                // A server that parses the arguments of past calls refuses the whole request for one that was cut.
+                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.isWhole ? $0.arguments : "{}"]] as [String: Any]
             }
         }
         if !reasoning.isEmpty { out["reasoning_content"] = reasoning; out["reasoning"] = reasoning }

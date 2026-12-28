@@ -80,6 +80,8 @@ import Foundation
         "Read this address?": "Lire cette adresse ?", "Allow": "Autoriser", "Keep this tool?": "Garder cet outil ?", "Keep": "Garder",
         "Paste a secret?": "Coller un secret ?", "Review background action": "Vérifier l’action en arrière-plan", "Reply to Hover": "Répondre à Hover",
         "Reply": "Répondre",
+        "goes on when you let go · Esc twice stops": "reprend dès que vous lâchez · 2 × Échap arrête",
+        "I couldn't answer that just now.": "Je n’ai pas pu répondre à l’instant.",
         Agent.forgotten: "D’accord, j’ai oublié notre conversation. Que faut-il faire ?",
         "Stopped": "Arrêté", "Paused": "En pause", "Hit a snag": "Ça a coincé", "Couldn't finish": "Je n’ai pas pu finir",
         "Thinking…": "Je réfléchis…", "Thinking harder…": "Je réfléchis encore…", "Warming up…": "Je me prépare…", "Getting ready…": "Je me prépare…",
@@ -88,12 +90,18 @@ import Foundation
         "Stopped from the menu.": "Arrêté depuis le menu.",
         "You pressed Stop.": "Vous avez appuyé sur Stop.", "Stop the task": "Arrêter la tâche", "You said stop.": "Vous avez dit stop.",
         "You took the mouse or the keyboard.": "Vous avez repris la souris ou le clavier.",
+        "You changed the spoken language.": "Vous avez changé la langue parlée.",
+        "You turned work in the background on or off.": "Vous avez activé ou désactivé le travail en arrière-plan.",
+        "You changed the model server.": "Vous avez changé de serveur de modèle.",
+        "You switched to the app of the background task.": "Vous êtes passé à l’app de la tâche en arrière-plan.",
         "I could not see the screen (Screen Recording may be off for Hover).":
             "Je n’ai pas pu voir l’écran (l’enregistrement de l’écran est peut-être désactivé pour Hover).",
         "The Mac is locked, so I stopped. Unlock it and ask again.": "Le Mac est verrouillé, je me suis arrêté. Déverrouillez-le et redemandez.",
         "Screen capture unavailable.": "La capture de l’écran n’est pas disponible.",
         "I kept scrolling through the same views without making progress.": "Je faisais défiler les mêmes pages sans avancer.",
         "I was going round in circles: the same action kept doing nothing on screen.": "Je tournais en rond : la même action ne changeait rien à l’écran.",
+        "Holo’s answer was too long, and was cut each time. Ask for a part of it.":
+            "La réponse de Holo était trop longue, et a été coupée à chaque fois. Demandez-en une partie.",
         "Holo lost the thread and kept talking instead of acting. Try asking again in other words.":
             "Holo a perdu le fil et parlait au lieu d’agir. Redemandez avec d’autres mots.",
         "I couldn't verify the result on screen. Check the current state before repeating the action.":
@@ -129,7 +137,13 @@ import Foundation
         Agent.slowOwnModel: "Votre serveur de modèle y travaille encore…",
         "Your model server refused the key. Nothing was sent anywhere else.":
             "Votre serveur de modèle a refusé la clé. Rien n’a été envoyé ailleurs.",
-        "Your model server has a problem. Nothing was sent anywhere else.": "Votre serveur de modèle a un problème. Rien n’a été envoyé ailleurs.",
+        "The model on your server cannot read images, so Hover cannot see the screen. Use one that can. With llama.cpp, give its --mmproj file too.":
+            "Le modèle de votre serveur ne lit pas les images : Hover ne peut pas voir l’écran. Prenez-en un qui les lit. "
+            + "Avec llama.cpp, donnez aussi son fichier --mmproj.",
+        "Your model server is still loading its model, or is busy. Wait a moment, then ask again. Nothing was sent anywhere else.":
+            "Votre serveur de modèle charge encore son modèle, ou est occupé. Attendez un instant, puis redemandez. Rien n’a été envoyé ailleurs.",
+        "Your model server stopped before the end of its answer. Look at its log, then ask again. Nothing was sent anywhere else.":
+            "Votre serveur de modèle s’est arrêté avant la fin de sa réponse. Regardez son journal, puis redemandez. Rien n’a été envoyé ailleurs.",
         "Your model server took too long to answer. Nothing was sent anywhere else.":
             "Votre serveur de modèle a mis trop de temps à répondre. Rien n’a été envoyé ailleurs.",
         "macOS blocks http to a domain name. Use https, or the server’s IP address.":
@@ -150,6 +164,18 @@ import Foundation
     /// Sentences with something in them: the whole text must match.
     private nonisolated static let forms: [(String, String)] = [
         (#"Stopped after (\d+) steps\."#, "Arrêté après $1 étapes."),
+        (
+            #"Your model server has a problem((?:: [\s\S]+)?\.) Look at its log, then ask again\. Nothing was sent anywhere else\."#,
+            "Votre serveur de modèle a un problème$1 Regardez son journal, puis redemandez. Rien n’a été envoyé ailleurs."
+        ),
+        (
+            #"Your model server answered (\d+(?:: [\s\S]+)?\.) Check its address and its model in the Vault\."#,
+            "Votre serveur de modèle a répondu $1 Vérifiez son adresse et son modèle dans le Vault."
+        ),
+        (
+            #"The context of your model server is too small\. Start it with 32,768 tokens or more\. It said: ([\s\S]+)"#,
+            "Le contexte de votre serveur de modèle est trop petit. Lancez-le avec 32 768 tokens ou plus. Il a dit : $1"
+        ),
         (#"I was going round in circles \(([\s\S]+)\)\. Tell me another way to do it\."#, "Je tournais en rond ($1). Dites-moi comment faire autrement."),
         (
             #"I clicked “([\s\S]+)” and nothing happened\. Its controls may be hidden\."#,

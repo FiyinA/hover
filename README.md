@@ -1,9 +1,12 @@
+<p align="center"><img src="Resources/HoverIcon.png" width="160" alt="Hover app icon: a purple octopus"></p>
+
 <h1 align="center">Hover</h1>
 
-<p align="center"><strong>Ask your Mac, by voice or text. It looks at the screen and does it.</strong></p>
+<p align="center"><strong>Ask your Mac or your PC, by voice or text. It looks at the screen and does it.</strong></p>
 
 <p align="center">
   <a href="https://github.com/hcompai/hover/releases/latest"><strong>Download Hover</strong></a> ·
+  <a href="#on-windows">Windows preview</a> ·
   <a href="docs/usage.md">User guide</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="docs/development.md">Build from source</a>
@@ -39,6 +42,16 @@ Then open a web page, press <kbd>⌃</kbd> <kbd>H</kbd> and ask “What are the 
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>.</kbd> or <kbd>Esc</kbd> twice | **Stop the task** |
 
 Hover also works [in the background](docs/usage.md#working-in-the-background), in one app, while you keep the pointer.
+
+### On Windows
+
+Hover also runs on **Windows 10 (2004 and later) and Windows 11**, as a preview.
+
+1. **Download the installer:** [Intel or AMD](https://github.com/hcompai/hover/releases/latest/download/Hover-Setup-x64.exe), which is most PCs, or [ARM](https://github.com/hcompai/hover/releases/latest/download/Hover-Setup-arm64.exe).
+2. **Open it.** It is not signed yet, so Windows shows a warning: choose **More info**, then **Run anyway**.
+3. **Ask.** Press <kbd>Ctrl</kbd> <kbd>Win</kbd> <kbd>H</kbd> to talk, or <kbd>Ctrl</kbd> <kbd>Win</kbd> <kbd>J</kbd> to type.
+
+The preview does not update itself: download the next version by hand. [What differs from the Mac](docs/windows.md).
 
 ### Meet the octopus
 
