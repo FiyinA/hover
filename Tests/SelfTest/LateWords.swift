@@ -65,6 +65,7 @@ import Foundation
     }
     await openingVoiceChecks()
     guard !HoloClient.isSelfHosted else { return }
+    await lateVerdictChecks()
     await lateAsideChecks()
 }
 
@@ -89,6 +90,32 @@ import Foundation
     agent.stop(nil)
     try? await Task.sleep(nanoseconds: 50_000_000)
     check(!agent.running, "a task stopped before it began does not begin")
+}
+
+/// Holo says what the words are once the task is over.
+@MainActor private func lateVerdictChecks() async {
+    defer { SimulatedServer.tokens = nil; _ = SimulatedServer.asked() }
+    let front = "Which mail did Paul send?", behind = "In the background, find the mail Paul sent"
+    for (first, letter, words, follows) in [
+        (front, "B", "no, the second one", true), (behind, "B", "no, the second one", false), (behind, "C", "how far are you?", false),
+        (behind, "D", "Open Mail", true),
+    ] {
+        SimulatedServer.tokens = [Decide.model: [letter: 0.98, "A": 0.02]]
+        let agent = quietAgent()
+        agent.settings.asides = true
+        _ = agent.connect("hk-test", protocols: [SimulatedServer.self])
+        var asked: [String] = []
+        agent.standIn = { [unowned agent] request, _ in
+            asked.append(request)
+            if asked.count == 1 { agent.steer(words) }
+            return .failed("It is not there.")
+        }
+        agent.start(first)
+        if follows { await soon("“\(words)” after “\(first)”") { asked.count == 2 } }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        check(asked == (follows ? [first, words] : [first]), "words about a background task never start one in front: \(asked)")
+        agent.stop(nil)
+    }
 }
 
 /// Says that the words are a question, then answers it once told to.

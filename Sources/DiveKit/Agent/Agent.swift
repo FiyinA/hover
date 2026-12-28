@@ -681,7 +681,7 @@ import ImageIO
     private func sort(
         _ text: String, by verdict: Task<Interjection.Kind, Never>, gen: Int, spoken: Bool, handsFree: Bool, saidAt: TimeInterval
     ) {
-        let epoch = taskEpoch, revision = speechRevision
+        let epoch = taskEpoch, revision = speechRevision, inBackground = backgroundTurn != nil
         if spoken { executor.holdForVoice(true) }
         sorting.add(verdict) { [weak self] kind in
             guard let self, self.isCurrent(gen) else { return }
@@ -691,6 +691,8 @@ import ImageIO
                 if self.speechRevision == revision { self.leaveAlone(text, reason) }
             } else if self.busy, self.taskEpoch == epoch {
                 self.apply(kind, to: text, saidAt: saidAt)
+            } else if inBackground, kind != .replacement {
+                self.log?.event("ignored", ["text": text])  // about a background task that is over: they never start one in front
             } else if kind != .none {
                 self.steer(text, saidAt: saidAt)  // that task is over: the words are for what runs now, or a request of their own
             }
@@ -4523,6 +4525,7 @@ import ImageIO
         let turn = BackgroundTurn(target: executor.background, history: messages, request: order.text, conversation: conversation)
         backgroundTurn = turn
         defer { if backgroundTurn?.id == turn.id { endBackgroundTurn() } }
+        if let standIn { return await standIn(order.text, messages) }
         screen?.stop()
         screen = nil
         do {
