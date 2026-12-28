@@ -3798,8 +3798,12 @@ import ImageIO
         if let note = Self.listGoesOn(goesOn: run.goesOn, reports: replyPolicy.showsReply, times: run.listChecks) {
             run.listChecks += 1
             run.goesOn = false  // held back again only after another scroll
-            turn.outputs.append("✗ " + note)
+            let place = await executor.bringIntoView(NearName.names(in: run.request))
+            guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+            turn.outputs.append(
+                "✗ " + (place.map { "Not finished: nothing was done since the last scroll. I looked in the page: \($0). Go on from there." } ?? note))
             turn.failed = true
+            turn.needsFreshFrame = true
             return .next
         }
         // "Copied and pasted": not before a paste has followed the copy (once; then trust Holo).
@@ -3962,8 +3966,12 @@ import ImageIO
         {
             run.nearNames.insert(label)
             log?.event("nearName", metrics: .init(step: step), debug: ["shown": label, "said": name])
-            turn.outputs.append("✗ " + NearName.note(label, name))
+            // The page may have the right one further down.
+            let place = await executor.bringIntoView([name])
+            guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+            turn.outputs.append("✗ " + NearName.note(label, name, place: place))
             turn.failed = true
+            turn.needsFreshFrame = true
             return .next
         }
         if run.finalAction.refuses(

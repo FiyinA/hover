@@ -242,7 +242,8 @@ extension Executor {
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return false }
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
                 guard elapsed < 2, CGEventSource.flagsState(.hidSystemState).isDisjoint(with: [.maskCommand, .maskControl]) else { return false }
-                let clicked = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown) <= elapsed
+                // One second more: their app comes forward a moment after the click.
+                let clicked = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown) <= elapsed + 1
                 return !clicked || CGEvent(source: nil).flatMap { BackgroundTarget.owner(at: $0.location) } != target.pid
             }
             for _ in 0..<6 where !isTaken() { try? await Task.sleep(nanoseconds: 10_000_000) }

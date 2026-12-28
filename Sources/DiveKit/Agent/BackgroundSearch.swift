@@ -14,7 +14,7 @@ struct PageSearch {
     static let whole = " is not in the page as it is loaded now"
 
     /// `names`: the places that have the words, in the order of the page.
-    static func note(_ words: String, names: [String], at: Int, cut: Bool, seen: Bool = true) -> String {
+    static func note(_ words: String, names: [String], at: Int, cut: Bool, seen: Bool = true, isOpen: Bool = true) -> String {
         func short(_ s: String) -> String { "“" + (s.count > 60 ? s.prefix(60) + "…" : s) + "”" }
         guard names.indices.contains(at) else {
             return nowhere + short(words) + (cut ? " is not in the part of the page that was read, which is too long" : whole)
@@ -24,7 +24,7 @@ struct PageSearch {
         guard names.count > 1 else { return "found: " + place + ", the only place with " + short(words) }
         let others = names.enumerated().filter { $0.offset != at }.prefix(5).map { short($0.element) }
         return "found: " + place + ", place \(at + 1) of \(names.count) with " + short(words) + ". Others: " + others.joined(separator: ", ")
-            + (names.count > 6 ? "…" : "") + ". Return goes to the next one"
+            + (names.count > 6 ? "…" : "") + (isOpen ? ". Return goes to the next one" : "")
     }
 }
 
@@ -38,34 +38,11 @@ extension Executor {
             return PageSearch.ready
         case .type(let text), .typeReplacing(let text), .typeAppending(let text):
             guard backgroundSearch != nil else { return nil }
-            let words = text.trimmingCharacters(in: .whitespacesAndNewlines), pid = target.pid
+            let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty else { return PageSearch.ready }
-            let read = await Task.detached(priority: .userInitiated) { () -> (page: PageElements?, hidden: Bool) in
-                let app = AXUIElementCreateApplication(pid)
-                AXUIElementSetMessagingTimeout(app, 0.5)
-                for attempt in 0..<4 {
-                    if attempt > 0 { Thread.sleep(forTimeInterval: 0.4) }  // a browser builds this view of a page when first asked
-                    // The window read is the one checked: it can be on another desktop than the one Holo sees.
-                    guard let window = AXRead.node(app, kAXFocusedWindowAttribute) else { continue }
-                    if HiddenWindows.hides(window) { return (nil, true) }
-                    guard let page = PageElements.read(window: window, seconds: 4), !page.elements.isEmpty else { continue }
-                    return HiddenWindows.hides(window) ? (nil, true) : (page, false)
-                }
-                return (nil, false)
-            }.value
-            try Task.checkCancellation()
-            guard let page = read.page else {
-                backgroundSearch = nil
-                throw InputError(
-                    read.hidden
-                        ? "\(target.name) shows a private or sensitive page, hidden from you: nothing was read."
-                        : "This page cannot be searched in the background. Scroll to its end instead.")
-            }
-            // A link and the text inside it are one place.
-            var found: [PageElement] = []
-            for e in page.elements where e.says(words) && !(e.role == "text" && found.last?.name == e.name) { found.append(e) }
+            let (found, cut) = try await places(of: words, target: target)
             backgroundSearch = PageSearch(words: words, found: found)
-            return await showFound(cut: page.cut, target: target)
+            return await showFound(cut: cut, target: target)
         case .press(let keys, let count):
             guard var search = backgroundSearch else { return nil }
             if keys == ["escape"] || keys == ["esc"] {
@@ -86,7 +63,49 @@ extension Executor {
         }
     }
 
-    private func showFound(cut: Bool, target: BackgroundTarget) async -> String? {
+    /// Where the page has these words. Never in a window hidden from Holo.
+    private func places(of words: String, target: BackgroundTarget) async throws -> (found: [PageElement], cut: Bool) {
+        let pid = target.pid
+        let read = await Task.detached(priority: .userInitiated) { () -> (page: PageElements?, hidden: Bool) in
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.5)
+            for attempt in 0..<4 {
+                if attempt > 0 { Thread.sleep(forTimeInterval: 0.4) }  // a browser builds this view of a page when first asked
+                // The window read is the one checked: it can be on another desktop than the one Holo sees.
+                guard let window = AXRead.node(app, kAXFocusedWindowAttribute) else { continue }
+                if HiddenWindows.hides(window) { return (nil, true) }
+                guard let page = PageElements.read(window: window, seconds: 4), !page.elements.isEmpty else { continue }
+                return HiddenWindows.hides(window) ? (nil, true) : (page, false)
+            }
+            return (nil, false)
+        }.value
+        try Task.checkCancellation()
+        guard let page = read.page else {
+            backgroundSearch = nil
+            throw InputError(
+                read.hidden
+                    ? "\(target.name) shows a private or sensitive page, hidden from you: nothing was read."
+                    : "This page cannot be searched in the background. Scroll to its end instead.")
+        }
+        // A link and the text inside it are one place.
+        var found: [PageElement] = []
+        for e in page.elements where e.says(words) && !(e.role == "text" && found.last?.name == e.name) { found.append(e) }
+        return (found, page.cut)
+    }
+
+    /// A name of the user's that Holo took another for, or said is not there: brought into view when the page has it. Nil when it has not.
+    func bringIntoView(_ names: [String]) async -> String? {
+        guard let target = background, !target.windowless, Browser.isBrowser(target.name), !names.isEmpty else { return nil }
+        for name in names {
+            guard let (found, cut) = try? await places(of: name, target: target), !found.isEmpty else { continue }
+            backgroundSearch = PageSearch(words: name, found: found)
+            defer { backgroundSearch = nil }
+            return await showFound(cut: cut, isOpen: false, target: target)
+        }
+        return nil
+    }
+
+    private func showFound(cut: Bool, isOpen: Bool = true, target: BackgroundTarget) async -> String? {
         guard let search = backgroundSearch else { return nil }
         var seen = true
         if search.found.indices.contains(search.at) {
@@ -96,6 +115,7 @@ extension Executor {
             if let window = AXRead.node(app, kAXFocusedWindowAttribute).flatMap(AXRead.rect) { seen = place.map { window.intersects($0) } ?? false }
         }
         log?.event("pageSearch", ["found": search.found.count, "at": search.at, "seen": seen])
-        return PageSearch.note(search.words, names: search.found.map { $0.name.isEmpty ? $0.value ?? "" : $0.name }, at: search.at, cut: cut, seen: seen)
+        return PageSearch.note(
+            search.words, names: search.found.map { $0.name.isEmpty ? $0.value ?? "" : $0.name }, at: search.at, cut: cut, seen: seen, isOpen: isOpen)
     }
 }

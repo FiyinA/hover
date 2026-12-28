@@ -17,13 +17,16 @@ enum NearName {
         return near
     }
 
-    static func note(_ control: String, _ name: String) -> String {
-        "Not done: this is “\(control.prefix(80))”, and the user said “\(name)”. Look for that exact name first, to the end of the list: it can be "
+    /// `place`: where the page has the name, once brought into view.
+    static func note(_ control: String, _ name: String, place: String? = nil) -> String {
+        let wrong = "Not done: this is “\(control.prefix(80))”, and the user said “\(name)”. "
+        if let place { return wrong + "I looked in the page: \(place). Take that one." }
+        return wrong + "Look for that exact name first, to the end of the list: it can be "
             + "further on, in any order. If it is nowhere, ask the user which one they mean instead of choosing."
     }
 
     /// Two words or more with a capital: one alone is as often the start of a sentence, or an app.
-    private static func names(in request: String) -> [String] {
+    static func names(in request: String) -> [String] {
         let pattern = #"\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)+"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         return regex.matches(in: request, range: NSRange(request.startIndex..., in: request)).flatMap { match -> [String] in

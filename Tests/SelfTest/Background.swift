@@ -123,6 +123,11 @@ import Foundation
         let person = "In the background, in Safari, open the conversation with Dalia Ivers on the open page"
         check(NearName.missed("Dahlia Iversen", by: person) == "Dalia Ivers", "a close name")
         check(NearName.missed("Dahlia Iversen, See you tomorrow, 14:02", by: person) == "Dalia Ivers", "a close name in a longer row")
+        check(
+            NearName.note("Dahlia Iversen", "Dalia Ivers", place: one).contains("now in view")
+                && NearName.note("Dahlia Iversen", "Dalia Ivers").contains("exact name first"),
+            "where the right one is, when the page has it")
+        check(!PageSearch.note("Dal", names: ["Dalia", "Dale"], at: 0, cut: false, isOpen: false).contains("Return"), "no next one once the search is closed")
         let two = "Compare Dalia Ivers and Dahlia Iversen"
         check(NearName.missed("Dahlia Iversen", by: two) == nil && NearName.missed("Dalia Ivers", by: two) == nil, "both were named")
         check(NearName.missed("Dahlia Iversen", by: "Message Dalia Ivers") == "Dalia Ivers", "a name after the first word of the sentence")
