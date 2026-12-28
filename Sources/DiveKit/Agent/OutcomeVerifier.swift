@@ -243,7 +243,7 @@ enum OutcomeVerifier {
                     return .unavailable
                 }
                 group.addTask {
-                    try await Task.sleep(nanoseconds: UInt64((timeout ?? kind.patience) * 1e9))
+                    try await Task.sleep(nanoseconds: UInt64(HoloClient.patience(timeout ?? kind.patience) * 1e9))
                     return .unavailable
                 }
                 defer { group.cancelAll() }

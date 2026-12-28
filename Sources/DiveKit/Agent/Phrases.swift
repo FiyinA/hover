@@ -149,10 +149,10 @@ import Foundation
             "Votre serveur de modèle a mis trop de temps à répondre. Rien n’a été envoyé ailleurs.",
         "macOS blocks http to a domain name. Use https, or the server’s IP address.":
             "macOS bloque http vers un nom de domaine. Utilisez https, ou l’adresse IP du serveur.",
+        "Your model server does not answer. Check that it is running, and its address in the Vault. Nothing was sent anywhere else.":
+            "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé, et son adresse dans le Vault. Rien n’a été envoyé ailleurs.",
         OwnServer.untrusted: "Ce Mac ne fait pas confiance au certificat du serveur : rien ne lui a été envoyé.",
         OwnServer.notSecure: "La connexion sécurisée au serveur a échoué. Utilise-t-il https ?",
-        "Your model server does not answer. Check that it is running. Nothing was sent anywhere else.":
-            "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé. Rien n’a été envoyé ailleurs.",
         "Can’t reach H’s server. Check your connection and try again.": "Le serveur de H est injoignable. Vérifiez votre connexion et réessayez.",
         "Open the Vault and sign in with H to continue.": "Ouvrez le Vault et connectez-vous avec H pour continuer.",
         "Accessibility is off for Hover. Turn it on in System Settings › Privacy & Security › Accessibility.":
