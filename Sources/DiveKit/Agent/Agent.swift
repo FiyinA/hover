@@ -3035,10 +3035,14 @@ import ImageIO
 
     private func follow(_ watch: Watch, in window: WatchedWindow?, on screen: ScreenStream, gen: Int) async -> (said: String, met: Bool) {
         let started = ProcessInfo.processInfo.systemUptime, app = window?.pid ?? observationPID
+        var screen = screen
         func spent() -> String {
             let s = ProcessInfo.processInfo.systemUptime - started
             return s < 90 ? "\(Int(s.rounded())) s" : String(format: "%.1f min", s / 60)
         }
+        // Nobody touches the Mac while it waits: its display would go to sleep, and the screen lock.
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Hover watches a window")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         var eye = Watch.Eye(watch), readAt = 0.0, picture: CGImage?, blind = false
         func lines(_ jpeg: Data, in zone: CGRect) async -> [String] {
             let zone = zone.insetBy(dx: -5, dy: -5)
@@ -3067,8 +3071,8 @@ import ImageIO
             // The user's hand in the watched app is not the zone's own doing.
             let front = observationPID == app
             var pixels: Pixels?
-            if front, executor.pause.paused {
-                // Not now.
+            if front && executor.pause.paused || CGDisplayIsAsleep(screen.displayID) != 0 || BackgroundTarget.screenLocked() {
+                // Not now. Apps do not draw for a display that is off: a picture that stays the same would pass for an end.
             } else if let window, !(front && watch.anywhere) {
                 switch await window.look() {
                 case .seen(let image): (picture, pixels) = (image, Pixels(image, zone: window.zone))
@@ -3076,6 +3080,9 @@ import ImageIO
                 case .closed: return ("Stopped watching after \(spent()): the window was closed.", false)
                 }
             } else if front {
+                // A stream that has stopped, as with its display, keeps giving its last picture.
+                if !screen.running { await startStream(screen.displayID); screen = self.screen ?? screen }
+                guard screen.running else { return ("Stopped watching after \(spent()): the screen can no longer be followed.", false) }
                 picture = nil
                 pixels = screen.pixels(watch.zone, checked: true)
             }
