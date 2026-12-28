@@ -77,6 +77,10 @@ func checkField(_ probe: Object) throws -> Object {
     var correction = ""
     var step = 0
     var conversation = UUID().uuidString
+    /// For `checks`: the last screen, and what a report has to be checked against.
+    var lastShot = Data()
+    var pending = OutcomeVerifier.PendingResult()
+    var acted = false, refused = false
 
     init() throws {
         let env = ProcessInfo.processInfo.environment
@@ -91,6 +95,37 @@ func checkField(_ probe: Object) throws -> Object {
         client = HoloClient(apiKey: key)
     }
 
+    /// What the last actions did to the screen, as the app sees it.
+    private func effect(on now: Data) -> TaskEvidence.Effect {
+        func frame(_ jpeg: Data) -> Frame { Frame(jpeg: jpeg, pixelSize: .zero, bounds: .zero, displayID: 0) }
+        let last = previous.last
+        let aim = (last?.args["x"] as? NSNumber).flatMap { x in (last?.args["y"] as? NSNumber).map { (x: x.doubleValue, y: $0.doubleValue) } }
+        let targeted = last.map { RiskJudge.verbs.contains($0.name) || ["scroll", "drag_and_drop"].contains($0.name) } ?? false
+        switch FrameDiff.effect(frame(lastShot), frame(now), focus: aim, inspectLocal: targeted || aim == nil) {
+        case nil: return .delivered
+        case .unchanged: return .unchanged
+        default: return .changed
+        }
+    }
+
+    /// The check of a report before the user hears it, as `Agent.checkReport` makes it. Nil: accepted.
+    private func refusal(of claim: String, reasoning: Bool) async -> (note: String, over: Bool)? {
+        guard !ReplyPolicy.asksBack(claim) else { return nil }
+        let proof = pending.needsProof(gathered: false)
+        let wantsText = ReplyPolicy(request).wantsText
+        guard OutcomeVerifier.checksReport(needsProof: proof, changed: acted, wantsText: wantsText, reasoning: reasoning) else { return nil }
+        let screens = WorkingMemory.screens(in: history, after: 1)
+        let check = OutcomeVerifier.Check(
+            kind: .result, request: request, correction: correction, claim: claim,
+            references: WorkingMemory.ends(screens, limit: 9_000).map { screens[$0] }.joined(separator: "\n"), before: pending.before, current: lastShot,
+            reasoning: reasoning)
+        pool.noteCall(model)
+        let checked = (try? await check.evaluate(client: client, model: model)) ?? .unavailable
+        if checked.allowsReport(needsProof: proof) { return nil }
+        defer { refused = true }
+        return (checked.refusedReport(lookOnly: false), refused || !reasoning)
+    }
+
     func decide(_ input: Object) async throws -> Object {
         guard let b64 = input["image"] as? String, let jpeg = Data(base64Encoded: b64),
             jpeg.starts(with: [0xff, 0xd8])
@@ -99,6 +134,9 @@ func checkField(_ probe: Object) throws -> Object {
         }
         if let text = input["request"] as? String {
             step = 0
+            pending = .init()
+            acted = false
+            refused = false
             conversation = UUID().uuidString
             evidence = TaskEvidence()
             correction = ""
@@ -117,7 +155,13 @@ func checkField(_ probe: Object) throws -> Object {
             } else if feedback.contains(where: { !$0.hasPrefix("OK") }) {
                 evidence.record(.failed)
             } else {
-                evidence.record(.delivered)
+                evidence.record(input["checks"] as? Bool == true ? effect(on: jpeg) : .delivered)
+            }
+            for call in previous {
+                pending.record(
+                    HoloTools.translate(name: call.name, args: call.args), tool: call.name, args: call.args, irreversible: false, touched: true,
+                    frame: lastShot)
+                acted = acted || OutcomeVerifier.mayChangeState(call.name)
             }
             if let text = input["correction"] as? String {
                 correction = text
@@ -152,6 +196,7 @@ func checkField(_ probe: Object) throws -> Object {
             history.append(Agent.observation(jpeg, context: screen))
         }
         step += 1
+        lastShot = jpeg
         let enabled = input["evidence"] as? Bool == true
         let notice =
             enabled
@@ -208,6 +253,13 @@ func checkField(_ probe: Object) throws -> Object {
                 if step.risky != nil { action["sensitive"] = true }
                 actions.append(action)
             }
+        }
+        // As the app: a report the screen does not support goes back to Holo once, then the task ends as not verified.
+        if input["checks"] as? Bool == true, let i = actions.firstIndex(where: { $0["name"] as? String == "answer" }),
+            let claim = (actions[i]["args"] as? Object)?["content"] as? String, let no = await refusal(of: claim, reasoning: reasons)
+        {
+            actions[i]["invalid"] = no.note
+            actions[i]["unverified"] = no.over
         }
         var result: Object = [
             "model": model, "ms": ms, "finish": finish, "actions": actions,

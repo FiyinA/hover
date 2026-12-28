@@ -20,7 +20,8 @@ bench/skybench/run.sh --model holo4-27b --url http://127.0.0.1:8080/v1       # y
 
 It needs Google Chrome, `uv` and the bridge of the [general bench](../general/README.md) (`bench/general/live.sh --build-only`).
 The decisions come from Hover's own code: its prompt, tools, reasoning, OCR and memory of earlier screens. Headless Chrome
-carries them out, and opens the menus of the page whole on the screen, as macOS does. Results, traces and the last screen go to `bench/skybench/out/`. A run stops after the steps the challenge
+carries them out, and opens the menus of the page whole on the screen, as macOS does. As in the app, the model is told when an
+action changed nothing, and a report that the screen does not support goes back to it once. Results, traces and the last screen go to `bench/skybench/out/`. A run stops after the steps the challenge
 allows (40), or at its time limit.
 
 Use it to compare models or settings with each other. It is not a score of Hover: there is no real pointer, no Safari and no

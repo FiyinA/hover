@@ -209,7 +209,8 @@ def task(page, hover, prompt, thinking, turns):
         shot = settled(page)
         title = page.title()
         line = {"image": base64.b64encode(shot).decode(), "title": title, "outputs": outputs, "turns": turns}
-        line |= {"context": f"Frontmost app: Google Chrome (window: {title})", "thinking": thinking, "evidence": True}
+        line |= {"context": f"Frontmost app: Google Chrome (window: {title})", "thinking": thinking}
+        line |= {"evidence": True, "checks": True}
         start = time.monotonic()
         decision = hover.ask(**line, **({"request": request} if request else {}))
         request, outputs = None, []
@@ -218,7 +219,7 @@ def task(page, hover, prompt, thinking, turns):
             rounds[-1]["error"] = "no action"
             break
         for action in decision["actions"]:
-            if action["name"] == "answer":
+            if action["name"] == "answer" and (action.get("unverified") or not action.get("invalid")):
                 return rounds
             try:
                 outputs.append(action.get("invalid") or act(page, hover, action["name"], action["args"]))
