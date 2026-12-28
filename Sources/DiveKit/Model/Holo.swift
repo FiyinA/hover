@@ -141,7 +141,7 @@ public final class HoloClient: @unchecked Sendable {
         }
 
         public var args: [String: Any] {
-            (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
+            ToolSandbox.object(arguments) ?? [:]
         }
 
         /// False when the response ended inside the call (its token limit): what is there is only the start of it.

@@ -19,7 +19,7 @@ import Foundation
     check(parsed("volume 0") == .level(0) && parsed("volume 100") == .level(100), "a level")
     check(parsed("volume +10") == .by(10) && parsed("volume -100") == .by(-100), "a change")
     check(parsed("volume mute") == .muted(true) && parsed("volume Unmute") == .muted(false), "mute and unmute")
-    for bad in ["", "101", "+101", "-0", "+0", "30.5", "loud", "30 40"] { check(parsed("volume " + bad) == nil, "no volume “\(bad)”") }
+    for bad in ["", "101", "+101", "-0", "+0", "30.5", "loud", "30 40", "\(Int.min)"] { check(parsed("volume " + bad) == nil, "no volume “\(bad)”") }
 
     func step(_ value: Any?) -> HoloTools.Step { HoloTools.translate(name: "set_volume", args: value.map { ["volume": $0] } ?? [:]) }
     check(step("30%").lines == ["volume 30"] && step(30).lines == ["volume 30"] && step(-10).lines == ["volume -10"], "a percentage or a number is read too")

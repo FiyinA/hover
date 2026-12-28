@@ -450,6 +450,8 @@ import Foundation
         }
         check(Seek.isControl("Pause button") && Seek.isControl("Mute") && !Seek.isControl("Save button"), "the controls of a player")
         check(!Seek.advice("Pause button").contains("Read the time") && Seek.advice("Seek bar").contains("Read the time"), "a bar shows a time")
+        let far = PointerAction(name: "click", args: ["x": 1e300, "y": -1e300, "element": "Seek bar"])!
+        check(Seek.unmoved(far).contains("around 1000,0 "), "a click far outside is on the edge, as the real one was")
 
         var twice = PointerGuard()
         twice.record(at(300, 300, "Open"))

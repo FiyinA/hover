@@ -142,16 +142,18 @@ public enum Locate {
         do {
             for try await event in client.stream(messages: messages, tools: tools, options: options) {
                 guard case .toolCall(let call) = event else { continue }
-                if call.name == "not_found" { return nil }
-                func n(_ k: String) -> Double? {
-                    (call.args[k] as? Double) ?? (call.args[k] as? Int).map(Double.init) ?? (call.args[k] as? String).flatMap(Double.init)
-                }
-                guard call.name == "found", let x1 = n("x1"), let y1 = n("y1"), let x2 = n("x2"), let y2 = n("y2"),
-                    abs(x2 - x1) >= 15, abs(y2 - y1) >= 15
-                else { return nil }
-                return Box(x1: max(0, min(x1, x2)), y1: max(0, min(y1, y2)), x2: min(1000, max(x1, x2)), y2: min(1000, max(y1, y2)))
+                return call.name == "found" ? box(call.args) : nil
             }
         } catch {}
         return nil
+    }
+
+    static func box(_ args: [String: Any]) -> Box? {
+        func n(_ k: String) -> Double? {
+            let value = (args[k] as? Double) ?? (args[k] as? Int).map(Double.init) ?? (args[k] as? String).flatMap(Double.init)
+            return value.flatMap { $0.isNaN ? nil : min(1000, max(0, $0)) }
+        }
+        guard let x1 = n("x1"), let y1 = n("y1"), let x2 = n("x2"), let y2 = n("y2"), abs(x2 - x1) >= 15, abs(y2 - y1) >= 15 else { return nil }
+        return Box(x1: min(x1, x2), y1: min(y1, y2), x2: max(x1, x2), y2: max(y1, y2))
     }
 }

@@ -133,8 +133,8 @@ public struct Diagram: Sendable, Equatable {
 
     public static func parse(_ args: [String: Any]) -> Diagram? {
         func num(_ v: Any?) -> Double? {
-            if let d = v as? Double { return d }; if let i = v as? Int { return Double(i) }
-            if let s = v as? String { return Double(s) }; return nil
+            let number = v as? Double ?? (v as? Int).map(Double.init) ?? (v as? String).flatMap(Double.init)
+            return number.flatMap { abs($0) < 1e5 ? $0 : nil }
         }
         let nodes: [Node] = (args["nodes"] as? [[String: Any]] ?? []).enumerated().compactMap { i, n in
             let text = (n["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

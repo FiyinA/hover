@@ -5817,11 +5817,10 @@ public struct PointerAction: Equatable, Sendable {
     var picture = Data()
 
     public init?(name: String, args: [String: Any]) {
+        // On the grid, as the click itself is (`HoloTools`).
         func num(_ k: String) -> Double? {
-            if let d = args[k] as? Double { return d }
-            if let i = args[k] as? Int { return Double(i) }
-            if let s = args[k] as? String { return Double(s.trimmingCharacters(in: .whitespaces)) }
-            return nil
+            let value = args[k] as? Double ?? (args[k] as? Int).map(Double.init)
+            return (value ?? (args[k] as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }).map { min(1000, max(0, $0)) }
         }
         switch name {
         case "click", "double_click", "right_click":
