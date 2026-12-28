@@ -1,7 +1,7 @@
 """Hover on SkyBench, without a screen. The decisions come from Hover's own code (the bridge of bench/general: its prompt,
 tools, reasoning, OCR and memory); headless Chrome carries them out; SkyBench's runner keeps the clock and the grade.
 
-usage: headless.py --model holo4-27b [--url http://127.0.0.1:8080/v1] [--seeds 2,4,5] [--no-thinking] [--out DIR]
+usage: headless.py --model holo4-27b [--europe | --url http://127.0.0.1:8080/v1] [--seeds 2,4,5] [--no-thinking] [--out DIR]
 """
 
 import argparse
@@ -10,7 +10,6 @@ import io
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -61,13 +60,18 @@ FIELD = """() => { const e = document.activeElement, kind = e?.type;
 class Hover:
     """The bridge: one JSON line in, one decision out."""
 
-    def __init__(self, model, url):
+    def __init__(self, model, url, europe):
         env = {**os.environ, "HOLO_BENCH_MODEL": model, "HOLO_CREDENTIALS_DIR": str(ROOT)}
         if url:
             env |= {"HOLO_BENCH_OWN_SERVER": "1", "HOLO_BASE_URL": url}
         bridge = ROOT / ".build/swiftc/debug/GeneralBench"
         self.process = subprocess.Popen(
-            [bridge], cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+            [bridge, *(["-server", "europe"] if europe else [])],
+            cwd=ROOT,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
         )
 
     def ask(self, **line):
@@ -216,20 +220,13 @@ def attempt(seed, opts):
     where = ["--where", "offline", "--billing", "local"] if opts.url else ["--where", "cloud", "--billing", "api"]
     command = [sys.executable, "-u", "skybench.py", "run", "--no-open", "--challenge", opts.challenge, "--seed", seed]
     command += ["--agent", "hover-headless", "--agent-version", version(), "--model", opts.model, *where]
-    # SkyBench starts the clock when the page is open. The agent is this script, so its command only waits.
-    command += [
-        "--helped",
-        "0",
-        "--limit",
-        str(limit),
-        "--out",
-        str(opts.out.resolve()),
-        "--cmd",
-        f"sleep {limit + 60}",
-    ]
+    # SkyBench starts the clock when the page is open. The agent is this script, so its command waits for the end of the task.
+    stop = opts.out / f".stop-{seed}-{os.getpid()}"
+    wait = f"sh -c 'until [ -e \"{stop.resolve()}\" ]; do sleep 0.2; done; exit 1'"
+    command += ["--helped", "0", "--limit", str(limit), "--out", str(opts.out.resolve()), "--cmd", wait]
     runner = subprocess.Popen(command, cwd=opts.skybench, stdout=subprocess.PIPE, text=True)
     url = next(m[1] for line in runner.stdout if (m := re.search(r"Page: (\S+)", line)))
-    hover, rounds, error = Hover(opts.model, opts.url), [], ""
+    hover, rounds, error = Hover(opts.model, opts.url, opts.europe), [], ""
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", headless=True)
         page = browser.new_page(viewport={"width": W, "height": H}, locale="en-US")
@@ -243,9 +240,9 @@ def attempt(seed, opts):
         page.screenshot(path=opts.out / f"end-{seed}.jpg", type="jpeg")
         browser.close()
     hover.close()
-    if runner.poll() is None:  # Hover stopped without saving
-        runner.send_signal(signal.SIGINT)
+    stop.touch()
     text = runner.communicate()[0]
+    stop.unlink()
     trace = {
         "model": opts.model,
         "seed": seed,
@@ -267,6 +264,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--url", help="an OpenAI-compatible server; the H Models API without it")
+    ap.add_argument("--europe", action="store_true", help="H's server in Europe instead of the one in the US")
     ap.add_argument("--seeds", default="2,4,5")
     ap.add_argument("--challenge", default="job-application")
     ap.add_argument("--no-thinking", dest="thinking", action="store_false")

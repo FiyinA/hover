@@ -14,7 +14,8 @@ export SKYBENCH=$PWD/../skybench
 
 ```bash
 bench/skybench/run.sh --model holo4-27b                                      # H Models API, with the key in .env.holo
-bench/skybench/run.sh --model holo4-35b --url http://127.0.0.1:8080/v1       # your own server
+bench/skybench/run.sh --model holo4-27b --europe                             # the same, from the server in Europe
+bench/skybench/run.sh --model holo4-27b --url http://127.0.0.1:8080/v1       # your own server
 ```
 
 It needs Google Chrome, `uv` and the bridge of the [general bench](../general/README.md) (`bench/general/live.sh --build-only`).
