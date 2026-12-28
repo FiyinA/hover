@@ -44,7 +44,17 @@ public enum OwnServer {
 
     /// macOS refuses http to a domain name. An IP address, localhost and a `.local` name pass.
     static let blockedHTTP = "macOS blocks http to a domain name. Use https, or the server’s IP address."
-    static func isBlockedHTTP(_ error: Error) -> Bool { (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection }
+    static let untrusted = "This Mac does not trust the server’s certificate, so nothing was sent to it."
+    static let notSecure = "The secure connection to the server failed. Does it use https?"
+    /// Why nothing was sent to a server that may well be running. Nil: it did not answer.
+    static func refusal(_ error: Error) -> String? {
+        switch (error as? URLError)?.code {
+        case .appTransportSecurityRequiresSecureConnection: return blockedHTTP
+        case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateHasBadDate, .serverCertificateNotYetValid: return untrusted
+        case .secureConnectionFailed: return notSecure
+        default: return nil
+        }
+    }
 
     /// Asks the server for its models. Nothing is sent but the key, if there is one.
     public static func models(at url: URL, key: String) async -> Answer {
@@ -58,7 +68,7 @@ public enum OwnServer {
         if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         let data: Data, response: URLResponse
         do { (data, response) = try await send(request) } catch {
-            return .failed(isBlockedHTTP(error) ? blockedHTTP : "No server answers at this address. Is it running?")
+            return .failed(refusal(error) ?? "No server answers at this address. Is it running?")
         }
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200..<300: break

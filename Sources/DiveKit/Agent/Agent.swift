@@ -4736,7 +4736,7 @@ import ImageIO
             default: return "Your model server answered \(code)" + (message.isEmpty ? "." : ": \(message)")
             }
         }
-        if OwnServer.isBlockedHTTP(error) { return OwnServer.blockedHTTP }
+        if let refusal = OwnServer.refusal(error) { return refusal }
         if (error as? URLError)?.code == .timedOut { return "Your model server took too long to answer. Nothing was sent anywhere else." }
         if error is URLError { return "Your model server does not answer. Check that it is running. Nothing was sent anywhere else." }
         return error.localizedDescription
