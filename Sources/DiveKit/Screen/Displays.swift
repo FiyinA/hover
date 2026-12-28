@@ -104,12 +104,14 @@ public enum Displays {
             })
         for pid in pids {
             let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.25)  // an app that hangs must not hold Hover, nor its stop button
             var windows: CFTypeRef?
             guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows) == .success,
                 let list = windows as? [AXUIElement]
             else { continue }
             let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "\(pid)"
             for w in list.prefix(20) {
+                AXUIElementSetMessagingTimeout(w, 0.25)
                 if let f = Displays.frame(of: w) { saved.append(Saved(window: w, frame: f, app: name)) }
             }
         }
