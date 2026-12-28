@@ -1122,7 +1122,7 @@ import ImageIO
     }
 
     /// End of the user's turn.
-    private func turn(_ spoken: String, gen: Int, noAnswer: Bool = false) {
+    func turn(_ spoken: String, gen: Int, noAnswer: Bool = false) {
         var text = spoken
         let now = ProcessInfo.processInfo.systemUptime
         let from = speechFrom ?? now
@@ -1350,7 +1350,7 @@ import ImageIO
         lastInstant = command
         inputRevision &+= 1
         lastInstantAt = ProcessInfo.processInfo.systemUptime
-        if !busy { takenWords = text }
+        if !busy { takenWords = text; executor.beginRequest() }
         let start = turnEnd ?? ProcessInfo.processInfo.systemUptime
         log?.event("instant", metrics: .init(presses: command.lines.count))
         emit(gen, .caption(command.caption))
@@ -1493,6 +1493,7 @@ import ImageIO
     private func work(_ request: String, gen: Int, start: TimeInterval, gate: Gate?) async -> Outcome {
         guard isCurrent(gen), !Task.isCancelled else { return .aborted }
         changed = false
+        executor.beginRequest()
         if backgroundApp == nil, let order = BackgroundRequest(request) ?? BackgroundRequest(request, to: backgroundQuestion) {
             // Even opening a window must wait for the final words and the hands-free verdict.
             if let gate, !(await gate.wait()) { return .aborted }
@@ -1513,7 +1514,6 @@ import ImageIO
         let guardWindows = !Self.aboutWindows(request) && executor.background == nil
         if guardWindows { windowGuard.snapshot() }
         let pointerStart = executor.input.pointer
-        executor.openedTab = false
         executor.wantsNewTab = BrowserTabs.asksForNew(request)
         executor.userTouched = false
         // "…and keep scrolling until the end": Holo gets there, Hover scrolls (Holo tended to jump through the
@@ -4484,10 +4484,7 @@ import ImageIO
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
             guard target.available, let display = Self.display(of: target) else { return .failed(target.whyUnavailable) }
             executor.background = target
-            executor.backgroundField = nil
-            executor.focus = nil
-            executor.userInterrupted = false
-            executor.openedTab = false
+            executor.beginRequest()
             AXTarget.warm(target.pid)
             observed = display
             log?.event("backgroundTurn", ["app": target.name, "report": route.report])
