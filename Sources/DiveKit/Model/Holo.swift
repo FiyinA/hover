@@ -262,7 +262,7 @@ public final class HoloClient: @unchecked Sendable {
         let profile = HoloModels.profile(options.model)
         var body: [String: Any] = [
             "model": options.model,
-            "messages": messages.map(\.json),
+            "messages": Self.takesTurns(options.model, profile) ? Self.inTurns(messages.map(\.json)) : messages.map(\.json),
             "stream": true,
             "stream_options": ["include_usage": true],
             "max_tokens": options.maxTokens,
@@ -283,10 +283,10 @@ public final class HoloClient: @unchecked Sendable {
     private static func effort(_ options: Options, _ profile: ModelProfile) -> String? {
         guard profile.selfHosted else { return options.thinking && HoloModels.dense.contains(options.model) ? options.reasoningEffort : nil }
         let effort = options.thinking ? options.reasoningEffort ?? "medium" : "none"
-        return effortLock.withLock { refusedEfforts.contains(refusal(effort, options.model, profile.baseURL)) } ? nil : effort
+        return refusalLock.withLock { refusedEfforts.contains(refusal(effort, options.model, profile.baseURL)) } ? nil : effort
     }
     /// Some servers refuse a level that the model does not have. They are not sent it again.
-    private static let effortLock = NSLock()
+    private static let refusalLock = NSLock()
     nonisolated(unsafe) private static var refusedEfforts: Set<String> = []
     private static func refusal(_ effort: String, _ model: String, _ server: URL) -> String { "\(effort) \(model) \(server)" }
     /// The same request without its effort, when `error` is about that.
@@ -295,10 +295,51 @@ public final class HoloClient: @unchecked Sendable {
             let server = modelServer(model),
             error.replacingOccurrences(of: model, with: "").range(of: "reasoning|think", options: [.regularExpression, .caseInsensitive]) != nil
         else { return nil }
-        effortLock.withLock { _ = refusedEfforts.insert(refusal(effort, model, server)) }
+        refusalLock.withLock { _ = refusedEfforts.insert(refusal(effort, model, server)) }
         var plain = payload
         plain["reasoning_effort"] = nil
         return plain
+    }
+
+    /// Some templates (Mistral) refuse two messages of the user in a row, even with a call and its result between them. Holo is
+    /// trained on them, so only a server that refused them gets the other form.
+    nonisolated(unsafe) private static var turnTakers: Set<String> = []
+    private static func takesTurns(_ model: String, _ profile: ModelProfile) -> Bool {
+        profile.selfHosted && refusalLock.withLock { turnTakers.contains("\(model) \(profile.baseURL)") }
+    }
+    /// The same request in turns, when `error` is about that.
+    private static func withTurns(_ payload: [String: Any], after error: String) -> [String: Any]? {
+        guard error.range(of: "roles must alternate", options: .caseInsensitive) != nil, let model = payload["model"] as? String,
+            let server = modelServer(model), let messages = payload["messages"] as? [[String: Any]]
+        else { return nil }
+        let turns = inTurns(messages)
+        guard !(turns as NSArray).isEqual(to: messages) else { return nil }
+        refusalLock.withLock { _ = turnTakers.insert("\(model) \(server)") }
+        var taken = payload
+        taken["messages"] = turns
+        return taken
+    }
+    /// The user and the assistant one after the other, calls and results aside: two messages of one in a row become one, and after a
+    /// result the assistant says a word before the next screen.
+    static func inTurns(_ messages: [[String: Any]]) -> [[String: Any]] {
+        func parts(_ content: Any?) -> [[String: Any]] {
+            content as? [[String: Any]] ?? (content as? String).map { [["type": "text", "text": $0]] } ?? []
+        }
+        var out: [[String: Any]] = [], next = "user"
+        for message in messages {
+            let role = message["role"] as? String ?? ""
+            guard role == "user" || (role == "assistant" && message["tool_calls"] == nil) else { out.append(message); continue }
+            if role == next {
+                next = role == "user" ? "assistant" : "user"
+            } else if let last = out.last, last["role"] as? String == role, last["tool_calls"] == nil {
+                out[out.count - 1]["content"] = parts(last["content"]) + parts(message["content"])
+                continue
+            } else {
+                out.append(["role": next, "content": next == "user" ? "Go on." : "I look at the screen."])
+            }
+            out.append(message)
+        }
+        return out
     }
 
     /// Streams one completion. Cancelling the consuming task cancels the HTTP request, unless
@@ -392,8 +433,8 @@ public final class HoloClient: @unchecked Sendable {
                         throw HoloError.rateLimited(retryAfter: after, Self.errorMessage(text))
                     }
                     let message = Self.errorMessage(text)
-                    if let plain = Self.withoutEffort(payload, after: message) {
-                        for try await event in self.stream(plain, options: options) { continuation.yield(event) }
+                    if let accepted = Self.withoutEffort(payload, after: message) ?? Self.withTurns(payload, after: message) {
+                        for try await event in self.stream(accepted, options: options) { continuation.yield(event) }
                         return continuation.finish()
                     }
                     throw HoloError.http(status, message)

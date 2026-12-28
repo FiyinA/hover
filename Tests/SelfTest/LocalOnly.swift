@@ -104,6 +104,7 @@ import Foundation
     await slowServerChecks(waits: true)
     await refusedRequestChecks(own: true)
     await effortChecks(client)
+    await turnChecks(client)
     check(LocalOnly.on && !LocalOnly.allows(URL(string: "https://api.elevenlabs.io")) && !LocalOnly.allows(nil), "a server on this Mac closes the rest")
     _ = SimulatedServer.asked()
     for item in Vault.items { if case .unreachable = await Vault.check(item.id, value: "k") {} else { check(false, "\(item.title) is not asked") } }
@@ -162,6 +163,30 @@ import Foundation
         default: check(false, "\(outcome)")
         }
     }
+}
+
+/// A server whose template wants the user and the assistant in turns (Mistral) gets them so, from the request after the one it refused.
+private func turnChecks(_ client: HoloClient) async {
+    SimulatedServer.strictTurns = true
+    defer { (SimulatedServer.strictTurns, SimulatedServer.turns) = (false, []); _ = SimulatedServer.asked() }
+    var task: [Message] = [.system("You are Hover."), .user("The user says: open the CV"), Agent.observation(Data([1]), context: "a")]
+    var sent: [String] = []
+    for step in 1...2 {
+        do { for try await _ in client.stream(messages: task, tools: [], options: ThinkingDecision.routine.options(model: "ministral")) {} } catch {
+            check(false, "step \(step) is answered: \(error)")
+        }
+        sent = SimulatedServer.turns
+        let call = HoloClient.ToolCall(id: "\(step)", name: "click", arguments: "{}")
+        Agent.appendRound(to: &task, content: "", calls: [call], outputs: ["OK"])
+        task.append(Agent.observation(Data([2]), context: "b"))
+    }
+    check(sent == ["refused suu", "su", "suatau"], "what the server was sent: \(sent)")
+    let turns = HoloClient.inTurns(task.map(\.json)), first = turns[1]["content"] as? [[String: Any]] ?? []
+    check(first.first?["text"] as? String == "The user says: open the CV" && first.count == 4, "the request and its first screen are one message: \(first)")
+    check((HoloClient.inTurns(turns) as NSArray).isEqual(to: turns), "a history already in turns stays as it is")
+    let next = HoloClient.inTurns((task + [.assistant("Done."), .user("The user says: and now?"), .user("Look.")]).map(\.json))
+    check((Array(next.prefix(turns.count)) as NSArray).isEqual(to: turns), "a longer history begins like the shorter one, so the server keeps what it read")
+    check(next.count == turns.count + 2, "two messages in a row become one: \(next.count - turns.count)")
 }
 
 /// The user's own server is told how long to think, or not to. One that refuses the level is asked again without it, once.

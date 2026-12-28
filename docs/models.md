@@ -36,6 +36,8 @@ holds up to five screenshots, instead of three with H.
 Hover also sends `reasoning_effort`: `medium` when the model should reason, `none` when it should not. A server that refuses one is asked
 without it.
 
+Some models, such as Mistral's, refuse two messages of the user in a row. Hover sends them in turns once the server has said so.
+
 ### What it does without
 
 Some checks need the probabilities of a single token within two seconds. Hover asks them only of H's servers. On yours:

@@ -15,12 +15,15 @@ final class SimulatedServer: URLProtocol {
     /// What this server says to a reasoning effort it does not know, and the efforts it was sent ("-": none given).
     nonisolated(unsafe) static var effortRefusal: (level: String, words: String)?
     nonisolated(unsafe) static var efforts: [String] = []
-    private static func model(_ request: URLRequest) -> String { field("model", of: request) ?? "" }
-    private static func field(_ name: String, of request: URLRequest) -> String? {
+    /// Refuses, as the template of Mistral does, the user or the assistant twice in a row. What it was sent, by role.
+    nonisolated(unsafe) static var strictTurns = false
+    nonisolated(unsafe) static var turns: [String] = []
+    private static func model(_ request: URLRequest) -> String { field("model", of: request) as? String ?? "" }
+    private static func field(_ name: String, of request: URLRequest) -> Any? {
         guard let stream = request.httpBodyStream else { return nil }
         stream.open()
         defer { stream.close() }
-        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?[name] as? String
+        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?[name]
     }
     /// The servers asked since the last call.
     static func asked() -> [String] {
@@ -66,8 +69,20 @@ final class SimulatedServer: URLProtocol {
             RunLoop.current.add(late, forMode: .common)
             return
         }
+        if Self.strictTurns {
+            let messages = Self.field("messages", of: request) as? [[String: Any]] ?? []
+            let speakers = messages.compactMap { $0["tool_calls"] == nil ? $0["role"] as? String : nil }.filter { ["user", "assistant"].contains($0) }
+            let refused = speakers.enumerated().contains { $1 != ($0 % 2 == 0 ? "user" : "assistant") }
+            Self.lock.withLock { Self.turns.append((refused ? "refused " : "") + messages.map { String(($0["role"] as? String ?? "").prefix(1)) }.joined()) }
+            let words = "Jinja Exception: After the optional system message, conversation roles must alternate user and assistant roles"
+            let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 500 : 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["error": ["message": refused ? words : ""]]))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         if let refusal = Self.effortRefusal {
-            let effort = Self.field("reasoning_effort", of: request) ?? "-", refused = effort == refusal.level
+            let effort = Self.field("reasoning_effort", of: request) as? String ?? "-", refused = effort == refusal.level
             Self.lock.withLock { Self.efforts.append(effort) }
             let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
