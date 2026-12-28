@@ -55,4 +55,14 @@ func orbStageChecks() {
     }
     let steps = zip(images.dropFirst(), images.dropFirst(2)).map { $1 - $0 }
     check(steps.allSatisfy { $0 == 1 || $0 == 1 - OrbAct.loops }, "at 60 frames a second, each frame shows the next image")
+
+    // Listening all day, nobody speaking: the level of the microphone never stops changing a little.
+    var heard = 0.0, woken = 0
+    for i in 0..<600 where OrbPace.shows(0.02 + 0.015 * sin(Double(i)), after: heard) { heard = 0.02 + 0.015 * sin(Double(i)); woken += 1 }
+    check(woken == 0, "the noise of a quiet room does not wake the orb: \(woken) times in a minute")
+    check(OrbPace.shows(0.3, after: 0) && OrbPace.shows(0.2, after: 0.3) && OrbPace.shows(0, after: 0.04), "a voice does, and its end")
+    check(OrbPace.frames(moves: false, breathes: false) == OrbAct.rate, "a figure that goes round is drawn once for each image")
+    check(
+        OrbPace.frames(moves: true, breathes: true) == 120 && OrbPace.frames(moves: false, breathes: true) == 30,
+        "smooth when it moves, slow when it only breathes")
 }
