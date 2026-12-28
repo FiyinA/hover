@@ -137,6 +137,20 @@ struct Scene {
     check(ends(still, seconds: 120) > 120, "a bar too slow to be seen to move is not still")
     let longer = still.follows(still)
     check(longer.again == 1 && ends(still, seconds: 300) < 300 && ends(longer, seconds: 300) > 300, "watched again, a zone must be still for longer")
+    // The end of a build in a small terminal, where the cursor blinks.
+    func prompt(_ lines: Int, _ on: Bool) -> Pixels {
+        let scene = Scene(400, 100, ground: 0xFFFFFF)
+        for i in 0..<lines { scene.box(10, 10 + 16 * Double(i), 120, 8, 0x333333) }
+        if on { scene.box(10, 6 + 16 * Double(lines), 8, 14, 0x555555) }
+        return scene.pixels(sharp: true)
+    }
+    eye = Watch.Eye(still)
+    var over = false
+    func blink(_ lines: Int, _ seconds: Double) { for i in 0..<Int(seconds) { over = pass(prompt(lines, i % 2 == 0), 1) || over } }
+    for lines in 0..<5 { blink(lines, 3) }
+    check(!over, "a build that writes a line now and then goes on")
+    blink(5, 8)
+    check(over, "a cursor that blinks does not keep a zone from being still")
     eye = Watch.Eye(text)
     check(!eye.read(["Loading"]) && eye.read(["All done"]), "a text that appears")
     for i in 0..<6 { _ = pass(picture(0.15 * Double(i)), 1) }

@@ -104,7 +104,8 @@ struct Watch: Equatable {
     struct Eye {
         let watch: Watch
         /// `last`: the zone when it last moved. What is too slow to show from one look to the next adds up.
-        private var first: Pixels?, last: Pixels?, seenAt: TimeInterval?
+        /// `before`: what it was until then. A cursor that blinks only goes from one to the other.
+        private var first: Pixels?, last: Pixels?, before: Pixels?, seenAt: TimeInterval?
         private var changedAt: TimeInterval?, differs: TimeInterval?, met = 0
         init(_ watch: Watch) { self.watch = watch }
 
@@ -140,8 +141,10 @@ struct Watch: Equatable {
             defer { seenAt = time }
             // Out of sight for a while: nothing tells that it was still.
             if let seenAt, time - seenAt > 2 { (changedAt, differs, missed) = (time, nil, true) }
-            let moved = last.map { Watch.difference($0, pixels) > 0.001 } ?? true
-            if moved { last = pixels }
+            let by = last.map { Watch.difference($0, pixels) } ?? 1
+            let blinks = by < 0.01 && before.map { Watch.difference($0, pixels) <= 0.001 } ?? false
+            let moved = by > 0.001 && !blinks
+            if moved { (before, last) = (last, pixels) }
             changed = changed || moved || readAt.map { time - $0 >= Self.reread } ?? false
             if moved || changedAt == nil {
                 moves += missed ? 4 : 1
