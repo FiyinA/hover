@@ -7,6 +7,7 @@ tasks (their local Flask service on :5091) and two Realtime-Bench games, when RT
 checkout of Realtime-Bench, and 2048.
 
 usage: python night.py --until 07:30 --workers 3 --max-calls 20000
+HP_THINK=auto reasons only when stuck, as the runs before 28 December did.
 """
 
 import argparse
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -33,7 +35,6 @@ RTB = (
     Path(os.environ["RTB"]) if os.environ.get("RTB") else None
 )  # a checkout of Realtime-Bench; without it, no rtweb and game tasks
 GAMES = ["gomoku", "gh_evolve"] if RTB else []
-KEY = [l.split("=", 1)[1].strip() for l in open(HERE.parents[1] / ".env.holo") if l.startswith("HOLO_API_KEY=")][0]
 PROMPT = json.load(open(HERE / "hover-prompt.json"))
 W, H = map(int, os.environ.get("HP_SCREEN", "1280x800").split("x"))  # the page, e.g. 2560x1440
 MODEL = os.environ.get("MODEL", "holo4-27b")
@@ -41,9 +42,22 @@ MODEL = os.environ.get("HP_MODEL", MODEL)
 API_URL = (
     os.environ.get("HP_BASE_URL", "https://api.eu.hcompany.ai/v1").rstrip("/") + "/chat/completions"
 )  # like Hover: the EU region
+
+
+def server_key(url):
+    """The H key goes to H's servers only, like in the app. Another server gets HOLO_BASE_KEY."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host != "hcompany.ai" and not host.endswith(".hcompany.ai"):
+        return os.environ.get("HOLO_BASE_KEY", "none")
+    lines = open(HERE.parents[1] / ".env.holo")
+    return [l.split("=", 1)[1].strip() for l in lines if l.startswith("HOLO_API_KEY=")][0]
+
+
+KEY = server_key(API_URL)
 SHOT_W = int(os.environ.get("HP_WIDTH", "1920"))  # largest screenshot width sent (Hover: 1920)
 KEEP = int(os.environ.get("HP_KEEP", "2"))  # earlier screenshots kept, downscaled
 COMPACT = int(os.environ.get("HP_COMPACT", "0"))  # keep this many recent steps verbatim, summarise older (0: off)
+THINK = os.environ.get("HP_THINK", "task")  # reason at every step but the first, like Hover; auto: only when stuck
 RTWEB = "http://localhost:5091"
 
 TRAPS = [
@@ -605,7 +619,9 @@ def call(messages, think, stuck, tools=None):
         "chat_template_kwargs": {"enable_thinking": think},
     }
     if think:
-        body["reasoning_effort"] = "low"
+        body["reasoning_effort"] = "medium" if THINK == "task" else "low"
+        if THINK == "task":
+            body["temperature"] = 0.8
     for attempt in range(5):
         req = urllib.request.Request(
             API_URL,
@@ -797,6 +813,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
         "run": run_id,
         "model": MODEL,
         "tag": os.environ.get("HP_TAG", ""),
+        "think": THINK,
         "success": False,
         "steps": 0,
         "decision_ms": [],
@@ -864,7 +881,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
         where = (
             "\n- The user's browser is Google Chrome; its window is open and empty. Use go_to_url to open websites."
             if task["kind"] == "site"
-            else "\n- The user's browser is Google Chrome. This page is already open in it."
+            else f"\n- The user's browser is Google Chrome. This page, titled “{page.title()}”, is already open in it."
         )
         # Like Hover: "…and keep scrolling until the end" → Holo gets to the page, the harness scrolls after.
         instruction, scroll_after = task["instruction"], False
@@ -921,6 +938,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
         blocked = 0
         stuck = 0
         think = think_task
+        every_step = THINK == "task" and task["kind"] != "grid"  # the grid does not wait: Hover does not reason there
         notes = []
         answered = False
         content_checks = 0
@@ -1095,7 +1113,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
                 for m in messages
             ]
 
-            resp, lat = call(send, think, stuck, tools)
+            resp, lat = call(send, think or (every_step and bool(rec["decision_ms"])), stuck, tools)
             if os.environ.get("HP_DEBUG"):
                 m_ = (resp.get("choices") or [{}])[0].get("message") or {}
                 print(
@@ -1114,8 +1132,14 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
             rec["decision_ms"].append(int(lat * 1000))
             msg = resp["choices"][0]["message"]
             calls = msg.get("tool_calls") or []
+            past = (msg.get("reasoning") or msg.get("reasoning_content") or "") if THINK == "task" else ""
             messages.append(
-                {"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": calls} if calls else {})}
+                {
+                    "role": "assistant",
+                    "content": msg.get("content") or "",
+                    **({"tool_calls": calls} if calls else {}),
+                    **({"reasoning": past, "reasoning_content": past} if past else {}),
+                }
             )
             if not calls:
                 nudges += 1

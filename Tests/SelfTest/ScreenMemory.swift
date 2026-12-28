@@ -187,7 +187,9 @@ private func picture(_ lines: [String]) -> Data {
             let done = asked.count == steps
             return AsyncThrowingStream { stream in
                 Task {
-                    try? await Task.sleep(nanoseconds: 400_000_000)  // Holo decides while the screen is read
+                    // Holo decides while the screen is read, however slow this Mac is.
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                    await withCheckedContinuation { read in ScreenText.readers.addBarrierBlock { read.resume() } }
                     let name = done ? "answer" : "wait", arguments = done ? #"{"content": "Two pages."}"# : #"{"seconds": 0.1}"#
                     stream.yield(.toolCall(.init(id: "\(asked.count)", name: name, arguments: arguments)))
                     stream.finish()

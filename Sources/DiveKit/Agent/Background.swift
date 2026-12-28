@@ -443,8 +443,12 @@ extension Executor {
         if let field, field.isSecure || !field.enabled || field.pid != target.pid {
             throw InputError("The background field is unavailable or secure.")
         }
+        let singleLine = field?.role != "AXTextArea"
+        // Typed with keys (a value set through Accessibility keeps its tabs).
+        func keepsFocus() throws { if let refusal = WriteEvidence.leaves(text, oneLine: singleLine, page: false) { throw InputError(refusal) } }
         guard let field, field.isText else {
             // No field reported (a canvas, a custom editor): keys to the app.
+            try keepsFocus()
             try await ProcessInput.type(text, lineBreak: .kind(app: target.bundleID), to: target, halted: { input.halted })
             return "typed into \(target.name)"
         }
@@ -454,7 +458,6 @@ extension Executor {
             return (v as? String) ?? ""
         }
         let before = value()
-        let singleLine = field.role != "AXTextArea"
         // A one-line field holding something else is replaced, as in the foreground.
         let replace = mode == .replace || (mode == .insert && singleLine && !before.isEmpty && before != text)
         let wanted = replace ? text : before + text
@@ -479,6 +482,7 @@ extension Executor {
             throw InputError("Could not verify the background edit. Check the field before retrying.")
         }
         // A non-settable field can still accept process-local keys when it has focus.
+        try keepsFocus()
         guard let current, CFEqual(current.ref, field.ref) else { throw InputError("Cannot confirm keyboard focus.") }
         if replace {
             var range = CFRange(location: 0, length: value().utf16.count)

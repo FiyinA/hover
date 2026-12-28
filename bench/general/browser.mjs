@@ -163,9 +163,12 @@ export async function workspace(browser, web = false, client = null) {
         const editable = ['INPUT', 'TEXTAREA'].includes(el.tagName) && ['text', 'search', 'textarea'].includes(el.type)
         const protectedField = el.type === 'password' || el.disabled || el.readOnly
         if (!editable || protectedField) return { editable, protected: !!protectedField, mode: 'insert' }
+        // As macOS names it: a label around the field does not include the text of the field.
+        const label = el.labels?.[0]?.cloneNode(true)
+        label?.querySelector('input, textarea')?.remove()
         return {
           editable,
-          label: el.getAttribute('aria-label') || el.labels?.[0]?.textContent?.trim() || el.placeholder || '',
+          label: el.getAttribute('aria-label') || label?.textContent?.trim() || el.placeholder || '',
           mode: mode === 'append' ? mode : el.tagName === 'INPUT' || mode === 'replace' ? 'replace' : 'insert',
           before: el.value,
           start: el.selectionStart,

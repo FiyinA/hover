@@ -27,6 +27,8 @@ import Foundation
         check(pool.pick(preferred: fast) == main, "budget fallback")
         pool.noteCall(main)
         check(pool.pick(preferred: fast) == nil, "both models exhausted")
+        for id in [main, fast] { pool.markLimited(id, retryAfter: 5, message: "Rate limit reached, allowed RPM: 0") }
+        check((4.0...61).contains(pool.wait()), "a key with no request left waits too")
         check(
             ModelPool.standard(primary: main, fallback: spare).status().map(\.id) == [main, spare, fast],
             "the shared 27B takes over before the 3B-active model")

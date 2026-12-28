@@ -47,6 +47,7 @@ import Foundation
         "a task that stops gives its notes, in the user's language")
     func keys(_ text: String) -> [String] { Notebook.quantities(text).map(\.key) }
     check(keys("1 h 30, 2h04, 45 min") == ["t90", "t124", "t45"], "durations: \(keys("1 h 30, 2h04, 45 min"))")
+    check(keys("999999999999999999 h, 2 h").count == 2, "a duration too long to be one")
     check(
         keys("1 234,50 € = €1,234.50, 19 €, 167 km") == ["m1234.50", "m1234.50", "m19.00", "d167.00"],
         "amounts: \(keys("1 234,50 € = €1,234.50, 19 €, 167 km"))")

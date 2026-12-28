@@ -70,9 +70,12 @@ hv_sandbox *hv_sandbox_start(const uint16_t *path, uint64_t memory) {
     limits.BasicLimitInformation.ActiveProcessLimit = 1;
     limits.ProcessMemoryLimit = (SIZE_T)memory;
     JOBOBJECT_BASIC_UI_RESTRICTIONS ui{JOB_OBJECT_UILIMIT_ALL};
-    if (!box->job || !SetInformationJobObject(box->job, JobObjectExtendedLimitInformation, &limits, sizeof limits) ||
-        !SetInformationJobObject(box->job, JobObjectBasicUIRestrictions, &ui, sizeof ui))
-      return false;
+    if (!box->job || !SetInformationJobObject(box->job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) return false;
+    if (!SetInformationJobObject(box->job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) {
+      // Before Windows 11 there are eight of them, and a ninth has all refused.
+      ui.UIRestrictionsClass &= 0xFF;
+      if (!SetInformationJobObject(box->job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) return false;
+    }
 
     SIZE_T size = 0;
     InitializeProcThreadAttributeList(nullptr, 5, 0, &size);

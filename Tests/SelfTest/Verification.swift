@@ -79,6 +79,7 @@ import Foundation
         "a changed screen between two contradictions does not clear them")
     check(ends(Array(repeating: .unavailable, count: 30)) == 10, "a checker that never answers cannot keep a request going")
     check(ends(Array(repeating: .stale, count: 9)) == 8, "a screen that never settles still ends the request")
+    check(OutcomeVerifier.Kind.condition.patience == 8 && OutcomeVerifier.Kind.result.patience == 3.5, "a slow check is waited for before an action")
     check(["auto", "off"].allSatisfy { !ThinkingDecision.everyStep($0) } && ["task", "on"].allSatisfy(ThinkingDecision.everyStep), "the modes that reason")
     check(
         OutcomeVerifier.resultRechecks(reasoning: false) == 0 && OutcomeVerifier.maxTokens(reasoning: false) == 144,

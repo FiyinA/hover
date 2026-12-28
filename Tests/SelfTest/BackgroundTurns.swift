@@ -1,5 +1,5 @@
+import AppKit
 import ApplicationServices
-import Foundation
 @testable import DiveKit
 
 // MARK: background work: the answer to its question, what is said when its app is gone, scrolling, fields
@@ -75,4 +75,22 @@ import Foundation
     check(AXRead.enabled(.attributeUnsupported, nil) && AXRead.enabled(.noValue, nil), "a text view that does not say so is not disabled")
     check(!AXRead.enabled(.success, kCFBooleanFalse) && AXRead.enabled(.success, kCFBooleanTrue), "a control that says so is")
     check(!AXRead.enabled(.cannotComplete, nil), "an app that does not answer is not trusted")
+    controlReadChecks()
+}
+
+/// A control read in one trip is the one its attributes give one by one. The Dock's items are read, nothing is pressed.
+private func controlReadChecks() {
+    guard AXIsProcessTrusted(), let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
+    func children(_ e: AXUIElement) -> [AXUIElement] { AXRead.attr(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+    let items = children(AXUIElementCreateApplication(dock.processIdentifier)).flatMap(children).prefix(12)
+    let wrong = items.filter { e in
+        var on: CFTypeRef?
+        let answer = AXUIElementCopyAttributeValue(e, kAXEnabledAttribute as CFString, &on)
+        let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute].map { AXRead.string(e, $0) }
+        guard let c = AXRead.read(e, forBackground: true) else { return AXRead.rect(e) != nil }
+        return c.role != AXRead.string(e, kAXRoleAttribute) || c.subrole != AXRead.string(e, kAXSubroleAttribute)
+            || c.identifier != AXRead.string(e, kAXIdentifierAttribute) || c.label != names.first { !$0.isEmpty } ?? ""
+            || c.enabled != AXRead.enabled(answer, on) || !c.canPress
+    }
+    check(wrong.isEmpty, "a control read in one trip: \(wrong.count) of \(items.count) differ")
 }

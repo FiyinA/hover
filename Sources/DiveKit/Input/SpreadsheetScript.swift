@@ -48,6 +48,16 @@ enum SpreadsheetScript {
             const now = held(q, look);
             for (const c of q.cells) if ((now[c.a] || '') !== (q.expect[c.a] || '')) throw new Error('changed');
         }
+        /**
+         * Throws rather than sort another block than the table, b: a title alone over it, or an empty row, is not where it starts.
+         * A row that Holo named only has to hold something. `kept`: the app itself leaves that row on top.
+         */
+        function start(q, look, b, kept) {
+            const filled = {};
+            for (const a in look([b[0], b[1], Math.min(b[2], b[0] + 9), b[3]])) { const r = a.replace(/\D/g, ''); filled[r] = (filled[r] || 0) + 1; }
+            const first = filled[b[0]] || 0, most = Math.max(0, ...Object.values(filled));
+            if (first ? first === 1 && most > 1 && !q.row : most && !kept) throw new Error('header:' + name(b));
+        }
         const list = now => Object.entries(now).map(([a, x]) => ({ a, v: x.v, f: x.f }));
 
         /** The open document of this name, with or without its extension; without a name, the only one. */
@@ -121,7 +131,14 @@ enum SpreadsheetScript {
                     return {};
                 },
                 sort() {
-                    t.sort({ by: t.columns[q.column - 1], direction: q.descending ? 'descending' : 'ascending' });
+                    const how = { by: t.columns[q.column - 1], direction: q.descending ? 'descending' : 'ascending' };
+                    // Numbers leaves its own header rows on top, but knows nothing of a header further down.
+                    const own = t.headerRowCount(), b = [q.row || Math.max(own, 1), 1, rows - t.footerRowCount(), columns];
+                    start(q, look, b, own && !q.row);
+                    const first = b[0] + (q.header ? 1 : 0);
+                    if (first > b[2]) throw new Error('header:' + name(b));
+                    if (first > own + 1) how.inRows = t.ranges[name([first, 1, b[2], columns])];
+                    t.sort(how);
                     return {};
                 },
             };
@@ -131,8 +148,10 @@ enum SpreadsheetScript {
             const app = Application(q.app);
             if (!app.workbooks.length) throw new Error('empty');
             const book = q.document ? pick(app.workbooks, q.document) : app.activeWorkbook, sheet = q.document ? book.activeSheet : app.activeSheet, one = a => sheet.ranges[a];
-            const used = sheet.usedRange.getAddress().replace(/\$/g, '').split(':').pop().match(/^([A-Z]+)(\d+)$/);
-            const columns = [...used[1]].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0), rows = Number(used[2]);
+            /** The row and column of each corner of a range, "$A$1:$D$20". */
+            const ends = g => g.getAddress().replace(/\$/g, '').split(':').map(a => a.match(/^([A-Z]+)(\d+)$/))
+                .map(m => [Number(m[2]), [...m[1]].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0)]);
+            const [rows, columns] = ends(sheet.usedRange).pop();
             const look = b => {
                 const g = one(name(b)), alone = b[0] === b[2] && b[1] === b[3], out = {};
                 const v = alone ? [[g.value()]] : g.value(), f = alone ? [[g.formula()]] : g.formula();
@@ -174,9 +193,15 @@ enum SpreadsheetScript {
                     return {};
                 },
                 sort() {
-                    const g = one(letters(q.column) + q.row).currentRegion;
-                    g.sort({ key1: one(letters(q.column) + q.row), order1: q.descending ? 'sort descending' : 'sort ascending', header: q.header ? 'header yes' : 'header no' });
-                    return { sorted: g.getAddress().replace(/\$/g, '') };
+                    // Excel's region stops at an empty row, and takes in a title right above the table.
+                    const row = q.row || 1, key = one(letters(q.column) + row), around = ends(key.currentRegion), end = around[around.length - 1];
+                    const b = [row, around[0][1], end[0], end[1]];
+                    // What is further down in the same columns may be the table, and this a block above it.
+                    const more = () => Object.keys(look([b[2] + 1, b[1], Math.min(rows, b[2] + 200), b[3]])).length;
+                    if (b[2] <= row || (!q.row && b[2] < rows && more())) throw new Error('header:' + name(b));
+                    start(q, look, b);
+                    one(name(b)).sort({ key1: key, order1: q.descending ? 'sort descending' : 'sort ascending', header: q.header ? 'header yes' : 'header no' });
+                    return { sorted: name(b) };
                 },
             };
         }

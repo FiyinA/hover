@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// The files of the Finder window in front, worked through Finder's scripting interface instead of the screen: exact names,
 /// sizes and dates, also those off the screen, and many files in one call.
@@ -67,6 +68,53 @@ enum FinderFiles {
         return t
     }
 
+    // MARK: extensions
+
+    /// New names for the files found under the old ones, each with the extension of its file unless it brings its own.
+    static func completed(_ to: [String], for names: [String], files: Set<String>) -> [String] {
+        zip(names, to).map { files.contains($0) ? renamed($0, to: $1) : $1 }
+    }
+
+    static func renamed(_ old: String, to new: String) -> String {
+        let kept = ending(old), given = ending(new)
+        guard !kept.isEmpty, given.lowercased() != kept.lowercased(), !isType(given) else { return new }
+        // An extension macOS does not know: the file holds text, or the ending alone changes, comes on top of the old name or goes.
+        let stem = String(new.dropLast(given.count + 1)), same = [old, String(old.dropLast(kept.count + 1))].contains(stem) || old == new + "." + kept
+        return mayBeOne(given) && (same || holdsText(kept)) ? new : new + "." + kept
+    }
+
+    /// "toml" or "bak", and not the end of a sentence or of a name.
+    private static func mayBeOne(_ ending: String) -> Bool { ending.range(of: "^[a-z][a-z0-9_-]{0,9}$", options: .regularExpression) != nil }
+
+    /// Text can become "server.toml" or "main.rs", and so can a file macOS knows nothing of. A scan or a photo cannot.
+    private static func holdsText(_ ending: String) -> Bool {
+        #if os(Windows)
+            return false
+        #else
+            guard let type = UTType(filenameExtension: ending), !type.isDynamic else { return true }
+            return type.conforms(to: .text)
+        #endif
+    }
+
+    /// "pdf" in "scan.pdf". Nothing in "Lettre M. Dupont" or "Backup 2024.12.03": an extension has no space and is not a number.
+    private static func ending(_ name: String) -> String {
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return "" }
+        let end = String(name[name.index(after: dot)...])
+        return end.contains(where: \.isWhitespace) || end.allSatisfy(\.isNumber) ? "" : end
+    }
+
+    /// Whether a new name ends with a type of file, "md", and not with a word, "Facture M.Dupont" or "Amazon.fr".
+    private static func isType(_ ending: String) -> Bool {
+        #if os(Windows)
+            // No list of the types there: any short ending counts.
+            return ending.range(of: "^[A-Za-z][A-Za-z0-9]{0,7}$", options: .regularExpression) != nil
+        #else
+            // "J.R" are initials, though .r is a type.
+            guard ending.count > 1 || ending == ending.lowercased() else { return false }
+            return UTType(filenameExtension: ending)?.isDynamic == false
+        #endif
+    }
+
     /// A folder from the one in front ("Photos/2024", "..") or from the home folder ("~/Documents").
     private static func place(_ text: String) throws -> String {
         let parts = text.split(separator: "/").map(String.init)
@@ -123,7 +171,8 @@ enum FinderFiles {
 
     static let maxText = 12_000
 
-    static func told(_ name: String, _ out: [String: Any]) -> String {
+    /// `asked`: the new names as Holo wrote them.
+    static func told(_ name: String, _ out: [String: Any], asked: [String] = []) -> String {
         let at = short(out["at"] as? String ?? "")
         func some(_ list: [String]) -> String { list.prefix(20).map(line).joined(separator: ", ") + (list.count > 20 ? " and \(list.count - 20) more" : "") }
         func count(_ n: Int) -> String { "\(n) item\(n == 1 ? "" : "s")" }
@@ -135,8 +184,11 @@ enum FinderFiles {
             text = "Moved \(count(moved.count)) from \(at) to \(short(out["to"] as? String ?? "")): \(some(moved))."
             if !left.isEmpty { text += " On another disk \(localWords("Finder")) copies: the originals of \(some(left)) are still in \(at)." }
         case "rename_files":
-            let done = (out["renamed"] as? [[String: String]] ?? []).map { "\($0["from"] ?? "") → \($0["to"] ?? "")" }
+            let pairs = out["renamed"] as? [[String: String]] ?? [], done = pairs.map { "\($0["from"] ?? "") → \($0["to"] ?? "")" }
             text = "Renamed \(count(done.count)) in \(at): \(some(done))."
+            let longer = Set(pairs.compactMap { $0["to"] }).subtracting(asked).map { String($0.dropLast(ending($0).count + 1)) }
+            let doubtful = longer.filter { asked.contains($0) && mayBeOne(ending($0)) }.sorted()
+            if !doubtful.isEmpty { text += " The file's own extension was kept after \(some(doubtful)). If it must go, rename it again to that name." }
         case "new_folder": text = out["made"] as? Bool == true ? "Made the folder in \(at)." : "The folder is not in \(at): look at \(localWords("Finder"))."
         default:
             let gone = out["gone"] as? [String] ?? []

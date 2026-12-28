@@ -1,3 +1,4 @@
+import Foundation
 @testable import DiveKit
 
 /// The line the user reads between two actions.
@@ -37,4 +38,20 @@ func captionChecks() {
     check(seen == [.asking, .working, .failed], "a failure too")
     play([(25.4, .listening), (25.5, .off)], until: 25.5)
     check(seen == [.failed, .listening, .off], "and turning Hover off")
+    stopReasonChecks()
+}
+
+/// What the user does to stop a task is not a failure: each reason has its words, in French too.
+private func stopReasonChecks() {
+    let root = URL(fileURLWithPath: #filePath).absoluteURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    func read(_ path: String) -> String { (try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)) ?? "" }
+    let app = read("Sources/Hover/AppDelegate.swift")
+    // Not `.stop("…")` alone, which ends a step.
+    let stop = #/(?:(?:agent|self\??)\.|[ {])stop(?:Alone|Request|Task)?\("([^"]+)"\)/#
+    let reasons = Set((app + read("Sources/DiveKit/Agent/Agent.swift")).matches(of: stop).map { String($0.1) })
+    for reason in reasons.sorted() {
+        let words = String(app.components(separatedBy: "\"\(reason)\": \"").dropFirst().first?.prefix { $0 != "\"" } ?? "")
+        check(!words.isEmpty && Phrases.inFrench(words) != words, "“\(reason)” is a stop, not a failure: “\(words)”")
+    }
+    check(reasons.count > 7, "the sources were read: \(reasons)")
 }

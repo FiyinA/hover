@@ -69,7 +69,7 @@ struct TaskEvidence: Sendable {
             switch name {
             case "write":
                 function["description"] =
-                    "Focus the intended editable field first. Click it explicitly unless already focused, or supply BOTH x and y to focus it in this call. Include the field label in element. Use replace to replace all, append to add at the end. Single-line fields replace by default. Set submit only when asked to submit."
+                    "Type text in an editable field. Supply BOTH x and y of the field: this call clicks it, so do not click it before. Leave them out only when it is already focused. Include the field label in element. Use replace to replace all, append to add at the end. Single-line fields replace by default. Set submit only when asked to submit."
             case "zoom":
                 if var params = function["parameters"] as? [String: Any],
                     var required = params["required"] as? [String]
@@ -112,6 +112,18 @@ struct WriteEvidence {
         if !pointed {
             let target = naming(description), focused = naming(label)
             if !target.isEmpty, !focused.isEmpty, target.isDisjoint(with: focused) { return conflict }
+        }
+        return nil
+    }
+
+    /// Why a text with tabs is not typed here: at the edge of a one-line field, or at the start of a line in a page, a tab is the
+    /// Tab key, and what follows it (the text, or Return) would go to the next field.
+    static func leaves(_ text: String, oneLine: Bool, page: Bool) -> String? {
+        if oneLine, text.hasPrefix("\t") || text.hasSuffix("\t") {
+            return "Nothing typed: a tab would leave this one-line field. Write the text without it, then press tab if you need the next field."
+        }
+        if page, text.components(separatedBy: .newlines).contains(where: { $0.hasPrefix("\t") }) {
+            return "Nothing typed: in a page, a tab at the start of a line leaves the field. Write the text with spaces instead."
         }
         return nil
     }
