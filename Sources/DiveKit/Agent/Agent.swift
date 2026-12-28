@@ -162,7 +162,7 @@ import ImageIO
     public var profile: ModelProfile { HoloModels.profile(settings.model) }
 
     private var rateRetries = 0
-    private var messages: [Message] = []
+    var messages: [Message] = []
     /// Sent with every step as `x-session-id`, so the H Models API serves the whole conversation from one replica
     /// and its prefix cache: renewed when the history starts over.
     private var conversation = UUID().uuidString
@@ -950,7 +950,7 @@ import ImageIO
     private let mouth = Mouth()
     public internal(set) var busy = false
     private var current: Task<Void, Never>?
-    private var gate: Gate?
+    var gate: Gate?
     // Invalidate an asynchronous hands-free verdict as soon as the user takes another turn.
     private var speechRevision: UInt64 = 0
 
@@ -1385,7 +1385,7 @@ import ImageIO
     }
 
     /// Drops a speculative request that has not acted yet, and its trace in the conversation.
-    private func abortSpeculation() {
+    func abortSpeculation() {
         guard let gate, gate.open == nil else { return }
         log?.event("speculationDropped", [:])
         takenWords = nil
@@ -2021,6 +2021,13 @@ import ImageIO
                 if ownServer, turn.calls.isEmpty, steady.extends || !run.short, case HoloClient.HoloError.http(400, _) = error {
                     // Longer than its context, or more screenshots than it takes: each server says it in its own words, and at once.
                     // Asked again without the extra screenshots, then with less history.
+                    if let g = run.gate {
+                        // The user may still take their words back: until their turn is over, the history before them stays as it is.
+                        let allowed = await g.wait()
+                        run.gate = nil
+                        guard allowed, !Task.isCancelled, isCurrent(gen) else { return .aborted }
+                        if let t = turnEnd { run.latencyStart = t }
+                    }
                     run.step -= 1
                     messages.removeLast()
                     if steady.extends {

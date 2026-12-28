@@ -52,6 +52,7 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
     let here = spokenHistory()
     check(onH.kept == onH.before && here.kept < 35 && here.mark == here.kept, "a spoken request keeps what one's own server takes: \(here), on H \(onH)")
+    await refusalChecks()
     await streamErrorChecks(own: true)
     await slowReadingChecks()
     await sentKeyChecks()
@@ -184,6 +185,47 @@ private func conversation(_ count: Int) -> [Message] {
     var history = conversation(25)
     let before = history.count, gate = Agent.gate(for: "And Friday?", after: &history)
     return (before, history.count, gate.mark)
+}
+
+/// One's own server refuses a request.
+@MainActor private func refusalChecks() async {
+    let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0), earlier = conversation(10)
+    func agent(_ messages: [Message]) -> Agent {
+        let agent = Agent()
+        _ = agent.connect("hk-test", protocols: [StreamingServer.self])
+        agent.settings.thinking = "task"
+        agent.messages = messages
+        return agent
+    }
+    func ask(_ agent: Agent, _ replies: [String], gate: Gate? = nil) async -> (outcome: Agent.Outcome, asked: Int) {
+        StreamingServer.replies = replies
+        _ = StreamingServer.asked()
+        let outcome = await agent.workLoop("And Friday?", gen: 0, start: 0, gate: gate, initialFrame: frame, reading: .init(traits: []))
+        return (outcome, StreamingServer.asked().count)
+    }
+    let long = stream(#"{"error":{"code":400,"message":"The prompt is too long"}}"#), answer = stream(called("answer", "Page 7."))
+
+    // Refused while the user may still go on. They do: none of their first words stay.
+    for takenBack in [true, false] {
+        let agent = agent(earlier), gate = Gate(text: "And Friday?", mark: earlier.count)
+        agent.gate = gate
+        let task = Task { await ask(agent, [long, answer], gate: gate) }
+        for _ in 0..<400 where agent.messages.count == earlier.count { try? await Task.sleep(nanoseconds: 5_000_000) }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        if takenBack {
+            agent.abortSpeculation()
+            check(agent.messages == earlier, "words taken back leave the history as it was: \(agent.messages.count) messages for \(earlier.count)")
+        } else {
+            agent.gate = nil
+            gate.resolve(true)
+        }
+        let spoken = await task.value
+        switch spoken.outcome {
+        case .aborted: check(takenBack, "not a request after all")
+        case .answered("Page 7."): check(!takenBack && agent.messages.count < 8, "asked again once their turn is over: \(agent.messages.count)")
+        default: check(false, "spoken, taken back \(takenBack): \(spoken)")
+        }
+    }
 }
 
 /// One's own server also takes its time for the questions asked beside a step: the user is told that it is still working.
