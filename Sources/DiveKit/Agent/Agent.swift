@@ -1114,7 +1114,7 @@ import ImageIO
             abortSpeculation()
         }
         guard !busy else { return }
-        let gate = Gate(text: text, mark: messages.count)
+        let gate = Self.gate(for: text, after: &messages)
         self.gate = gate
         speculations += 1
         log?.event("speculate", ["text": text])
@@ -1229,7 +1229,7 @@ import ImageIO
         turnEnd = ProcessInfo.processInfo.systemUptime
         // The call starts now; its first action waits for the verdict (it comes first: ~0.14 s against ~0.6 s)
         // and for the turn to settle.
-        let held = Gate(text: text, mark: messages.count)
+        let held = Self.gate(for: text, after: &messages)
         gate = held
         request(text, gate: held, saidAt: saidAt)
         release(held, for: text, spoken: spoken, gen: gen, after: verdict)
@@ -4310,6 +4310,12 @@ import ImageIO
     /// A screenshot turn in Holo's trained format.
     public nonisolated static func observation(_ jpeg: Data, context: String) -> Message {
         .user([.text("<observation>\n"), .jpeg(jpeg), .text("\n" + context + "\n</observation>")])
+    }
+
+    /// The gate of a spoken request. The history is shortened first, when nothing runs: the gate marks where to roll back to.
+    static func gate(for text: String, after messages: inout [Message]) -> Gate {
+        compact(&messages)
+        return Gate(text: text, mark: messages.count)
     }
 
     /// Long voice sessions: past `limit` messages, drop the oldest whole requests (a request
