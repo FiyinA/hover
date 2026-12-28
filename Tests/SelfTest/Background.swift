@@ -107,13 +107,12 @@ import Foundation
             Agent.goesOn(["", "scrolled 533 pt; there is more"]) == true && Agent.goesOn(["scrolled 170 pt; this is the end"]) == false
                 && Agent.goesOn(["scrolled 533 pt; this is the top"]) == nil && Agent.goesOn(["pressed button “Save”"]) == nil, "what a scroll says of the rest"
         )
-        check(Agent.listGoesOn(goesOn: true, changed: false, reports: false, times: 0) != nil, "nothing done and more to see: not finished")
+        check(Agent.listGoesOn(goesOn: true, reports: false, times: 0) != nil, "nothing done since a scroll with more to see: not finished")
         check(
-            Agent.listGoesOn(goesOn: false, changed: false, reports: false, times: 0) == nil
-                && Agent.listGoesOn(goesOn: true, changed: true, reports: false, times: 0) == nil
-                && Agent.listGoesOn(goesOn: true, changed: false, reports: true, times: 0) == nil
-                && Agent.listGoesOn(goesOn: true, changed: false, reports: false, times: 2) == nil,
-            "the end of the list, something done, a question, or twice already: the answer stands")
+            Agent.listGoesOn(goesOn: false, reports: false, times: 0) == nil
+                && Agent.listGoesOn(goesOn: true, reports: true, times: 0) == nil
+                && Agent.listGoesOn(goesOn: true, reports: false, times: 2) == nil,
+            "the end of the list, a question, or twice already: the answer stands")
         // "Excel" is one app, unless another spreadsheet app is here and it is not. "Numbers" is a word.
         let sheet = #"{"target":"spreadsheet","app":"","report":false,"then":[]}"#
         check(

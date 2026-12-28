@@ -413,7 +413,7 @@ public enum InkEvent: Sendable {
 
     private func execute(_ command: Command, frame: Frame, batch: inout BatchResult, witness: ClickWitness?) async throws -> String? {
         if let target = background, command.touchesDesktop {
-            return try await executeInBackground(command, frame: frame, target: target, witness: witness)
+            return try await executeBehind(command, frame: frame, target: target, witness: witness)
         }
         clipboard.settleClick()
         switch command {

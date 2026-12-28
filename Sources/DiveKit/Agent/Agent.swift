@@ -1665,8 +1665,8 @@ import ImageIO
         var pointers = PointerGuard()
         /// The last scroll in the background left more to see.
         var goesOn = false
-        /// Something other than looking was done: scrolling, a search in the page and a click on nothing change nothing.
-        var acted = false, searching = false
+        /// A search in the page is open (`onlyLooks`).
+        var searching = false
         var listChecks = 0  // times an answer was held back because a list went on
         /// The names close to the user's that a click was held back for.
         var nearNames: Set<String> = []
@@ -3578,13 +3578,14 @@ import ImageIO
         return false
     }
 
-    /// "It is not in the list", said before the end of the list: something had to be done, nothing was, and the last scroll said that
-    /// there is more. Nil: the answer stands.
-    nonisolated static func listGoesOn(goesOn: Bool, changed: Bool, reports: Bool, times: Int) -> String? {
-        guard goesOn, !changed, !reports, times < 2 else { return nil }
-        return "Not finished: nothing was done yet, and the last scroll said that there is more. What you look for can be further on, in any "
-            + "order: scroll to the end before you say that it is not there. If the user only asked to scroll, answer again."
+    /// "It is not in the list", said before the end of the list: something had to be done, and nothing was since the last scroll, which
+    /// said that there is more. Nil: the answer stands.
+    nonisolated static func listGoesOn(goesOn: Bool, reports: Bool, times: Int) -> String? {
+        guard goesOn, !reports, times < 2 else { return nil }
+        return "Not finished: nothing was done since the last scroll, which said that there is more. What you look for can be further on, in any "
+            + "order: scroll to the end before you say that it is not there. If all that the user asked is done, answer again."
     }
+
     /// Whether these lines only look: a scroll, a search in the page (cmd+f, its words, return, escape), or a click that met no control.
     nonisolated static func onlyLooks(_ lines: [String], notes: [String], searching: inout Bool) -> Bool {
         if notes.contains(where: { $0.hasPrefix(Executor.noControl) }) { return true }
@@ -3615,7 +3616,7 @@ import ImageIO
             turn.failed = true
             return .next
         }
-        if let note = Self.listGoesOn(goesOn: run.goesOn, changed: run.acted, reports: replyPolicy.showsReply, times: run.listChecks) {
+        if let note = Self.listGoesOn(goesOn: run.goesOn, reports: replyPolicy.showsReply, times: run.listChecks) {
             run.listChecks += 1
             run.goesOn = false  // held back again only after another scroll
             turn.outputs.append("✗ " + note)
@@ -4219,7 +4220,7 @@ import ImageIO
             run.clickedField = click.witness.flatMap { AXTarget.textRoles.contains($0.identity.role) ? ($0.ref, element) : nil }
         }
         if executor.background != nil, let more = Self.goesOn(batch.results.compactMap(\.note)) { run.goesOn = more }
-        if batch.touchedDesktop, !Self.onlyLooks(lines, notes: batch.results.compactMap(\.note), searching: &run.searching) { run.acted = true }
+        if batch.touchedDesktop, !Self.onlyLooks(lines, notes: batch.results.compactMap(\.note), searching: &run.searching) { run.goesOn = false }
         if ordering, batch.touchedDesktop { wait.pressed() }
         if batch.touchedDesktop { run.sendKeys.record(call.name, args: call.args) }
         if batch.touchedDesktop, !lines.allSatisfy({ $0.hasPrefix("move ") || $0.hasPrefix("scroll ") }) { changed = true }

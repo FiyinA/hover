@@ -219,6 +219,41 @@ extension Executor {
     /// How a background click that reached no control starts its result.
     nonisolated static let noControl = "no control to press there"
 
+    /// `executeInBackground`, and the user's app stays in front: Safari comes forward when a field of it gets the focus, once the user has
+    /// clicked in it (measured on 28 Dec 2026: 5 times of 5, after about 10 ms).
+    func executeBehind(_ command: Command, frame: Frame, target: BackgroundTarget, witness: ClickWitness?) async throws -> String? {
+        let front = NSWorkspace.shared.frontmostApplication, start = ProcessInfo.processInfo.systemUptime
+        let result: Result<String?, Error>
+        do { result = .success(try await executeInBackground(command, frame: frame, target: target, witness: witness)) } catch { result = .failure(error) }
+        switch command {
+        case .click, .type, .typeReplacing, .typeAppending, .press: await giveBack(front, from: target, since: start)
+        default: break  // opening an app can be meant to show it
+        }
+        return try result.get()
+    }
+
+    /// `front`: the app in front before Hover acted, at `start`. The target stays in front when the user went to it: they clicked, or held
+    /// a modifier (cmd+tab), since then.
+    private func giveBack(_ front: NSRunningApplication?, from target: BackgroundTarget, since start: TimeInterval) async {
+        #if !os(Windows)  // seen with Safari only
+            guard let front, front.processIdentifier != target.pid else { return }
+            func isTaken() -> Bool {
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid, !pause.paused else { return false }
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                return [CGEventType.leftMouseDown, .flagsChanged].allSatisfy {
+                    CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) > elapsed
+                }
+            }
+            for _ in 0..<6 where !isTaken() { try? await Task.sleep(nanoseconds: 10_000_000) }
+            guard isTaken() else { return }
+            for _ in 0..<20 where isTaken() {
+                front.activate()
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+            log?.event("frontGivenBack", ["app": target.name])
+        #endif
+    }
+
     /// A press that may have been taken counts as an action: the next image waits for what it does, and Holo is not told that it failed,
     /// or it would press Send twice.
     nonisolated static func pressed(_ result: AXTarget.Pressed, _ control: String) throws -> String {
@@ -305,7 +340,10 @@ extension Executor {
             // Accessibility presses and focuses without keys: a click that holds some goes as mouse events.
             if let e = element, button == .left, count == 1, holding.isEmpty {
                 if e.isText {
-                    guard AXTarget.focus(e) else { throw InputError("Cannot focus the background field.") }
+                    // Asking again for the focus it has could bring the app forward.
+                    guard AXRead.attr(e.ref, kAXFocusedAttribute) as? Bool == true || AXTarget.focus(e) else {
+                        throw InputError("Cannot focus the background field.")
+                    }
                     backgroundField = e
                     return "focused \(e)"
                 }
