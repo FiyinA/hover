@@ -1666,6 +1666,8 @@ import ImageIO
         /// The last scroll in the background left more to see.
         var goesOn = false
         var listChecks = 0  // times an answer was held back because a list went on
+        /// The names close to the user's that a click was held back for.
+        var nearNames: Set<String> = []
         /// A hidden app's own tools were tried, or Holo was told of them.
         var triedHidden = false
         var contentChecks = 0  // "what does it say": times an answer was held back because the text went on below
@@ -3752,6 +3754,15 @@ import ImageIO
             turn.outputs.append("Not executed. The active application changed. Inspect the new screen.")
             turn.failed = true
             turn.needsFreshFrame = true
+            return .next
+        }
+        if executor.background != nil, RiskJudge.verbs.contains(call.name), let label = click.witness?.identity.label, !run.nearNames.contains(label),
+            let name = NearName.missed(label, by: request + steerLog)
+        {
+            run.nearNames.insert(label)
+            log?.event("nearName", metrics: .init(step: step), debug: ["shown": label, "said": name])
+            turn.outputs.append("✗ " + NearName.note(label, name))
+            turn.failed = true
             return .next
         }
         if run.finalAction.refuses(

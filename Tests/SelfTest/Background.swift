@@ -74,6 +74,15 @@ import Foundation
         check(
             try route(search, #"{"target":"document","app":"","report":false,"then":""}"#) == .init(destination: .place(.document), report: false),
             "an empty list written as an empty text")
+        // A name close to the user's is not theirs.
+        let person = "In the background, in Safari, open the conversation with Dalia Ivers on the open page"
+        check(NearName.missed("Dahlia Iversen", by: person) == "Dalia Ivers", "a close name")
+        check(NearName.missed("Dahlia Iversen, See you tomorrow, 14:02", by: person) == "Dalia Ivers", "a close name in a longer row")
+        check(NearName.missed("Jon Smith", by: "ouvre la discussion avec John Smith") == "John Smith", "one letter less")
+        for shown in ["Dalia Ivers", "DALIA IVERS, online", "Dalia Martin", "Ana Nguyen", "Save", "Messages", ""] {
+            check(NearName.missed(shown, by: person) == nil, "the name itself, or quite another: \(shown)")
+        }
+        check(NearName.missed("Send messages", by: "Send message to Ana") == nil, "words without capitals are no name")
         // "It is not in the list" is held back while the list goes on.
         check(
             Agent.goesOn(["", "scrolled 533 pt; there is more"]) == true && Agent.goesOn(["scrolled 170 pt; this is the end"]) == false
