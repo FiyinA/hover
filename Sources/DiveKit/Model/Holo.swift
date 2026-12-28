@@ -140,7 +140,7 @@ public final class HoloClient: @unchecked Sendable {
         }
 
         public var args: [String: Any] {
-            (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
+            ToolSandbox.object(arguments) ?? [:]
         }
     }
 

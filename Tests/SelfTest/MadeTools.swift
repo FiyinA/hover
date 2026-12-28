@@ -25,6 +25,8 @@ import Foundation
     check(!(await run("return (")).error.isEmpty, "code that cannot be read is told")
     let lowest = await run("throw {message: 'x', line: JSON.rawJSON('-9223372036854775808')}")
     check(!lowest.error.isEmpty, "a mistake on any line: \(lowest)")
+    check(await run("return JSON.rawJSON('-1e400')").value == nil, "an infinite number is no result")
+    check(HoloClient.ToolCall(id: "1", name: "sum_rows", arguments: #"{"n":-1e400}"#).args.isEmpty, "nor an argument")
     check(await run("await new Promise(() => {}); return 1").error.contains("did not finish"), "a promise nobody keeps does not hang")
 
     // Calls to Hover
