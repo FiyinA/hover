@@ -424,12 +424,23 @@ public enum HoloTools {
         return words.contains { t.contains(" \($0) ") }
     }
 
-    /// `type` reads \n as Return, \t as a tab, \s as a space and \\ as a backslash. A command line loses the spaces around it: those
-    /// of the text (" and more", an indented line) are written.
+    /// `type` reads \n as Return, \t as a tab, \s as a space, \u{202F} as the character of that number and \\ as a backslash.
+    /// A command line loses the white space around it, of any kind (`CommandParser`): that of the text (" and more", an indented
+    /// line, the narrow space before a euro sign) is written that way.
     static func escape(_ text: String) -> String {
-        var out = text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: "\\t")
-        if out.first == " " { out = "\\s" + out.dropFirst() }
-        if out.last == " " { out = out.dropLast() + "\\s" }
+        let scalars = text.unicodeScalars
+        var out = ""
+        for i in scalars.indices {
+            let edge = i == scalars.startIndex || scalars.index(after: i) == scalars.endIndex
+            switch scalars[i] {
+            case "\\": out += "\\\\"
+            case "\n": out += "\\n"
+            case "\t": out += "\\t"
+            case " " where edge: out += "\\s"
+            case let c where edge && CharacterSet.whitespaces.contains(c): out += "\\u{" + String(c.value, radix: 16, uppercase: true) + "}"
+            case let c: out.unicodeScalars.append(c)
+            }
+        }
         return out
     }
 

@@ -115,12 +115,18 @@ import Foundation
         }
     }
     // The text is typed as it was given, spaces around it included.
-    for text in [" and more", "Bonjour ", "    return x\n    y = 2", " ", "\ta\t", "C:\\some path\\", "a\\s b", "\n", " \n "] {
+    let spaces = (0...0xFFFF).compactMap(UnicodeScalar.init).filter(CharacterSet.whitespaces.contains).map(String.init)
+    check(spaces.contains("\u{A0}") && spaces.contains("\u{202F}") && spaces.contains("\u{3000}"), "every space a command line loses: \(spaces.count)")
+    for text in [
+        " and more", "Bonjour ", "    return x\n    y = 2", " ", "\ta\t", "C:\\some path\\", "a\\s b", "\n", " \n ", "\u{202F}€", "12\u{A0}€\u{A0}",
+        " \u{301}a",
+        "\\u{202F}", "\\u{", "👩‍👩‍👧 ",
+    ] + spaces.map { $0 + "a" + $0 } + spaces {
         for (mode, kind) in [("insert", "type"), ("append", "append"), ("replace", "replace")] {
             let line = HoloTools.translate(name: "write", args: ["text": text, "mode": mode]).lines.last ?? ""
             switch CommandParser.parse(line) {
             case .success(.type(let typed))?, .success(.typeAppending(let typed))?, .success(.typeReplacing(let typed))?:
-                check(typed == text, "\(kind) “\(text)” types “\(typed)”")
+                check(Array(typed.unicodeScalars) == Array(text.unicodeScalars), "\(kind) “\(text)” types “\(typed)”: \(line)")
             default: check(false, "\(kind) “\(text)” is lost: \(line)")
             }
         }

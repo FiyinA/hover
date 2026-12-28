@@ -350,23 +350,26 @@ public enum CommandParser {
     }
 
     public static func unescape(_ s: String) -> String {
-        var out = "", escaping = false
-        for c in s {
-            if escaping {
-                switch c {
-                case "n": out.append("\n");
-                case "t": out.append("\t");
-                case "s": out.append(" ");
-                default: out.append(c)
+        var out = "", rest = s.unicodeScalars[...]
+        while let c = rest.popFirst() {
+            guard c == "\\", let next = rest.popFirst() else { out.unicodeScalars.append(c); continue }
+            switch next {
+            case "n": out += "\n"
+            case "t": out += "\t"
+            case "s": out += " "
+            case "u":
+                // \u{202F}, a character by its number.
+                if rest.first == "{", let end = rest.firstIndex(of: "}"), let n = UInt32(String(rest[..<end].dropFirst()), radix: 16),
+                    let named = UnicodeScalar(n)
+                {
+                    out.unicodeScalars.append(named)
+                    rest = rest[rest.index(after: end)...]
+                } else {
+                    out += "u"
                 }
-                escaping = false
-            } else if c == "\\" {
-                escaping = true
-            } else {
-                out.append(c)
+            default: out.unicodeScalars.append(next)
             }
         }
-        if escaping { out.append("\\") }
         return out
     }
 }
