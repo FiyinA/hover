@@ -112,6 +112,10 @@ private func ownServerChecks() async {
         let answer = await connect(.failure(URLError(code)))
         check(answer == .failed(expected), "error \(code.rawValue): \(answer)")
     }
+    for (key, expected) in [("", "The server asks for a key."), ("k", "The server refused the key.")] {
+        let answer = await connect(.success((401, "")), key: key)
+        check(answer == .failed(expected), "refused with the key “\(key)”: \(answer)")
+    }
     check(
         [OwnServer.blockedHTTP, OwnServer.untrusted, OwnServer.notSecure].allSatisfy { Phrases.inFrench($0) != $0 },
         "why nothing was sent is said in French too")

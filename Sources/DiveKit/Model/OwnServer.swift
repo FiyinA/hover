@@ -72,7 +72,7 @@ public enum OwnServer {
         }
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200..<300: break
-        case 401, 403: return .failed("The server refused the key.")
+        case 401, 403: return .failed(key.isEmpty ? "The server asks for a key." : "The server refused the key.")
         case let code: return .failed("The server answered \(code) instead of listing its models.")
         }
         let list = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [[String: Any]]
