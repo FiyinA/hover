@@ -69,7 +69,7 @@ struct TaskEvidence: Sendable {
             switch name {
             case "write":
                 function["description"] =
-                    "Focus the intended editable field first. Click it explicitly unless already focused, or supply BOTH x and y to focus it in this call. Include the field label in element. Use replace to replace all, append to add at the end. Single-line fields replace by default. Set submit only when asked to submit."
+                    "Type text in an editable field. Supply BOTH x and y of the field: this call clicks it, so do not click it before. Leave them out only when it is already focused. Include the field label in element. Use replace to replace all, append to add at the end. Single-line fields replace by default. Set submit only when asked to submit."
             case "zoom":
                 if var params = function["parameters"] as? [String: Any],
                     var required = params["required"] as? [String]
