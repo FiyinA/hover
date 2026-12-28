@@ -5519,6 +5519,8 @@ public enum LocalIntent {
         let verb = openVerbs.first(where: { lower.hasPrefix($0 + " ") })
         guard var name = verb.map({ String(t.dropFirst($0.count + 1)).trimmingCharacters(in: .whitespaces) }) ?? SpokenLanguage.appToOpen(t)
         else { return nil }
+        // "Start the music" is about more than its app. "Start Safari" and "start the Notes app" are not.
+        if verb == "start", name.first?.isLowercase == true, !name.lowercased().hasSuffix(" app") { return nil }
         for article in ["the app ", "the ", "app ", "my "]
         where name.lowercased().hasPrefix(article) { name = String(name.dropFirst(article.count)) }
         for suffix in [", please", " please", " app", " application", " of my mac", " on my mac"]

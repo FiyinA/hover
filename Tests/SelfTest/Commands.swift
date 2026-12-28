@@ -13,6 +13,8 @@ import Foundation
     check(LocalIntent.match(withAppsHere("launch the Notes app"))?.line == withAppsHere("open Notes"), "launch the Notes app")
     check(LocalIntent.match(withAppsHere("open Safari and search for the weather")) == nil, "compound request goes to the model")
     check(LocalIntent.match("open Paul's document") == nil, "not an app")
+    check(LocalIntent.match("start the music") == nil && LocalIntent.match("Start music") == nil, "music to play, not an app to open")
+    check(LocalIntent.match("Start Calculator")?.line == "open Calculator" && LocalIntent.match("start the calculator app") != nil, "an app to start")
     check(LocalIntent.match("open Saf") == nil, "prefix is not enough")
     check(LocalIntent.match(withAppsHere("Open Safari."))?.reply == withAppsHere("Safari is open."), "reply")
     // Across the end of the year.
