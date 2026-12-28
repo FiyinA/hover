@@ -1,3 +1,5 @@
+<p align="center"><img src="Resources/HoverIcon.png" width="160" alt="Hover app icon: a purple octopus"></p>
+
 <h1 align="center">Hover</h1>
 
 <p align="center"><strong>Ask your Mac, by voice or text. It looks at the screen and does it.</strong></p>
