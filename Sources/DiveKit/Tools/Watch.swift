@@ -76,11 +76,18 @@ struct Watch: Equatable {
             s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars.filter(CharacterSet.alphanumerics.contains))
     }
     /// The text, on one line or going on over the next ones. It begins where a word does: "Done" is not in "abandoned", nor "10" in "100".
-    /// It may end before the word does: "Complete" is in "Completed".
+    /// It may end before the word does: "Complete" is in "Completed". A number is the whole number: "100" is in "100.0%", not in "1,100".
     static func holds(_ text: String, _ lines: [String]) -> Bool {
+        let page = lines.joined(separator: "\n"), round = page.replacingOccurrences(of: noDecimals, with: "", options: .regularExpression)
+        return holds(text, page) || round != page && holds(text, round)
+    }
+    private static let noDecimals = #"(?<=\d)[.,]0{1,2}(?![.,]?\d)"#
+    /// What stands between the digits of one number: "1,100", "3.10", "2 100". There are two in "3/3 100%" or "00:05 100%".
+    private static let inNumber = #"(?<=\d)[.,'’](?=\d)|(?<=(?<![\d/:.,])\d{1,3})\h(?=\d{3}(?!\d|\h?%))"#
+    private static func holds(_ text: String, _ page: String) -> Bool {
         let sought = Array(plain(text).unicodeScalars), digits = CharacterSet.decimalDigits
         var all: [Unicode.Scalar] = [], begins: [Bool] = [], last: Character?
-        for c in lines.joined(separator: "\n") {
+        for c in page.replacingOccurrences(of: inNumber, with: "", options: .regularExpression) {
             let kept = plain(String(c)).unicodeScalars
             // A word also begins at the capital of "ExportComplete". Chinese or Arabic letters have no case, and tell nothing of words.
             let within = last.map { $0.isNumber ? c.isNumber : $0.isCased && c.isCased && !($0.isLowercase && c.isUppercase) } ?? false

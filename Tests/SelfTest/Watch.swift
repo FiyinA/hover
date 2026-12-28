@@ -53,11 +53,14 @@ struct Scene {
         "a text is found over two lines, without its accents, and only whole")
     for (text, line) in [
         ("Done", "All done."), ("Complete", "Completed"), ("Complete", "ExportComplete"), ("DONE", "✓Done"), ("10%", "10 %"), ("完了", "書き出し完了"),
-        ("Résumé", "Votre resume"), ("GB", "3GB"),
+        ("Résumé", "Votre resume"), ("GB", "3GB"), ("1,100", "1 100 files"), ("100", "It took 100."), ("100%", "100.0%"), ("100%", "3/3 100%"),
+        ("100%", "Layer 2 100 %"), ("100%", "00:05 100%"), ("Version 2.0", "Version 2.0 is ready"), ("10", "10, 11 and 12"), ("100", "2\n100 files"),
     ] { check(Watch.holds(text, [line]), "“\(text)” is in “\(line)”") }
     for (text, line) in [
         ("Done", "Video abandoned"), ("Ready", "Already uploaded 3 of 9"), ("Sent", "Presentation.pdf"), ("OK", "Looking for files"),
-        ("Complete", "INCOMPLETE"), ("10%", "Rendering 100%"), ("5", "15 left"),
+        ("Complete", "INCOMPLETE"), ("10%", "Rendering 100%"), ("5", "15 left"), ("100", "1,100 files"), ("100", "2 100 fichiers"),
+        ("100", "2\u{202F}100 fichiers"), ("100", "3'100"), ("1,000", "1 000 000 files"), ("10", "3.10"), ("3.1", "3.10"), ("1", "1,100 files"),
+        ("0 MB", "5.0 MB"), ("99%", "99.5%"),
     ] { check(!Watch.holds(text, [line]), "“\(text)” is not in “\(line)”") }
 
     func picture(_ fill: Double, caret: Bool = false) -> Pixels {
