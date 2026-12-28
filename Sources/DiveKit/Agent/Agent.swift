@@ -2495,7 +2495,7 @@ import ImageIO
         let action: ActionGuard.Action
         var frame = c.frame
         if let target = click.target {
-            guard click.asksFirst else { return nil }
+            guard click.asksFirst else { guardrail.passed(); return nil }
             let name = [click.witness?.identity.label, click.words, target.element].compactMap { $0 }.first { !$0.isEmpty } ?? target.element
             let reading: ActionGate.Reading =
                 (click.verdict?.effect ?? ActionGate.guess(name + " " + target.element)).map { .asks($0) } ?? .unsure(action: "click: " + target.element)
@@ -3962,10 +3962,11 @@ import ImageIO
         await attempt(call, request: request, reading: reading, frame: frame, log: log, reportRefused: reportRefused).told
     }
 
-    /// `ran`: false when the action was refused, held or failed.
+    /// `ran`: false when the action was refused, held or failed. `sameRequest`: the next step of a request, which keeps
+    /// what the user agreed to.
     func attempt(
         _ call: HoloClient.ToolCall, request: String, reading: RequestReading = .unread, frame: Frame, log: TaskLog? = nil,
-        reportRefused: Bool = false
+        reportRefused: Bool = false, sameRequest: Bool = false
     ) async -> (told: String?, ran: Bool) {
         self.log = log
         var turn = StepTurn()
@@ -3978,7 +3979,7 @@ import ImageIO
             run.finalAction.reportRefused()
         }
         run.looksOnly = LookOnly.asks(request)
-        guardrail.begin()
+        if !sameRequest { guardrail.begin() }
         let context = StepContext(
             client: connect("self-test"), frame: frame, frontAtLook: nil, text: screenText(frame.jpeg))
         if await ownTool(call, frame: frame, &run, &turn) == nil {
