@@ -283,9 +283,9 @@ import ImageIO
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
-    func connect(_ key: String) -> HoloClient {
+    func connect(_ key: String, protocols: [AnyClass] = []) -> HoloClient {
         if let client, client.key == key { return client }
-        let fresh = HoloClient(apiKey: key)
+        let fresh = HoloClient(apiKey: key, protocols: protocols)
         client = fresh
         return fresh
     }
@@ -2683,7 +2683,6 @@ import ImageIO
         return nil
     }
 
-    /// One tool call of a response, as it arrives: held back with a result for Holo, or run.
     /// The response ran out of tokens inside this call: half an answer is not the answer, and half a text is not written.
     private func cut(_ call: HoloClient.ToolCall, _ run: inout TaskRun, _ turn: inout StepTurn) -> CallResult {
         log?.event("cutCall", metrics: .init(step: run.step), debug: ["tool": call.name, "arguments": call.arguments])
@@ -2694,6 +2693,7 @@ import ImageIO
         return .next
     }
 
+    /// One tool call of a response, as it arrives: held back with a result for Holo, or run.
     private func dispatch(_ call: HoloClient.ToolCall, _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         let frame = c.frame
         if !steering.isEmpty { turn.outputs.append("Not done: the user just spoke. Read their words first."); return .next }

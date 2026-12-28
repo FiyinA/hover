@@ -377,7 +377,12 @@ public final class HoloClient: @unchecked Sendable {
                         HServer.leaveEurope()  // from the next request on: this answer has begun
                     }
                     for event in parser.feed(line) { continuation.yield(event) }
-                    if let failure = parser.failure { throw failure }
+                    if let failure = parser.failure, !parser.handedOut {
+                        // As if the server had answered with it. On H's servers, only a rate limit: after another error the reply is empty,
+                        // and Hover asks again.
+                        if own { throw failure }
+                        if case .rateLimited = failure { throw failure }
+                    }
                     if parser.finished { break }
                 }
                 for event in parser.finish() { continuation.yield(event) }
@@ -416,6 +421,8 @@ public struct HoloStreamParser {
     public private(set) var finished = false
     /// The server failed after it had begun to answer (out of memory, a prompt too long): it says so in the stream.
     private(set) var failure: HoloClient.HoloError?
+    /// A whole call is out: the task goes on with it, whatever happens to the rest of the response.
+    var handedOut: Bool { calls.values.contains(where: \.emitted) }
 
     public init() {}
 
@@ -427,9 +434,8 @@ public struct HoloStreamParser {
         guard let data = payload.data(using: .utf8),
             let chunk = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
-        if let error = chunk["error"], !(error is NSNull) {
-            let code = (error as? [String: Any])?["code"] as? Int
-            failure = .http(code.flatMap { (400..<500).contains($0) ? $0 : nil } ?? 400, (error as? String) ?? HoloClient.errorMessage(payload))
+        if let error = chunk["error"], !Self.isNothing(error) {
+            failure = Self.failure(error, message: (error as? String) ?? HoloClient.errorMessage(payload))
             return []
         }
         var out: [HoloClient.Event] = []
@@ -465,6 +471,32 @@ public struct HoloStreamParser {
             }
         }
         return out
+    }
+
+    /// The error an HTTP answer would have been. Without a code, or when the prompt is too long, which servers also call their own fault
+    /// (500), it is about the request: asking again changes nothing, and the user reads what the server says.
+    private static func failure(_ error: Any, message: String) -> HoloClient.HoloError {
+        let fields = error as? [String: Any] ?? [:]
+        let code = fields["code"] as? Int ?? (fields["code"] as? String).flatMap(Int.init)
+        func says(_ pattern: String, _ texts: [String]) -> Bool {
+            texts.contains { $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        if code == 429 || says("rate.?limit", ["code", "type"].compactMap { fields[$0] as? String }) { return .rateLimited(retryAfter: nil, message) }
+        guard let code, (400..<600).contains(code), !(code >= 500 && says(#"context (?:size|length|window)|too long|too many tokens"#, [message])) else {
+            return .http(400, message)
+        }
+        return .http(code, message)
+    }
+
+    /// `{}`, `""`, `false`: some servers send the field with nothing in it.
+    private static func isNothing(_ value: Any) -> Bool {
+        switch value {
+        case let text as String: return text.allSatisfy(\.isWhitespace)
+        case let number as NSNumber: return number.intValue == 0
+        case let fields as [String: Any]: return fields.values.allSatisfy(isNothing)
+        case let list as [Any]: return list.allSatisfy(isNothing)
+        default: return value is NSNull
+        }
     }
 
     /// End of stream: hand out calls whose arguments never closed cleanly, then `done`.
