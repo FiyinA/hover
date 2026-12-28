@@ -129,6 +129,8 @@ import DiveKit
                 self.confirm.close()
                 self.companion.hide()
                 if self.question { self.question = false; self.answerBubble.dismiss() }
+                // Answered with a button or by voice: the field was open for the reply, and would take the keys of the action.
+                if self.orb.typing { self.orb.fold() }
                 self.hover(is: .working)
                 return
             }
