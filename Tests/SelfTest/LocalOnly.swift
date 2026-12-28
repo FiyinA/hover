@@ -80,7 +80,8 @@ import Foundation
         for model in ["my-model", HoloModels.main] {
             check(OwnServer.use(URL(string: server)!, key: "", model: model) && Preferences.model == model, "the server and its model are kept")
             for (status, expected) in [
-                (nil, "does not answer"), (503, "has a problem"), (404, "answered 404: simulated"), (401, "refused the key"), (200, "answered"),
+                (nil, "does not answer"), (500, "has a problem: simulated"), (503, "Wait a moment"), (404, "answered 404: simulated"),
+                (401, "refused the key"), (200, "answered"),
             ] as [(Int?, String)] {
                 SimulatedServer.status = status
                 _ = SimulatedServer.asked()

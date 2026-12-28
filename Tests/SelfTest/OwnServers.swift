@@ -4,6 +4,9 @@ import Foundation
 /// Streams `replies`, one for each call, and notes which key came to which server.
 private final class StreamingServer: URLProtocol {
     nonisolated(unsafe) static var replies: [String] = []
+    /// The connection is lost after each reply.
+    nonisolated(unsafe) static var lost = false
+    nonisolated(unsafe) static var status = 200
     nonisolated(unsafe) private static var seen: [String] = []
     private static let lock = NSLock()
     /// "host key" of each request since the last call.
@@ -24,10 +27,10 @@ private final class StreamingServer: URLProtocol {
             // The warm-up only lists the models.
             return request.httpMethod == "POST" && !Self.replies.isEmpty ? Self.replies.removeFirst() : #"{"data":[{"id":"my-model"}]}"#
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.utf8))
-        client?.urlProtocolDidFinishLoading(self)
+        if Self.lost { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) } else { client?.urlProtocolDidFinishLoading(self) }
     }
 }
 
@@ -40,6 +43,7 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
 // MARK: one's own server: its key, and the errors it sends inside its answer
 @MainActor func ownServerChecks() async {
     keyChecks()
+    await listChecks()
     guard !HoloClient.isSelfHosted, Credentials.value(OwnServer.keyName) == nil, Credentials.value("HOLO_BASE_URL") == nil else { return }
     let model = Preferences.model
     defer {
@@ -54,8 +58,98 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
     check(onH.kept == onH.before && here.kept < 35 && here.mark == here.kept, "a spoken request keeps what one's own server takes: \(here), on H \(onH)")
     await refusalChecks()
     await streamErrorChecks(own: true)
+    await cutAnswerChecks()
+    await troubleChecks()
     await slowReadingChecks()
     await sentKeyChecks()
+}
+
+/// A server that stops in the middle of its answer, out of memory for instance: what came before is not the answer. macOS says nothing
+/// when the connection closes, except when the server had given a length.
+@MainActor private func cutAnswerChecks() async {
+    let agent = Agent()
+    _ = agent.connect("hk-test", protocols: [StreamingServer.self])
+    agent.settings.thinking = "task"
+    let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0)
+    let whole = "data: " + called("answer", "The total is 42.") + "\n\n", half = whole.replacingOccurrences(of: #"tal is 42.\"}"#, with: "")
+    let words = "data: " + #"{"choices":[{"delta":{"content":"The total is 4"}}]}"# + "\n\n"
+    for (what, reply, lost, answered) in [
+        ("words", words, false, false), ("words, and macOS says it", words, true, false), ("half a call", half, false, false), ("nothing", "", false, false),
+        ("a whole call", whole, false, true),
+    ] {
+        (StreamingServer.replies, StreamingServer.lost) = ([reply], lost)
+        defer { StreamingServer.lost = false }
+        let outcome = await agent.workLoop("What is the total?", gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: []))
+        switch outcome {
+        case .answered("The total is 42."): check(answered, "a cut after \(what)")
+        case .failed(let why): check(!answered && why.contains("stopped before the end of its answer"), "a cut after \(what): \(why)")
+        default: check(false, "a cut after \(what): \(outcome)")
+        }
+    }
+}
+
+/// What servers say of the same trouble, and what the user reads: one sentence, with what to do.
+@MainActor private func troubleChecks() async {
+    for (status, words, expected) in [
+        (503, "Loading model", "Wait a moment"),
+        (500, "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj", "cannot read images"),
+        (400, "At most 0 image(s) may be provided in one prompt.", "cannot read images"),
+        (400, "my-model is not a multimodal model", "cannot read images"),
+        (404, "Only 'text' content type is supported.", "cannot read images"),
+        (400, "Model does not support images. Please use a model that does.", "cannot read images"),
+        (400, "This model doesn't support vision", "cannot read images"),
+        (400, "request (33012 tokens) exceeds the available context size (8192 tokens), try increasing it", "32,768 tokens or more"),
+        (400, "This model's maximum context length is 8192 tokens. However, your prompt contains 9000 input tokens.", "32,768 tokens or more"),
+        (400, "The decoder prompt (length 9000) is longer than the maximum model length of 8192.", "32,768 tokens or more"),
+        (400, "At most 2 image(s) may be provided in one prompt.", "answered 400: At most 2 image(s)"),
+        (404, "The model `my-model` does not exist.", "Check its address and its model"), (405, "", "Check its address and its model"),
+        (500, "CUDA out of memory.", "has a problem: CUDA out of memory. Look at its log"), (500, "", "has a problem. Look at its log"),
+    ] {
+        let said = Agent.describe(HoloClient.HoloError.http(status, words)), french = Phrases.inFrench(said)
+        check(said.contains(expected), "\(status) “\(words)”: \(said)")
+        check(french != said || status == 400 && expected.contains("400"), "in French: \(french)")
+    }
+    // Some servers call a long prompt their own fault: Hover asks again with less, as after a 400.
+    (StreamingServer.replies, StreamingServer.status) = ([#"{"error":{"message":"the request exceeds the available context size"}}"#], 500)
+    defer { StreamingServer.status = 200 }
+    let client = HoloClient(apiKey: "hk-test", protocols: [StreamingServer.self])
+    var code = 0
+    do { for try await _ in client.stream(messages: [.user("Hello")], tools: [], options: .init()) {} } catch HoloClient.HoloError.http(let refused, _) {
+        code = refused
+    } catch {}
+    check(code == 400, "a 500 about the context is about the request: \(code)")
+    check(HoloClient.errorMessage("<!DOCTYPE html><html><head><title>404</title>") == "", "a web page is not what a server says")
+}
+
+/// What the setup makes of a server, from its list of models and, without one, from the model the user named.
+private func listChecks() async {
+    let url = URL(string: "http://127.0.0.1:8000/v1")!, page = "<!DOCTYPE html><title>A site</title>"
+    let list = #"{"data":[{"id":"holo"}]}"#, none = #"{"object":"list","data":[]}"#, no = #"{"detail":"Not Found"}"#
+    // Nothing said in 16 tokens: a model that reasons.
+    let spoke = #"{"choices":[{"message":{"content":null},"finish_reason":"length"}]}"#
+    typealias Reply = (code: Int, body: String)
+    for (what, listed, chat, name, expected) in [
+        ("a list", (200, list), nil, "", .models(["holo"])), ("a list, whatever was typed", (200, list), nil, "mine", .models(["holo"])),
+        ("no list", (404, no), nil, "", .unlisted), ("no list, GET refused", (405, ""), nil, "", .unlisted), ("an empty list", (200, none), nil, "", .unlisted),
+        ("a web page", (200, page), nil, "", .unlisted), ("no list, a name", (404, no), (200, spoke), "mine", .models(["mine"])),
+        ("an empty list, a name", (200, none), (200, spoke), "mine", .models(["mine"])),
+        ("a wrong name", (404, no), (404, #"{"error":{"message":"No such model"}}"#), "mine", .failed("The server answered 404: No such model")),
+        ("another site", (200, page), (200, page), "mine", .failed("This is not the address of a model server.")),
+        ("another site, POST refused", (200, page), (405, page), "mine", .failed("The server answered 405. Check its address.")),
+        ("a wrong key", (404, no), (401, ""), "mine", .failed("The server refused the key.")),
+        ("still loading", (503, ""), nil, "", .failed("The server is still loading its model. Wait a moment, then connect again.")),
+    ] as [(String, Reply, Reply?, String, OwnServer.Answer)] {
+        var asked: [String] = []
+        let answer = await OwnServer.models(at: url, key: "k", named: name) { request in
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            asked.append(request.url!.lastPathComponent + (body.map { " \($0["model"] ?? "") \($0["max_tokens"] ?? "")" } ?? ""))
+            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer k", let reply = body == nil ? listed : chat else {
+                throw URLError(.badServerResponse)
+            }
+            return (Data(reply.body.utf8), HTTPURLResponse(url: request.url!, statusCode: reply.code, httpVersion: nil, headerFields: nil)!)
+        }
+        check(answer == expected && asked == ["models"] + (chat == nil ? [] : ["completions mine 16"]), "\(what): \(answer), \(asked)")
+    }
 }
 
 /// Which key a server gets, from what the Vault, the environment and `.env.holo` hold.

@@ -4815,15 +4815,28 @@ import ImageIO
     /// The same on the user's own server. No fallback there: Hover says so.
     private static func describeOwnServer(_ error: Error) -> String {
         if case HoloClient.HoloError.http(let code, let message) = error {
+            let words = message.trimmingCharacters(in: .whitespacesAndNewlines.union(["."])), said = words.isEmpty ? "." : ": \(words)."
+            if OwnServer.isBlind(message) {
+                return "The model on your server cannot read images, so Hover cannot see the screen. Use one that can. "
+                    + "With llama.cpp, give its --mmproj file too."
+            }
+            if OwnServer.lacksRoom(message) { return "The context of your model server is too small. Start it with 32,768 tokens or more. It said\(said)" }
             switch code {
             case 401, 403: return "Your model server refused the key. Nothing was sent anywhere else."
-            case 500...599: return "Your model server has a problem. Nothing was sent anywhere else."
-            default: return "Your model server answered \(code)" + (message.isEmpty ? "." : ": \(message)")
+            case 404, 405: return "Your model server answered \(code)\(said) Check its address and its model in the Vault."
+            case 503: return "Your model server is still loading its model, or is busy. Wait a moment, then ask again. Nothing was sent anywhere else."
+            case 500...599: return "Your model server has a problem\(said) Look at its log, then ask again. Nothing was sent anywhere else."
+            default: return "Your model server answered \(code)\(said)"
             }
         }
         if OwnServer.isBlockedHTTP(error) { return OwnServer.blockedHTTP }
         if (error as? URLError)?.code == .timedOut { return "Your model server took too long to answer. Nothing was sent anywhere else." }
-        if error is URLError { return "Your model server does not answer. Check that it is running. Nothing was sent anywhere else." }
+        if (error as? URLError)?.code == .networkConnectionLost {
+            return "Your model server stopped before the end of its answer. Look at its log, then ask again. Nothing was sent anywhere else."
+        }
+        if error is URLError {
+            return "Your model server does not answer. Check that it is running, and its address in the Vault. Nothing was sent anywhere else."
+        }
         return error.localizedDescription
     }
 

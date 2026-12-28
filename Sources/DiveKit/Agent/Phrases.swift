@@ -131,13 +131,19 @@ import Foundation
         Agent.slowOwnModel: "Votre serveur de modèle y travaille encore…",
         "Your model server refused the key. Nothing was sent anywhere else.":
             "Votre serveur de modèle a refusé la clé. Rien n’a été envoyé ailleurs.",
-        "Your model server has a problem. Nothing was sent anywhere else.": "Votre serveur de modèle a un problème. Rien n’a été envoyé ailleurs.",
+        "The model on your server cannot read images, so Hover cannot see the screen. Use one that can. With llama.cpp, give its --mmproj file too.":
+            "Le modèle de votre serveur ne lit pas les images : Hover ne peut pas voir l’écran. Prenez-en un qui les lit. "
+            + "Avec llama.cpp, donnez aussi son fichier --mmproj.",
+        "Your model server is still loading its model, or is busy. Wait a moment, then ask again. Nothing was sent anywhere else.":
+            "Votre serveur de modèle charge encore son modèle, ou est occupé. Attendez un instant, puis redemandez. Rien n’a été envoyé ailleurs.",
+        "Your model server stopped before the end of its answer. Look at its log, then ask again. Nothing was sent anywhere else.":
+            "Votre serveur de modèle s’est arrêté avant la fin de sa réponse. Regardez son journal, puis redemandez. Rien n’a été envoyé ailleurs.",
         "Your model server took too long to answer. Nothing was sent anywhere else.":
             "Votre serveur de modèle a mis trop de temps à répondre. Rien n’a été envoyé ailleurs.",
         "macOS blocks http to a domain name. Use https, or the server’s IP address.":
             "macOS bloque http vers un nom de domaine. Utilisez https, ou l’adresse IP du serveur.",
-        "Your model server does not answer. Check that it is running. Nothing was sent anywhere else.":
-            "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé. Rien n’a été envoyé ailleurs.",
+        "Your model server does not answer. Check that it is running, and its address in the Vault. Nothing was sent anywhere else.":
+            "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé, et son adresse dans le Vault. Rien n’a été envoyé ailleurs.",
         "Can’t reach H’s server. Check your connection and try again.": "Le serveur de H est injoignable. Vérifiez votre connexion et réessayez.",
         "Open the Vault and sign in with H to continue.": "Ouvrez le Vault et connectez-vous avec H pour continuer.",
         "Accessibility is off for Hover. Turn it on in System Settings › Privacy & Security › Accessibility.":
@@ -150,6 +156,18 @@ import Foundation
     /// Sentences with something in them: the whole text must match.
     private nonisolated static let forms: [(String, String)] = [
         (#"Stopped after (\d+) steps\."#, "Arrêté après $1 étapes."),
+        (
+            #"Your model server has a problem((?:: [\s\S]+)?\.) Look at its log, then ask again\. Nothing was sent anywhere else\."#,
+            "Votre serveur de modèle a un problème$1 Regardez son journal, puis redemandez. Rien n’a été envoyé ailleurs."
+        ),
+        (
+            #"Your model server answered (\d+(?:: [\s\S]+)?\.) Check its address and its model in the Vault\."#,
+            "Votre serveur de modèle a répondu $1 Vérifiez son adresse et son modèle dans le Vault."
+        ),
+        (
+            #"The context of your model server is too small\. Start it with 32,768 tokens or more\. It said: ([\s\S]+)"#,
+            "Le contexte de votre serveur de modèle est trop petit. Lancez-le avec 32 768 tokens ou plus. Il a dit : $1"
+        ),
         (#"I was going round in circles \(([\s\S]+)\)\. Tell me another way to do it\."#, "Je tournais en rond ($1). Dites-moi comment faire autrement."),
         (
             #"I clicked “([\s\S]+)” and nothing happened\. Its controls may be hidden\."#,
