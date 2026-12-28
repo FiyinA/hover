@@ -195,7 +195,7 @@ import Foundation
     check(
         [
             HumanCheck.tooLong, HumanCheck.tooMany, Agent.languageUnanswered, Agent.unconfirmed("", stopped: true, warning: nil),
-            Agent.describe(URLError(.timedOut)),
+            Agent.describe(URLError(.timedOut)), "goes on when you let go · Esc twice stops", "I couldn't answer that just now.",
         ]
         .allSatisfy { Phrases.inFrench($0) != $0 }, "every sentence of the task has its French")
     Phrases.follow("Open the calendar")

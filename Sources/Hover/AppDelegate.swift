@@ -65,7 +65,8 @@ import DiveKit
                 self.conversation.answered(question, answer)
                 self.orb.update(self.conversation)
             case .leftAlone(let left): self.leaveAlone(left)
-            case .failed: self.answerBubble.update("I couldn't answer that just now.", final: true, aside: true)
+            case .failed: self.answerBubble.update(Phrases.shown("I couldn't answer that just now."), final: true, aside: true)
+            case .dropped: if self.answerBubble.isPreviewing, self.answerBubble.aside { self.answerBubble.dismiss() }
             }
         }
         answerBubble.onWritten = { [weak self] in self?.openForReply() }
@@ -129,6 +130,8 @@ import DiveKit
                 self.confirm.close()
                 self.companion.hide()
                 if self.question { self.question = false; self.answerBubble.dismiss() }
+                // Answered with a button or by voice: the field was open for the reply, and would take the keys of the action.
+                if self.orb.typing { self.orb.fold() }
                 self.hover(is: .working)
                 return
             }
@@ -399,6 +402,10 @@ import DiveKit
         "Stopped from the Dock": "Stopped from the Dock.",
         "Stopped from the menu": "Stopped from the menu.", "Stopped with the button": "You pressed Stop.", "Stopped": "You said stop.",
         "Blocked or interrupted by user input.": "You took the mouse or the keyboard.",
+        "Spoken input changed": "You changed the spoken language.",
+        "Background mode changed": "You turned work in the background on or off.",
+        "The model server changed": "You changed the model server.",
+        "Background task stopped because you switched to the selected app.": "You switched to the app of the background task.",
     ]
 
     /// A question asked by keyboard is answered by keyboard: the field opens again, under the question itself.
@@ -550,6 +557,8 @@ import DiveKit
             question = ReplyPolicy.asksBack(answer)
             // The open list already shows an answer.
             if orb.listed, !question { answerBubble.dismiss() } else { answerBubble.update(answer, final: true, stays: question) }
+            // Closed while it was being written: no question is on screen, and nothing would ever say that it is written.
+            if question, answerBubble.isFree { question = false }
             taskStartedAt = nil
             if live { orb.say(nil); orb.state = .done; orb.ink = .iris }
             // A typed request: the field opens once the question is written, and the sphere waits until then.
