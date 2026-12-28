@@ -930,12 +930,15 @@ import ImageIO
         busy = true
         let outcome = await work(text, gen: gen, start: t0, gate: nil)
         guard isCurrent(gen) else { return }
-        if case .aborted = outcome { endedAt = nil } else { endedAt = ProcessInfo.processInfo.systemUptime }
+        busy = false
+        let late = takeLateWords()
+        if case .aborted = outcome { endedAt = nil } else { joinAsides(); endedAt = ProcessInfo.processInfo.systemUptime }
         switch outcome {
         case .answered(let a): emit(gen, replyPolicy.completion(a))
         case .failed(let m): fail(gen, m)
-        case .aborted: break
+        case .aborted: return
         }
+        if let late { steer(late) }
     }
 
     private static let speechUnanswered =
@@ -1457,6 +1460,7 @@ import ImageIO
             }
             if self.gate === gate { self.gate = nil }
             self.busy = false
+            let late = self.takeLateWords()
             if case .aborted = outcome {
                 self.asides.removeAll()
             } else {
@@ -1481,8 +1485,16 @@ import ImageIO
                 self.emit(gen, .listening)
             case .aborted:
                 if self.messages.count > mark { self.messages.removeSubrange(mark...) }
+                return
             }
+            if let late { self.steer(late) }
         }
+    }
+
+    /// Words sent to a task after its last look at them (while the pointer went back to its place): a request of their own.
+    private func takeLateWords() -> String? {
+        defer { steering.removeAll() }
+        return steering.isEmpty ? nil : steering.joined(separator: " ")
     }
 
     // MARK: the work loop
@@ -2069,6 +2081,11 @@ import ImageIO
             Self.appendRound(
                 to: &messages, content: turn.content, calls: turn.calls, outputs: turn.outputs,
                 reasoning: reasons ? turn.reasoning : "")
+            if turn.answer != nil, !steering.isEmpty {
+                // They spoke while Holo was answering: the task is not over.
+                notes.append(takeSteering(&run))
+                continue
+            }
             if let answer = turn.answer {
                 // Hover did nothing but reply ("I can't write that"): the user has nothing else to see.
                 if run.step == 1, turn.calls.count == 1 { replyPolicy.showAnswer() }
