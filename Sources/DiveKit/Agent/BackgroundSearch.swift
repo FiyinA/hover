@@ -1,0 +1,80 @@
+import ApplicationServices
+import Foundation
+
+/// cmd+f in a web page, in the background. The browser's own search bar does not open there, and Holo then scrolled up and down until its
+/// time was over. So the words that follow are looked for in the page itself, and the first place that has them is brought into view.
+struct PageSearch {
+    var words = "", found: [PageElement] = [], at = 0
+    /// Nothing but the words was sent yet: a first return stays at the first place, as "write, then submit" means that one.
+    var isNew = true
+
+    static let ready = "the search of the page is open: write the words to find"
+    static let nowhere = "found nowhere: "
+    /// Said when the whole page was read.
+    static let whole = " is not in the page as it is loaded now"
+
+    /// `names`: the places that have the words, in the order of the page.
+    static func note(_ words: String, names: [String], at: Int, cut: Bool, seen: Bool = true) -> String {
+        func short(_ s: String) -> String { "“" + (s.count > 60 ? s.prefix(60) + "…" : s) + "”" }
+        guard names.indices.contains(at) else {
+            return nowhere + short(words) + (cut ? " is not in the part of the page that was read, which is too long" : whole)
+                + ". Check the spelling. Some pages load more at their end."
+        }
+        let place = short(names[at]) + (seen ? " is now in view" : " is in the page, but did not come into view: scroll to it")
+        guard names.count > 1 else { return "found: " + place + ", the only place with " + short(words) }
+        let others = names.enumerated().filter { $0.offset != at }.prefix(5).map { short($0.element) }
+        return "found: " + place + ", place \(at + 1) of \(names.count) with " + short(words) + ". Others: " + others.joined(separator: ", ")
+            + (names.count > 6 ? "…" : "") + ". Return goes to the next one"
+    }
+}
+
+extension Executor {
+    /// Nil: this command is not for the search of a page.
+    func searchInPage(_ command: Command, target: BackgroundTarget) async throws -> String? {
+        switch command {
+        case .press(let keys, _) where keys.count == 2 && keys[1] == "f" && KeyMap.modifier(keys[0])?.flag == .maskCommand:
+            guard Browser.isBrowser(target.name) else { return nil }
+            backgroundSearch = PageSearch()
+            return PageSearch.ready
+        case .type(let text), .typeReplacing(let text), .typeAppending(let text):
+            guard backgroundSearch != nil else { return nil }
+            let words = text.trimmingCharacters(in: .whitespacesAndNewlines), pid = target.pid
+            guard !words.isEmpty else { return PageSearch.ready }
+            guard let page = await Task.detached(priority: .userInitiated, operation: { PageElements.read(pid: pid, seconds: 4) }).value else {
+                backgroundSearch = nil
+                throw InputError("This page cannot be searched in the background. Scroll to its end instead.")
+            }
+            try Task.checkCancellation()
+            // A link and the text inside it are one place.
+            var found: [PageElement] = []
+            for e in page.elements where e.says(words) && !(e.role == "text" && found.last?.name == e.name) { found.append(e) }
+            backgroundSearch = PageSearch(words: words, found: found)
+            return await showFound(cut: page.cut, target: target)
+        case .press(let keys, let count):
+            guard var search = backgroundSearch, !search.words.isEmpty else { return nil }
+            if keys == ["escape"] || keys == ["esc"] {
+                backgroundSearch = nil
+                return "the search is closed"
+            }
+            guard keys == ["return"] || keys == ["enter"] || (keys.count == 2 && keys[1] == "g") else { return nil }
+            if !search.found.isEmpty { search.at = (search.at + (search.isNew ? count - 1 : count)) % search.found.count }
+            search.isNew = false
+            backgroundSearch = search
+            return await showFound(cut: false, target: target)
+        default: return nil
+        }
+    }
+
+    private func showFound(cut: Bool, target: BackgroundTarget) async -> String? {
+        guard let search = backgroundSearch else { return nil }
+        var seen = true
+        if search.found.indices.contains(search.at) {
+            let place = await PageElements.reveal(search.found[search.at])
+            let app = AXUIElementCreateApplication(target.pid)
+            AXUIElementSetMessagingTimeout(app, AXTarget.timeout)
+            if let window = AXRead.node(app, kAXFocusedWindowAttribute).flatMap(AXRead.rect) { seen = place.map { window.intersects($0) } ?? false }
+        }
+        log?.event("pageSearch", ["found": search.found.count, "at": search.at, "seen": seen])
+        return PageSearch.note(search.words, names: search.found.map { $0.name.isEmpty ? $0.value ?? "" : $0.name }, at: search.at, cut: cut, seen: seen)
+    }
+}

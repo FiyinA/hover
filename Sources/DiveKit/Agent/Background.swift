@@ -279,6 +279,11 @@ extension Executor {
         case .type, .typeReplacing, .typeAppending: break
         default: backgroundField = nil; backgroundList = nil
         }
+        if let note = try await searchInPage(command, target: target) { return note }
+        switch command {
+        case .press, .scroll, .scrollBy, .move, .moveBy, .type, .typeReplacing, .typeAppending: break
+        default: backgroundSearch = nil
+        }
         switch command {
         case .open(let name):
             guard let url = AppLauncher.resolve(name) else { throw InputError("No installed app matches \"\(name)\".") }

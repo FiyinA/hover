@@ -55,6 +55,8 @@ public enum InkEvent: Sendable {
     var backgroundField: AXElement?
     /// The list of choices the last background click read: the text that follows picks one. No choices: a button of the page.
     var backgroundList: (element: AXElement, choices: [String]?)?
+    /// The search of a page that cmd+f opened: the words that follow are looked for in the page.
+    var backgroundSearch: PageSearch?
     /// Recently executed lines, for the "Confirmed commands" context.
     public private(set) var confirmed: [String] = []
 
@@ -391,7 +393,8 @@ public enum InkEvent: Sendable {
     }
 
     public func reset() {
-        confirmed.removeAll(); focus = nil; userInterrupted = false; openedTab = false; background = nil; backgroundField = nil; backgroundList = nil
+        confirmed.removeAll(); focus = nil; userInterrupted = false; openedTab = false; background = nil; backgroundField = nil; backgroundList = nil;
+        backgroundSearch = nil
         refusal = nil
         pageClick = nil; lastUnread = nil
         clipboard.reset(); mayPaste = false; confirmedPaste = nil

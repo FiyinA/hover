@@ -82,6 +82,19 @@ import Foundation
             check(Agent.onlyLooks(lines, notes: [], searching: &searching) == looks, "\(looks ? "only looks" : "does something"): \(lines)")
         }
         check(Agent.onlyLooks(["click 500,470"], notes: [Executor.noControl + "; a click was sent"], searching: &searching), "a click on nothing")
+        // cmd+f in a page, behind: Hover looks for the words itself.
+        check(Agent.onlyLooks(["press cmd+f", "replacetext Dalia", "press return"], notes: [], searching: &searching), "a search written as a replacement")
+        let one = PageSearch.note("Dalia", names: ["Dalia Ivers"], at: 0, cut: false),
+            many = PageSearch.note("Dal", names: ["Dalia", "Dale"], at: 1, cut: false)
+        check(one == "found: “Dalia Ivers” is now in view, the only place with “Dalia”", "one place: \(one)")
+        check(many == "found: “Dale” is now in view, place 2 of 2 with “Dal”. Others: “Dalia”. Return goes to the next one", "two places: \(many)")
+        check(PageSearch.note("Dalia", names: ["Dalia"], at: 0, cut: false, seen: false).contains("did not come into view"), "found, not shown")
+        let none = PageSearch.note("Dalia", names: [], at: 0, cut: false)
+        check(
+            none.hasPrefix(PageSearch.nowhere) && Agent.goesOn(["scrolled 533 pt; there is more", none]) == false, "nowhere in the page: the answer can say so")
+        check(Agent.goesOn([PageSearch.note("Dalia", names: [], at: 0, cut: true)]) == nil, "a page too long to read proves nothing")
+        let row = PageElement(ref: AXUIElementCreateSystemWide(), role: "text", name: "Dalia Ivérs")
+        check(row.says("dalia ivers") && !row.says("text") && !row.says("ivers dalia"), "the words of the page, not its kinds of elements")
         // Letters typed after a shortcut carry no modifier. The shortcut goes to this process alone.
         for down in [true, false] {
             let shortcut = CGEvent(keyboardEventSource: ProcessInput.source, virtualKey: 3, keyDown: down)

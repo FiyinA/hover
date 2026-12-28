@@ -29,6 +29,8 @@ struct PageElement: @unchecked Sendable {
         let text = Self.fold([role, name, value ?? "", url ?? ""].joined(separator: " "))
         return words.allSatisfy { text.contains($0) }
     }
+    /// The words, together, are in its name or in what it holds.
+    func says(_ words: String) -> Bool { [name, value ?? ""].contains { Self.fold($0).contains(Self.fold(words)) } }
     private static func fold(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased() }
 }
 

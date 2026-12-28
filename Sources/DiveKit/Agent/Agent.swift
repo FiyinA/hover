@@ -3597,13 +3597,14 @@ import ImageIO
             case "press return", "press cmd+g": looks = looks && searching
             default:
                 if line.hasPrefix("move ") || line.hasPrefix("scroll ") || line.hasPrefix("wait ") { continue }
-                looks = looks && searching && line.hasPrefix("type ")
+                looks = looks && searching && ["type ", "replacetext ", "appendtext "].contains(where: line.hasPrefix)
             }
         }
         return looks
     }
     /// What a background scroll says of the rest. Nil when it says nothing of it.
     nonisolated static func goesOn(_ notes: [String]) -> Bool? {
+        if let last = notes.last, last.hasPrefix(PageSearch.nowhere), last.contains(PageSearch.whole) { return false }
         guard let last = notes.last(where: { $0.hasPrefix("scrolled ") }) else { return nil }
         return last.hasSuffix("there is more") ? true : last.hasSuffix("the end") ? false : nil
     }

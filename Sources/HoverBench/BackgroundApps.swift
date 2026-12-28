@@ -71,6 +71,8 @@ private func pageCheck() async -> [String: Any]? {
     let process = Process()
     let status: URL
     private(set) var typed = ""
+    /// The state of the window when the letters typed no longer arrived in it.
+    private(set) var stalled: String?
     private var typing: Task<Void, Never>?
 
     init(_ fixture: URL, page: URL, out: URL, frame: CGRect) throws {
@@ -105,6 +107,13 @@ private func pageCheck() async -> [String: Any]? {
                         e?.post(tap: .cghidEventTap)
                     }
                     typed += letter
+                    // Letters are read back within half a second: later, they went elsewhere, or the window has stopped.
+                    if stalled == nil, typed.count % 5 == 0, let state = String(data: (try? Data(contentsOf: status)) ?? Data(), encoding: .utf8),
+                        let held = text, typed.count - held.count > 12
+                    {
+                        let age = (try? status.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow }
+                        stalled = String(format: "%d letters typed, %d there, read %.1f s ago: ", typed.count, held.count, age ?? -1) + state.suffix(120)
+                    }
                 }
                 try? await Task.sleep(nanoseconds: 150_000_000)
             }
@@ -475,6 +484,7 @@ private func remove(_ made: [Made], _ marker: String) async {
             let seen = watch.appeared.sorted().joined(separator: ", ")
             print("    " + (seen.isEmpty ? "nothing appeared of \(c.unseen.joined(separator: ", "))" : "APPEARED on the screen: \(seen)"))
         }
+        if let stalled = desk.stalled { print("    letters missing: \(stalled)") }
         if let at = watch.frontAt {
             print(String(format: "    another app in front at %.2f s", at) + (watch.backAt.map { String(format: ", the user back at %.2f s", $0) } ?? ""))
         }
