@@ -369,8 +369,11 @@ extension ActionGate.Focus {
         "com.microsoft.teams", "org.whispersystems.signal-desktop", "com.facebook.archon", "com.google.Chat", "im.beeper",
     ]
     private static let searches =
-        #"\b(?:search|find|filter|spotlight|address|url|omnibox|go to|recherche[rz]?|rechercher|trouver|filtre[rz]?|adresse|chercher|buscar?|busqueda|filtrar|direccion"#
-        + #"|pesquisar?|procurar|endereco|cerca|ricerca|filtra|indirizzo|suche[n]?|suchen|filtern|zoek(?:en)?|adres|szukaj|wyszukaj|sok|sog|soge)\b|検索|검색|بحث|खोज"#
+        #"\b(?:search|find|filter|spotlight|omnibox|go to|recherche[rz]?|rechercher|trouver|filtre[rz]?|chercher|buscar?|busqueda|filtrar"#
+        + #"|pesquisar?|procurar|cerca|ricerca|filtra|suche[n]?|suchen|filtern|zoek(?:en)?|szukaj|wyszukaj|sok|sog|soge"#
+        + #"|(?:address|url|location) bar|barre d.adresses?|barra de direcciones|barra degli indirizzi|adress(?:leiste|zeile))\b|検索|검색|بحث|खोज"#
+    /// In a page, an address is somebody's: return shares, invites or subscribes.
+    private static let addresses = #"\b(?:address|url|adresse|direccion|endereco|indirizzo|adres)\b"#
     private static let messages =
         #"\b(?:messages?|chat|reply|replies|comments?|tweet|sms|write to|repondre|reponse|commentaires?|ecrire a|discussion|mensajes?|responder|comentarios?"#
         + #"|mensagem|mensagens|comentario|messaggi[oo]?|rispondi|commento|commenti|nachricht(?:en)?|antwort(?:en)?|kommentar[e]?|bericht(?:en)?|reactie|wiadomosc"#
@@ -390,7 +393,7 @@ extension ActionGate.Focus {
             if app == "com.apple.finder", !has(name, #"\b(?:search|recherche[rz]?)\b"#) { return .line }
         #endif
         if role == "AXSearchField" || subrole == "AXSearchField" || browser && !page { return .search }
-        if has(name, searches), !has(name, messages) { return .search }
+        if has(name, searches) || !page && has(name, addresses), !has(name, messages) { return .search }
         let assistant = has(ActionGate.fold(window) + " | " + name, assistants)
         if !assistant, LineBreak.kind(app: app, window: window, field: names) == .soft,
             has(name, messages) || app.map({ id in chats.contains(where: id.hasPrefix) }) == true

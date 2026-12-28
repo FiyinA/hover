@@ -117,6 +117,14 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
         kind("AXTextField", ["Rechercher un livre"]) == .search && kind("AXTextArea", ["Search"]) == .search && kind("AXTextField", ["検索"]) == .search,
         "searches by their names")
     for name in [
+        "Email address", "Adresse e-mail", "E-Mail-Adresse", "Dirección de correo electrónico", "Indirizzo email", "Enter wallet address", "Webhook URL",
+    ] {
+        check(kind("AXTextField", [name]) == .line, "return is judged in “\(name)” of a page")
+    }
+    check(
+        kind("AXTextField", ["Address and search bar"]) == .search && kind("AXTextField", ["Address"], app: "com.example.app", page: false) == .search,
+        "not in an address bar")
+    for name in [
         "Message #launch", "Write a comment", "Votre message", "Ajouter un commentaire", "Escribe un mensaje", "Nachricht schreiben", "Napisz wiadomość",
         "メッセージを入力",
     ] {
