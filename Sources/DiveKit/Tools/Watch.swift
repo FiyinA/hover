@@ -75,8 +75,25 @@ struct Watch: Equatable {
         String(
             s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars.filter(CharacterSet.alphanumerics.contains))
     }
-    /// The text, on one line or going on over the next ones.
-    static func holds(_ text: String, _ lines: [String]) -> Bool { plain(lines.joined()).contains(plain(text)) }
+    /// The text, on one line or going on over the next ones. It begins where a word does: "Done" is not in "abandoned", nor "10" in "100".
+    /// It may end before the word does: "Complete" is in "Completed".
+    static func holds(_ text: String, _ lines: [String]) -> Bool {
+        let sought = Array(plain(text).unicodeScalars), digits = CharacterSet.decimalDigits
+        var all: [Unicode.Scalar] = [], begins: [Bool] = [], last: Character?
+        for c in lines.joined(separator: "\n") {
+            let kept = plain(String(c)).unicodeScalars
+            // A word also begins at the capital of "ExportComplete". Chinese or Arabic letters have no case, and tell nothing of words.
+            let within = last.map { $0.isNumber ? c.isNumber : $0.isCased && c.isCased && !($0.isLowercase && c.isUppercase) } ?? false
+            for (i, scalar) in kept.enumerated() { all.append(scalar); begins.append(i == 0 && !within) }
+            last = c
+        }
+        guard !sought.isEmpty, all.count >= sought.count else { return false }
+        return (0...all.count - sought.count).contains { at in
+            let end = at + sought.count
+            guard begins[at], all[at..<end].elementsEqual(sought) else { return false }
+            return end == all.count || begins[end] || !digits.contains(sought[sought.count - 1]) || !digits.contains(all[end])
+        }
+    }
 
     /// How different two pictures of the zone are, from 0 to 1.
     static func difference(_ a: Pixels, _ b: Pixels) -> Double {
