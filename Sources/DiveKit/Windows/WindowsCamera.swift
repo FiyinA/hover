@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import CHoverWin
     import Foundation
 
@@ -9,7 +9,11 @@
             case denied, noCamera, noFrame
             public var errorDescription: String? {
                 switch self {
-                case .denied: return "Hover may not use the camera (Settings › Privacy & security › Camera, “Let desktop apps access your camera”)."
+                #if os(Linux)
+                    case .denied: return "This user may not use the camera. On most systems, being in the “video” group allows it."
+                #else
+                    case .denied: return "Hover may not use the camera (Settings › Privacy & security › Camera, “Let desktop apps access your camera”)."
+                #endif
                 case .noCamera: return "No camera found."
                 case .noFrame: return "The camera gave no picture. Another app may be using it."
                 }

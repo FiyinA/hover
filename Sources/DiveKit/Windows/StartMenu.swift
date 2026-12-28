@@ -1,9 +1,9 @@
-#if os(Windows)
+#if !os(macOS)
     import AppKit
     import CHoverWin
     import Foundation
 
-    /// What the Start menu offers: programs and store apps, under the names the user sees, in their language.
+    /// What the Start menu offers, or the list of apps of a Linux desktop: programs and store apps, under the names the user sees, in their language.
     enum StartMenu {
         struct App: Equatable {
             let name: String, id: String
@@ -30,22 +30,32 @@
             let list = AppScript.text(hv_apps()).split(separator: "\n").compactMap { line -> App? in
                 let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
                 guard parts.count == 3, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
-                // Help pages, websites and uninstallers are in the menu too.
-                let target = parts[2].lowercased()
-                if parts[1] == "Microsoft.Windows.Explorer" { return App(name: parts[0], id: parts[1], program: NSWorkspace.explorer) }
-                // Shortcuts to a folder open it with Explorer.
-                if target.hasSuffix("\\explorer.exe") { return nil }
-                // Some of Windows' own have a number for a target, and no program.
-                if target.hasPrefix("::{") { return App(name: parts[0], id: parts[1], program: "") }
-                guard target.isEmpty ? parts[1].contains("!") || !parts[1].lowercased().contains("://") : target.hasSuffix(".exe") || target.hasSuffix(".msc")
-                else {
-                    return nil
-                }
-                guard target.range(of: #"\\(unins\w*|uninstall\w*|setup)\.exe$"#, options: .regularExpression) == nil else { return nil }
+                #if os(Windows)
+                    // Help pages, websites and uninstallers are in the menu too.
+                    let target = parts[2].lowercased()
+                    if parts[1] == "Microsoft.Windows.Explorer" { return App(name: parts[0], id: parts[1], program: NSWorkspace.explorer) }
+                    // Shortcuts to a folder open it with Explorer.
+                    if target.hasSuffix("\\explorer.exe") { return nil }
+                    // Some of Windows' own have a number for a target, and no program.
+                    if target.hasPrefix("::{") { return App(name: parts[0], id: parts[1], program: "") }
+                    guard
+                        target.isEmpty ? parts[1].contains("!") || !parts[1].lowercased().contains("://") : target.hasSuffix(".exe") || target.hasSuffix(".msc")
+                    else {
+                        return nil
+                    }
+                    guard target.range(of: #"\\(unins\w*|uninstall\w*|setup)\.exe$"#, options: .regularExpression) == nil else { return nil }
+                #endif
                 return App(name: parts[0], id: parts[1], program: parts[2])
             }
-            lock.withLock { known = (now, list) }
-            return list
+            #if os(Linux)
+                // Several apps share a program that runs them all, such as Python: each goes by its own name.
+                let programs = Dictionary(grouping: list, by: \.program)
+                let named = list.map { programs[$0.program]!.count > 1 ? App(name: $0.name, id: $0.id, program: "") : $0 }
+            #else
+                let named = list
+            #endif
+            lock.withLock { known = (now, named) }
+            return named
         }
 
         static func app(_ url: URL) -> App? {
@@ -65,10 +75,12 @@
     extension AppLauncher {
         /// The names people say, and what they are called in a Start menu.
         private static let said: [String: [String]] = [
-            "chrome": ["googlechrome"], "edge": ["microsoftedge"], "finder": ["fileexplorer", "explorateurdefichiers", "explorer"],
-            "explorer": ["fileexplorer", "explorateurdefichiers"], "systemsettings": ["settings", "paramètres"], "control panel": ["panneaudeconfiguration"],
-            "textedit": ["notepad", "bloc-notes"], "calculator": ["calculatrice"], "notepad": ["bloc-notes"], "store": ["microsoftstore"],
-            "vscode": ["visualstudiocode"], "mail": ["outlook"], "terminal": ["windowsterminal"],
+            "chrome": ["googlechrome"], "edge": ["microsoftedge"], "finder": ["fileexplorer", "explorateurdefichiers", "explorer", "files", "fichiers"],
+            "explorer": ["fileexplorer", "explorateurdefichiers", "files", "fichiers"], "systemsettings": ["settings", "paramètres"],
+            "control panel": ["panneaudeconfiguration"],
+            "textedit": ["notepad", "bloc-notes", "texteditor", "éditeurdetexte"], "calculator": ["calculatrice"], "notepad": ["bloc-notes"],
+            "store": ["microsoftstore"],
+            "vscode": ["visualstudiocode"], "mail": ["outlook", "thunderbird", "evolution"], "terminal": ["windowsterminal", "console", "konsole", "xterm"],
         ]
 
         static func identifier(_ app: URL) -> String? {
@@ -121,7 +133,7 @@
             {
                 let id = Array(app.id.utf16) + [0]
                 let pid = await Task.detached { hv_app_open(id) }.value
-                guard pid >= 0 else { throw InputError("Windows could not open \(name).") }
+                guard pid >= 0 else { throw InputError(localWords("Windows could not open \(name).")) }
                 // A store app's window can belong to a host process; a program can hand over to one that was running.
                 let program = app.program
                 wanted = { front in

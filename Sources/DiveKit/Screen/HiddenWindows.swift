@@ -21,6 +21,10 @@ enum HiddenWindows {
 
     static func look() -> Look {
         var look = Look()
+        #if os(Linux)
+            // `hover-run` with `HOVER_AX` off: nothing tells one window from another, and hiding them all would leave nothing to act on.
+            guard accessibilityOn else { return look }
+        #endif
         var engines: [pid_t: Engine] = [:]
         for app in NSWorkspace.shared.runningApplications { engines[app.processIdentifier] = engine(app) }
         guard !engines.isEmpty else { return look }
@@ -127,7 +131,7 @@ enum HiddenWindows {
         guard !unreadable(list[0]), !unreadable(list[1]) else { return .hidden }
         let text = list.map { $0 as? String ?? "" }
         if Preferences.hidePrivateWindows, isPrivate(title: text[0]) { return .hidden }
-        #if os(Windows)
+        #if !os(macOS)
             if Preferences.hidePrivateWindows, PrivateWindows.mayBe(window, id: id) { return .hidden }
         #endif
         // Chrome and the browsers built on it give the page's address on the window itself.
@@ -228,7 +232,7 @@ enum HiddenWindows {
 
     /// The window server's number of an Accessibility window. No public call gives it; without it, browsers stay hidden.
     private static func id(of window: AXUIElement) -> CGWindowID? {
-        #if os(Windows)
+        #if !os(macOS)
             return AXWindowID(window)
         #else
             typealias Call = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError

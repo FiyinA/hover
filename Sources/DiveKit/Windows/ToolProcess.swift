@@ -1,19 +1,24 @@
-#if os(Windows)
+#if !os(macOS)
     import CHoverWin
     import Foundation
 
     extension ToolSandbox {
-        /// Nothing to do here: on Windows a small program of its own runs the tools (Sources/Windows/HoverSandbox).
+        /// Nothing to do here: on a PC a small program of its own runs the tools (Sources/Windows/HoverSandbox).
         public static func serveIfAsked() {}
 
         /// Beside Hover's own program.
         static var program: URL? {
-            let url = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("HoverSandbox.exe")
+            #if os(Linux)
+                let name = "HoverSandbox"
+            #else
+                let name = "HoverSandbox.exe"
+            #endif
+            let url = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(name)
             return url.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         }
     }
 
-    /// The program that runs one tool: in an AppContainer without capabilities, alone in its job.
+    /// The program that runs one tool: without any right: in an AppContainer on Windows, shut in by the kernel on Linux.
     final class ToolProcess: @unchecked Sendable {
         private let box: OpaquePointer
         private let using = DispatchGroup()
@@ -32,7 +37,7 @@
         }
 
         var isRunning: Bool { hv_sandbox_running(box) }
-        /// The job holds it to `Limits.memory` itself.
+        /// The system holds it to `Limits.memory` itself.
         var memory: UInt64 { 0 }
         func write(_ data: Data) {
             writing.withLock { data.withUnsafeBytes { _ = hv_sandbox_write(box, $0.bindMemory(to: UInt8.self).baseAddress, Int32($0.count)) } }

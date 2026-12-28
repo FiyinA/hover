@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import CHoverWin
     import Foundation
 
@@ -65,7 +65,7 @@
         }
     }
 
-    /// Smart Turn has no Windows model: a request that sounds unfinished is told by its words alone.
+    /// Smart Turn has no model for a PC: a request that sounds unfinished is told by its words alone.
     public final class SmartTurn: @unchecked Sendable {
         public static let shared = SmartTurn()
         public static var enabled: Bool { Preferences.smartTurn }
@@ -77,10 +77,15 @@
         public func finished(pcm: Data) -> Float? { nil }
     }
 
-    /// How Parakeet runs on Windows: through ONNX Runtime, on the processor.
+    /// How Parakeet runs on a PC: through ONNX Runtime, on the processor.
     extension Parakeet {
         static let parts = ["nemo128", "encoder-model.int8", "decoder_joint-model.int8"]
         static let vocabulary = "vocab.txt"
+        #if os(Linux)
+            private static let runtime = "libonnxruntime.so"
+        #else
+            private static let runtime = "onnxruntime.dll"
+        #endif
         static let directory = URL.applicationSupportDirectory.appendingPathComponent("Hover/Parakeet", isDirectory: true)
 
         static func home() -> URL? {
@@ -97,7 +102,7 @@
         }
 
         static func load() -> Network? {
-            guard let home = home(), let library = ProgramFolder.file("onnxruntime.dll"),
+            guard let home = home(), let library = ProgramFolder.file(runtime),
                 let text = try? String(contentsOf: home.appendingPathComponent(vocabulary), encoding: .utf8)
             else { return nil }
             let pieces = pieces(text)
@@ -141,7 +146,7 @@
         ]
     }
 
-    /// Windows shows no finger that lands on a touchpad to a program that listens: `touchPauses` "touch" pauses on movements, as usual.
+    /// Neither Windows nor Linux shows a finger that lands on a touchpad to a program that listens: `touchPauses` "touch" pauses on movements, as usual.
     @MainActor final class FingerTap {
         init?(landed: @escaping () -> Void) { return nil }
         static func lands(_ touches: [(phase: NSTouch.Phase, resting: Bool)]) -> Bool { touches.contains { $0.phase == .began && !$0.resting } }

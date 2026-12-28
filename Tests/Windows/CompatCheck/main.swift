@@ -3,7 +3,9 @@ import MacCompat
 import WinSDK
 
 // What the shared code relies on, checked against the real Windows: run it in a desktop session.
-SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))  // per monitor, version 2
+#if os(Windows)
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))  // per monitor, version 2
+#endif
 
 setvbuf(stdout, nil, _IONBF, 0)
 
@@ -101,8 +103,12 @@ func find(_ e: AXUIElement, _ depth: Int = 0, where fits: (AXUIElement) -> Bool)
 func key(_ code: CGKeyCode, _ down: Bool) { CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) }
 
 do {
-    let app = try await open("C:\\Windows\\System32\\notepad.exe")
-    check(NSWorkspace.shared.frontmostApplication == app && app.bundleIdentifier == "com.apple.TextEdit", "Notepad is in front: \(app.localizedName ?? "")")
+    #if os(Linux)
+        let app = try await open("/usr/bin/gedit"), known = app.bundleIdentifier != nil
+    #else
+        let app = try await open("C:\\Windows\\System32\\notepad.exe"), known = app.bundleIdentifier == "com.apple.TextEdit"
+    #endif
+    check(NSWorkspace.shared.frontmostApplication == app && known, "Notepad is in front: \(app.localizedName ?? "")")
     try await Task.sleep(nanoseconds: 1_500_000_000)
     let root = AXUIElementCreateApplication(app.processIdentifier)
     let windows = attribute(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
@@ -123,12 +129,7 @@ do {
             }
             try await Task.sleep(nanoseconds: 600_000_000)
         }
-        let front = GetForegroundWindow(), before = GetKeyboardLayout(GetWindowThreadProcessId(front, nil))
-        for (name, code) in [("French", "0000040C"), ("German", "00000407"), ("Swiss", "0000100C"), ("Spanish", "0000040A"), ("American", "00000409")] {
-            let layout = code.withCString(encodedAs: UTF16.self) { LoadKeyboardLayoutW($0, 0) }
-            PostMessageW(front, UINT(WM_INPUTLANGCHANGEREQUEST), 0, LPARAM(Int(bitPattern: layout)))
-            try await Task.sleep(nanoseconds: 400_000_000)
-            check(GetKeyboardLayout(GetWindowThreadProcessId(front, nil)) == layout, "\(name) keyboard in use")
+        func typed(on name: String) async throws {
             let all = "aaa BOOK qwertz azerty 1234 @#{[|\\~^`¨ êïñß «É» ;,:!?./§ user@example.com https://a.b/c?d=e&f=100% 你好 🎉 €"
             try await write(all)
             let got = attribute(field, kAXValueAttribute) as? String ?? ""
@@ -136,8 +137,31 @@ do {
             AXUIElementSetAttributeValue(field, kAXValueAttribute, "" as CFString)
             try await Task.sleep(nanoseconds: 200_000_000)
         }
-        PostMessageW(front, UINT(WM_INPUTLANGCHANGEREQUEST), 0, LPARAM(Int(bitPattern: before)))
-        try await Task.sleep(nanoseconds: 300_000_000)
+        #if os(Linux)
+            func use(_ layout: String) async throws {
+                let run = Process()
+                run.executableURL = URL(fileURLWithPath: "/usr/bin/setxkbmap")
+                run.arguments = [layout]
+                try run.run()
+                run.waitUntilExit()
+                try await Task.sleep(nanoseconds: 400_000_000)
+            }
+            for (name, code) in [("French", "fr"), ("German", "de"), ("Swiss", "ch"), ("Spanish", "es"), ("Russian", "ru"), ("American", "us")] {
+                try await use(code)
+                try await typed(on: name)
+            }
+        #else
+            let front = GetForegroundWindow(), before = GetKeyboardLayout(GetWindowThreadProcessId(front, nil))
+            for (name, code) in [("French", "0000040C"), ("German", "00000407"), ("Swiss", "0000100C"), ("Spanish", "0000040A"), ("American", "00000409")] {
+                let layout = code.withCString(encodedAs: UTF16.self) { LoadKeyboardLayoutW($0, 0) }
+                PostMessageW(front, UINT(WM_INPUTLANGCHANGEREQUEST), 0, LPARAM(Int(bitPattern: layout)))
+                try await Task.sleep(nanoseconds: 400_000_000)
+                check(GetKeyboardLayout(GetWindowThreadProcessId(front, nil)) == layout, "\(name) keyboard in use")
+                try await typed(on: name)
+            }
+            PostMessageW(front, UINT(WM_INPUTLANGCHANGEREQUEST), 0, LPARAM(Int(bitPattern: before)))
+            try await Task.sleep(nanoseconds: 300_000_000)
+        #endif
         let words = "Déjà vu — 你好 🎉 42 €"
         try await write(words)
         let read = attribute(field, kAXValueAttribute) as? String ?? ""
@@ -157,7 +181,9 @@ do {
             check(abs(now.x - target.x) <= 1 && abs(now.y - target.y) <= 1, "the pointer goes where it is sent: \(now) for \(target)")
             var hit: AXUIElement?
             let code = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(target.x), Float(target.y), &hit)
-            check(code == .success && hit.map { CFEqual($0, field) } == true, "and the text area is what is there")
+            check(
+                code == .success && hit.map { CFEqual($0, field) } == true,
+                "and the text area is what is there: \(code) \(hit.flatMap { attribute($0, kAXRoleAttribute) } ?? "nothing") \(p)")
         }
         try await screenChecks(app, words: "42 €")
         key(0x37, true)

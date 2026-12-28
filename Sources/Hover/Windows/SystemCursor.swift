@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import AppKit
 
     /// Hides the system arrow while the agent drives, so only the agent's pointer shows. Windows shows it again if Hover ends.

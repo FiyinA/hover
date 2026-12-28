@@ -326,6 +326,7 @@ public enum InkEvent: Sendable {
         lastUnread = page.text
         batch.touchedDesktop = true
         if page.append { try await input.press(["cmd", "down"]) }
+        if page.replace { try await input.press(["cmd", "a"]) }
         // By the page's title: the element that takes the keys says nothing about the text.
         let lineBreak = LineBreak.kind(of: nil, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         try await input.type(page.text, lineBreak: lineBreak, checking: validate)
@@ -628,9 +629,13 @@ public enum InkEvent: Sendable {
 
     /// Why Hover can do nothing in an app: on Windows, what runs as administrator takes neither its clicks nor its keys, and says nothing.
     private static func outOfReach(_ app: NSRunningApplication?) -> String? {
-        #if os(Windows)
+        #if !os(macOS)
             guard let app, app.outranksHover else { return nil }
-            return "\(app.localizedName ?? "This app") runs as administrator, so Windows does not let you act in it. Tell the user to do this part."
+            #if os(Linux)
+                return "\(app.localizedName ?? "This app") runs as another user, so Hover does not act in it. Tell the user to do this part."
+            #else
+                return "\(app.localizedName ?? "This app") runs as administrator, so Windows does not let you act in it. Tell the user to do this part."
+            #endif
         #else
             return nil
         #endif

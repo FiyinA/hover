@@ -170,7 +170,7 @@ private final class HandView: LayerView {
         if shows { dress() }
     }
 
-    #if os(Windows)
+    #if !os(macOS)
         /// The outline of the arrow of glass, from its tip, y up.
         private static let glassEdge: CGPath = {
             let path = CGMutablePath(), side = H.Pointer.glass
@@ -184,7 +184,7 @@ private final class HandView: LayerView {
     private func dress() {
         let wanted = Preferences.glassLook
         glass.isHidden = !wanted || light.isEmpty; drawn.isHidden = !glass.isHidden
-        #if os(Windows)
+        #if !os(macOS)
             // There, only a path casts a shadow: a picture needs its outline.
             arrow.shadowPath = glass.isHidden ? nil : Self.glassEdge
         #endif

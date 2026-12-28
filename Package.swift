@@ -70,3 +70,58 @@ let package = Package(
         ] + apple.map { .target(name: $0, dependencies: ["MacCompat"], path: "Sources/Windows/Apple/" + $0, swiftSettings: v5) }
     package.cxxLanguageStandard = .cxx20
 #endif
+
+#if os(Linux)
+    // As for Windows, over X11: Sources/Linux holds what differs, and the files of Sources/Windows that name no Windows do the rest.
+    let v5: [SwiftSetting] = [.swiftLanguageMode(.v5)]
+    let apple = [
+        "AppKit", "ApplicationServices", "AudioToolbox", "AVFAudio", "AVFoundation", "CoreAudio", "CoreGraphics", "CoreImage", "CoreMedia", "CoreML",
+        "CoreText", "CoreVideo", "Darwin", "ImageIO", "JavaScriptCore", "NaturalLanguage", "Network", "os", "QuartzCore", "ScreenCaptureKit", "Security",
+        "simd", "SwiftUI", "UniformTypeIdentifiers", "VideoToolbox", "Vision",
+    ]
+    func ask(_ what: String) -> [String] {
+        let run = Context.environment["HOVER_PKG_" + what] ?? ""
+        return run.split(separator: " ").map(String.init)
+    }
+    package.products = [
+        .library(name: "DiveKit", targets: ["DiveKit"]),
+        .executable(name: "Hover", targets: ["Hover"]),
+        .executable(name: "hover-run", targets: ["HoverRun"]),
+    ]
+    let shared = [
+        "Accessibility", "Canvas", "Capture", "Common", "CoreFoundation", "EventTypes", "Images", "Layers", "Monitors", "Pasteboard", "Paths", "Reading",
+        "Screens", "Sound", "TextView", "URLSession", "Views", "WindowList",
+    ]
+    package.targets =
+        [
+            .target(name: "Carbon", path: "Sources/Windows/Carbon"),
+            .target(
+                name: "CHoverWin", path: "Sources/Linux/CHover",
+                cxxSettings: [.headerSearchPath("../../Windows/CHoverWin/include"), .unsafeFlags(ask("CFLAGS"))],
+                linkerSettings: [.unsafeFlags(ask("LIBS")), .linkedLibrary("cld2"), .linkedLibrary("dl")]),
+            .target(name: "WinSDK", dependencies: ["CHoverWin"], path: "Sources/Linux/WinSDK", swiftSettings: v5),
+            .target(
+                name: "MacCompat", dependencies: ["Carbon", "CHoverWin", "WinSDK"], path: "Sources",
+                sources: ["Linux/MacCompat"] + shared.map { "Windows/MacCompat/" + $0 + ".swift" }, swiftSettings: v5),
+            .target(name: "CryptoKit", dependencies: ["CHoverWin"], path: "Sources/Linux/CryptoKit", swiftSettings: v5),
+            .target(
+                name: "DiveKit", dependencies: ["Carbon", "CHoverWin", "CryptoKit"] + apple.map { .init(stringLiteral: $0) },
+                exclude: [
+                    "Audio/ParakeetCoreML.swift", "Audio/ParakeetFiles.swift", "Audio/SileroVAD.swift", "Audio/SmartTurn.swift", "Audio/VoiceIO.swift",
+                    "Input/AppScript.swift", "Model/MacSeal.swift", "Screen/Camera.swift",
+                ], swiftSettings: v5),
+            .executableTarget(
+                name: "Hover", dependencies: ["CryptoKit", "DiveKit", "HoverSandbox"],
+                exclude: [
+                    "LinkReview.swift", "MadeTools.swift", "MenuBarIcon.swift", "Setup/LegalPage.swift", "Setup/MenuPage.swift", "Setup/OwnServerViews.swift",
+                    "Setup/Permissions.swift",
+                    "Setup/SetupMotion.swift", "Setup/SetupTheme.swift", "Setup/SetupViews.swift", "Setup/SetupWindow.swift", "UninstallHover.swift",
+                    "Updater.swift", "WindowControls.swift", "main.swift",
+                ], swiftSettings: v5),
+            .executableTarget(name: "HoverRun", dependencies: ["DiveKit"], path: "Sources/Linux/HoverRun", swiftSettings: v5),
+            .executableTarget(name: "HoverSandbox", path: "Sources/Windows/HoverSandbox", exclude: ["quickjs"], linkerSettings: [.linkedLibrary("m")]),
+            .executableTarget(name: "SelfTest", dependencies: ["CryptoKit", "DiveKit", "HoverSandbox"], path: "Tests/SelfTest", swiftSettings: v5),
+            .executableTarget(name: "CompatCheck", dependencies: ["CryptoKit", "MacCompat"], path: "Tests/Windows/CompatCheck", swiftSettings: v5),
+        ] + apple.map { .target(name: $0, dependencies: ["MacCompat"], path: "Sources/Windows/Apple/" + $0, swiftSettings: v5) }
+    package.cxxLanguageStandard = .cxx20
+#endif

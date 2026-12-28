@@ -96,10 +96,10 @@ public enum ActionGate {
 
     /// A program that opens or runs with a double-click, by the name of its file.
     static func runs(_ name: String) -> Bool {
-        #if os(Windows)
+        #if !os(macOS)
             let kinds =
                 "exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|scr|pif|cpl|msc|reg|inf|jar|lnk|url|chm"
-                + "|iso|img|vhd|vhdx|application|rdp|settingcontent-ms|library-ms|search-ms|py|pyw|sh"
+                + "|deb|rpm|appimage|flatpak|flatpakref|flatpakrepo|snap|run|bin|bash|zsh|csh|pl|rb|desktop|service|iso|img|vhd|vhdx|application|rdp|settingcontent-ms|library-ms|search-ms|py|pyw|sh"
             if name.range(of: #"\.(?:"# + kinds + #")\b"#, options: [.regularExpression, .caseInsensitive]) != nil { return true }
         #endif
         return name.range(of: #"\.(?:pkg|mpkg|app|command|tool|sh|scpt|jar|workflow|terminal|exe)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
@@ -205,7 +205,7 @@ public enum ActionGate {
         case "delete": return writes || focus.kind == .terminal ? .free : unsure
         case "d" where held == ["cmd", "shift"] && mail: return .asks(.send)
         case "d" where held == ["cmd"] && focus.inDialog: return unsure  // "Don't Save"
-        #if os(Windows)
+        #if !os(macOS)
             case "d" where held == ["cmd"] && !writes: return unsure  // deletes files in the Explorer
             case "s" where held == ["alt"] && mail: return .asks(.send)
         #endif
@@ -248,7 +248,7 @@ public enum ActionGate {
             return .asks(.call)
         }
         if scheme == "msteams", address.contains("meetup-join") || address.contains("call") { return .asks(.call) }
-        #if os(Windows)
+        #if !os(macOS)
             // Another computer's share gets the user's Windows password hash just by being opened.
             if address.hasPrefix("\\\\") || address.hasPrefix("//") { return .asks(.install) }
             if scheme == "file", !(URL(string: address)?.host ?? "").isEmpty { return .asks(.install) }
@@ -384,7 +384,7 @@ extension ActionGate.Focus {
     static func field(role: String, subrole: String, names: [String], window: String, app: String?, page: Bool, browser: Bool) -> Kind {
         let name = ActionGate.fold(names.joined(separator: " | "))
         if let app, terminals.contains(where: app.hasPrefix) { return .terminal }
-        #if os(Windows)
+        #if !os(macOS)
             // The Start menu's search and the Explorer's address bar run what is typed in them.
             if let app, app.hasPrefix("win.searchhost") || app.hasPrefix("win.startmenuexperiencehost") || app.hasPrefix("win.searchapp") { return .line }
             if app == "com.apple.finder", !has(name, #"\b(?:search|recherche[rz]?)\b"#) { return .line }

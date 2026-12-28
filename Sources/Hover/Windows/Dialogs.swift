@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import AppKit
     import DiveKit
 

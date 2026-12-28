@@ -65,10 +65,16 @@ enum Quip {
 
     /// "cmd+shift+t" → "⌘⇧T", "up" → "↑", "return" → "↩": shortcuts as people see them on keycaps, or "Ctrl+Shift+T" on Windows.
     static func keycaps(_ keys: String) -> String {
-        #if os(Windows)
+        #if !os(macOS)
             let between = "+"
+            #if os(Linux)
+                let superKey = "Super"
+            #else
+                let superKey = "Win"
+            #endif
             let symbols = [
-                "cmd": "Ctrl", "command": "Ctrl", "control": "Ctrl", "option": "Alt", "win": "Win", "return": "Enter", "escape": "Esc", "delete": "Backspace",
+                "cmd": "Ctrl", "command": "Ctrl", "control": "Ctrl", "option": "Alt", "win": superKey, "return": "Enter", "escape": "Esc",
+                "delete": "Backspace",
                 "up": "↑", "down": "↓", "left": "←", "right": "→", "pageup": "PgUp", "pagedown": "PgDn",
             ]
         #else

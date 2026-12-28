@@ -133,6 +133,10 @@ struct KeyPress: Equatable {
                 throw InputError("Unknown key \(k).")
             }
         }
+        #if os(Linux)
+            // Alone, it opens the list of apps.
+            if main == nil, asked == .maskControl, held.isEmpty { return KeyPress(code: CGKeyCode(kVK_Control), flags: []) }
+        #endif
         guard let main, let position = KeyMap.code(main) else { throw InputError("No key to press.") }
         // Return, arrows, F-keys: the same key on every layout.
         guard main.count == 1, let c = main.first else { return KeyPress(code: position, flags: asked) }
@@ -154,7 +158,7 @@ struct KeyPress: Equatable {
                 return KeyPress(code: CGKeyCode(c == "[" ? kVK_LeftArrow : kVK_RightArrow), flags: asked)
             }
         }
-        #if os(Windows)
+        #if !os(macOS)
             if let s = stroke, isShortcut {
                 // A program takes a shortcut for the letter or the digit of its key: on a French keyboard "-" is on the 6, and Ctrl+6 is
                 // another tab. The keypad has its own + and -.
@@ -176,6 +180,12 @@ struct KeyPress: Equatable {
             stroke = layout?.stroke(c, command: isCommand)
             if !isShortcut { text = asked.contains(.maskShift) ? main.uppercased() : main }
         }
+        #if os(Linux)
+            // A Latin layout that lacks the letter, as one that writes "z" with another sign: its key there is another shortcut.
+            if isCommand, let code = stroke?.code, let taken = layouts.current?.commandCharacter(code), taken.isASCII, taken.isLetter, c.isLetter, taken != c {
+                throw InputError("\(name(asked, main)) is not on the user's keyboard layout. Use a menu or a button.")
+            }
+        #endif
         let press = KeyPress(code: stroke?.code ?? position, flags: asked.union(stroke?.extra ?? []), text: text)
         try press.check(asked: name(asked, main), layouts: layouts)
         // ⌘/ is ⌘⇧ and the US "." key on a French keyboard, and ⌘. is ⌘⇧ and its own "." key: both stop Hover.
@@ -188,7 +198,7 @@ struct KeyPress: Equatable {
 
     /// ⌘⇧3 to ⌘⇧6, which macOS takes by position before any app sees them.
     private static func takesScreenshot(_ code: CGKeyCode, _ flags: CGEventFlags) -> Bool {
-        #if os(Windows)
+        #if !os(macOS)
             return false  // Ctrl+Shift+3 takes none there
         #else
             return flags.contains([.maskCommand, .maskShift]) && !flags.contains(.maskAlternate) && [20, 21, 23, 22].contains(code)

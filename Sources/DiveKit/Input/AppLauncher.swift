@@ -25,7 +25,7 @@ public enum AppLauncher {
     }
 }
 
-#if !os(Windows)
+#if os(macOS)
     extension AppLauncher {
         /// The bundle identifier of an installed app.
         static func identifier(_ app: URL) -> String? { Bundle(url: app)?.bundleIdentifier }

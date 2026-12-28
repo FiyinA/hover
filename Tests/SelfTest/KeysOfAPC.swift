@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import AppKit
     import Carbon.HIToolbox
     import Foundation
@@ -64,6 +64,11 @@
         check(
             (all?.count ?? 0) > 100 && sent > 5000 && wrong.isEmpty, "\(all?.count ?? 0) layouts, \(sent) sent, \(refused) refused, wrong: \(wrong.prefix(12))")
 
+        #if os(Linux)
+            let start = "ctrl", explorer = "the files app"
+        #else
+            let start = "cmd+escape", explorer = "File Explorer"
+        #endif
         // What Holo asks for, in the spelling the guards read, then in the keys of a PC.
         for (asked, shared, here) in [
             ("ctrl+c", "cmd+c", "cmd+c"), ("Ctrl+Shift+T", "cmd+shift+t", "cmd+shift+t"), ("alt+f4", "cmd+q", "alt+f4"), ("ctrl+w", "cmd+w", "cmd+w"),
@@ -71,7 +76,7 @@
             ("ctrl+left", "alt+left", "cmd+left"), ("home", "home", "home"), ("ctrl+y", "cmd+shift+z", "cmd+y"), ("ctrl+tab", "ctrl+tab", "cmd+tab"),
             ("ctrl+shift+tab", "ctrl+shift+tab", "cmd+shift+tab"), ("alt+tab", "cmd+tab", "alt+tab"), ("f11", "ctrl+cmd+f", "f11"),
             ("backspace", "delete", "delete"), ("delete", "forwarddelete", "forwarddelete"), ("ctrl+backspace", "alt+delete", "cmd+delete"),
-            ("win+e", "win+e", "ctrl+e"), ("win", "cmd+escape", "cmd+escape"), ("ctrl+enter", "cmd+return", "cmd+return"), ("alt+s", "alt+s", "alt+s"),
+            ("win+e", "win+e", "ctrl+e"), ("win", "cmd+escape", start), ("ctrl+enter", "cmd+return", "cmd+return"), ("alt+s", "alt+s", "alt+s"),
             ("cmd+v", "cmd+v", "cmd+v"),
         ] {
             let read = HoloTools.keyCombo(asked) ?? ""
@@ -112,7 +117,7 @@
         for file in ["setup.exe", "notes.txt.lnk", "a.ps1", "run.BAT", "x.scr", "disk.iso", "k.reg"] { check(ActionGate.runs(file), "\(file) runs") }
         for file in ["report.docx", "photo.jpg", "example.com", "notes"] { check(!ActionGate.runs(file), "\(file) does not") }
 
-        check(localWords("this Mac, press cmd+v in Finder") == "this PC, press ctrl+v in File Explorer", "the words of a PC")
+        check(localWords("this Mac, press cmd+v in Finder") == "this PC, press ctrl+v in \(explorer)", "the words of a PC")
         let prompt = Agent.systemPrompt(),
             tools = "\(HoloTools.schemas(for: "copy the table, zoom on the map and draw", displays: 2, spreadsheet: true, finder: true))"
         for word in ["Mac", "cmd", "Finder", "Spotlight", "Dock", "System Settings"] {

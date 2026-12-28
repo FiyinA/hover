@@ -65,7 +65,7 @@ private final class InkView: NSView {
 
     /// How many of the agent's units make a point here: Windows counts pixels.
     private var unit: CGFloat {
-        #if os(Windows)
+        #if !os(macOS)
             window?.backingScaleFactor ?? 1
         #else
             1

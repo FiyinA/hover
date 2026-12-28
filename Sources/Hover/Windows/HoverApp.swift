@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import AppKit
     import DiveKit
 
@@ -18,6 +18,18 @@
                 guard OneAtATime.begin(with: link ?? "", heard: heard) else { exit(0) }
                 SettingsFile.open(URL.applicationSupportDirectory.appendingPathComponent("Hover/settings.plist"))
                 H.registerFonts()  // before any view is built
+                #if os(Linux)
+                    if NSApplication.isWayland {
+                        Task {
+                            await Dialog.tell(
+                                "Hover needs an X11 session",
+                                "This desktop runs on Wayland, which does not let Hover see the screen or click for you. Log out, choose a session named “Xorg” or “X11” with the gear of the login screen, then open Hover again."
+                            )
+                            NSApplication.shared.terminate(nil)
+                        }
+                        exit(NSApplication.shared.run())
+                    }
+                #endif
                 let app = AppDelegate()
                 delegate = app
                 NSApplication.willTerminate = {

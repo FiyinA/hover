@@ -15,7 +15,7 @@ public enum Browser {
     /// The default browser's display name, e.g. "Google Chrome".
     public static func defaultName() -> String? {
         guard let url = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) else { return nil }
-        #if os(Windows)
+        #if !os(macOS)
             return AppLauncher.displayName(url)
         #else
             let bundle = Bundle(url: url)

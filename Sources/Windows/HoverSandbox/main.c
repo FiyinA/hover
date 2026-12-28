@@ -1,11 +1,30 @@
 // Runs JavaScript that Holo wrote. It is the only place where something a model says is run as code. Hover starts this program
 // in an AppContainer without any capability and a job that allows no other process (CHoverWin/sandbox.cpp): no file of the user,
-// no network, no window. It computes, and asks Hover for a tool by its name; Hover checks that call as it checks Holo's own.
+// no network, no window. On Linux it takes its own rights away before it reads a word of that code. It computes, and asks Hover for a tool by its name; Hover checks that call as it checks Holo's own.
 //
 // Lines of JSON on the standard streams, as in ToolSandbox.swift.
+#ifdef __linux__
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+#define _strdup strdup
+typedef unsigned long DWORD;
+#else
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <windows.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,13 +53,31 @@ static const char *shim =
     "})();\n";
 
 static char *outcome;
+
+#ifdef __linux__
+static int put(const char *bytes, size_t count, DWORD *n) {
+  ssize_t done;
+  do done = write(1, bytes, count); while (done < 0 && errno == EINTR);
+  *n = done > 0 ? (DWORD)done : 0;
+  return done > 0;
+}
+static int take(char *bytes, size_t room, DWORD *n) {
+  ssize_t done;
+  do done = read(0, bytes, room); while (done < 0 && errno == EINTR);
+  *n = done > 0 ? (DWORD)done : 0;
+  return done > 0;
+}
+#else
 static HANDLE in, out;
+static int put(const char *bytes, size_t count, DWORD *n) { return WriteFile(out, bytes, (DWORD)count, n, NULL); }
+static int take(char *bytes, size_t room, DWORD *n) { return ReadFile(in, bytes, (DWORD)room, n, NULL); }
+#endif
 
 static void write_line(const char *text) {
   size_t left = strlen(text);
   DWORD n;
-  while (left && WriteFile(out, text, (DWORD)(left > 65536 ? 65536 : left), &n, NULL)) { text += n; left -= n; }
-  WriteFile(out, "\n", 1, &n, NULL);
+  while (left && put(text, left > 65536 ? 65536 : left, &n)) { text += n; left -= n; }
+  put("\n", 1, &n);
 }
 
 static char *read_line(void) {
@@ -52,7 +89,7 @@ static char *read_line(void) {
   for (;;) {
     if (at == have) {
       at = 0;
-      if (!ReadFile(in, chunk, sizeof chunk, &have, NULL) || !have) { have = 0; free(line); return NULL; }
+      if (!take(chunk, sizeof chunk, &have) || !have) { have = 0; free(line); return NULL; }
     }
     char *end = memchr(chunk + at, '\n', have - at);
     size_t n = end ? (size_t)(end - chunk - at) : have - at;
@@ -92,6 +129,48 @@ static JSValue js_done(JSContext *ctx, JSValueConst self, int argc, JSValueConst
   return JS_UNDEFINED;
 }
 
+#ifdef __linux__
+/// Only computing is left after this: the kernel refuses every call that is not listed, whatever this program becomes.
+static int drop_rights(void) {
+  // Dates are told in the user's time zone, read while files can still be opened.
+  setenv("TZ", "/etc/localtime", 1);
+  tzset();
+#if defined(__x86_64__)
+  const unsigned machine = AUDIT_ARCH_X86_64;
+#elif defined(__aarch64__)
+  const unsigned machine = AUDIT_ARCH_AARCH64;
+#else
+#error "no list of calls for this processor"
+#endif
+#define FIELD(name) BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, name))
+#define ANSWER(what) BPF_STMT(BPF_RET | BPF_K, what)
+#define FREE(call) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_##call, 0, 1), ANSWER(SECCOMP_RET_ALLOW)
+// Memory that can never be run as a program. The low half of the third argument: both processors are little-endian.
+#define NOT_RUN(call)                                                                                                          \
+  BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_##call, 0, 4), FIELD(args[2]), BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, PROT_EXEC, 1, 0), \
+      ANSWER(SECCOMP_RET_ALLOW), ANSWER(SECCOMP_RET_ERRNO | EPERM)
+  struct sock_filter rules[] = {
+      FIELD(arch), BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, machine, 1, 0), ANSWER(SECCOMP_RET_KILL_PROCESS),
+      FIELD(nr),
+      FREE(read), FREE(write), FREE(brk), FREE(munmap), FREE(mremap), FREE(madvise), FREE(futex), FREE(clock_gettime), FREE(gettimeofday),
+      FREE(getrandom), FREE(rt_sigreturn), FREE(exit), FREE(exit_group),
+      NOT_RUN(mmap), NOT_RUN(mprotect),
+      ANSWER(SECCOMP_RET_ERRNO | EPERM),
+  };
+  struct sock_fprog program = {sizeof rules / sizeof *rules, rules};
+  return !prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) && !prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) &&
+         !syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &program);
+}
+
+/// It must really be shut: a file everybody can read, a socket, another program, memory that runs.
+static int shut(void) {
+  if (!drop_rights()) return 0;
+  if (open("/etc/hosts", O_RDONLY) >= 0 || errno != EPERM) return 0;
+  if (socket(AF_INET, SOCK_STREAM, 0) >= 0 || errno != EPERM) return 0;
+  if (syscall(SYS_clone, 17, 0, 0, 0, 0) != -1 || errno != EPERM) return 0;
+  return mmap(NULL, 4096, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) == MAP_FAILED && errno == EPERM;
+}
+#else
 /// It must really be shut: a file everybody can read, the user's folder, and a socket.
 static int shut(void) {
   HANDLE token;
@@ -134,10 +213,13 @@ static int shut(void) {
   WSACleanup();
   return !open;
 }
+#endif
 
 int main(int argc, char **argv) {
+#ifndef __linux__
   in = GetStdHandle(STD_INPUT_HANDLE);
   out = GetStdHandle(STD_OUTPUT_HANDLE);
+#endif
   if (!shut()) return 71;
   JSRuntime *runtime = JS_NewRuntime();
   if (!runtime) return 70;

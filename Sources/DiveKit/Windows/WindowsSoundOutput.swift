@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import CHoverWin
 
     /// The output chosen in Windows' settings, with the level of the taskbar's slider.

@@ -1,30 +1,43 @@
-#if os(Windows)
+#if !os(macOS)
     import AppKit
     import DiveKit
 
     /// Hover's keys, from any program.
     @MainActor final class HotKeys {
+        #if os(Linux)
+            static let superKey = "Super"
+        #else
+            static let superKey = "Win"
+        #endif
         /// As the pages and the menus show them.
         static let shown: [([String], String)] = [
-            (["Ctrl", "Win", "H"], "Start or stop listening"), (["Ctrl", "Win", "J"], "Type a request instead"),
+            (["Ctrl", superKey, "H"], "Start or stop listening"), (["Ctrl", superKey, "J"], "Type a request instead"),
             (["Ctrl", "Shift", "."], "Stop the task (or Esc twice)"),
         ]
         private static let talk = 1, type = 2, stop = 10
+        #if os(Linux)
+            // By their place on the keyboard: Ctrl with Super is free on the usual desktops.
+            private static let h = GlobalKeys.number(4) ?? 35, j = GlobalKeys.number(38) ?? 36
+        #else
+            private static let h: UInt32 = 0x48, j: UInt32 = 0x4A
+        #endif
 
         /// The keys that another program had already.
         private(set) var taken: [String] = []
 
         func start(for app: AppDelegate) {
             taken = []
-            // Win+H is Windows' own dictation: Ctrl with it is free.
-            if !GlobalKeys.set(Int32(Self.talk), [.control, .windows], key: 0x48, { [weak app] in app?.toggleVoice() }) { taken.append("Ctrl+Win+H") }
+            // Win+H is Windows' own dictation, and hides a window on GNOME: Ctrl with it is free.
+            if !GlobalKeys.set(Int32(Self.talk), [.control, .windows], key: Self.h, { [weak app] in app?.toggleVoice() }) {
+                taken.append("Ctrl+\(HotKeys.superKey)+H")
+            }
             if !GlobalKeys.set(
-                Int32(Self.type), [.control, .windows], key: 0x4A,
+                Int32(Self.type), [.control, .windows], key: Self.j,
                 { [weak app] in
                     app?.prepare(); app?.toggleTyping()
                 })
             {
-                taken.append("Ctrl+Win+J")
+                taken.append("Ctrl+\(HotKeys.superKey)+J")
             }
             GlobalKeys.whenLayoutChanges = { [weak app] in app?.listenForStop() }
         }
@@ -80,8 +93,8 @@
             // Not to be pressed: it only says so.
             var out = LocalOnly.on ? [NSMenuItem("Nothing Leaves This PC"), .separator()] : []
             out += [
-                NSMenuItem("Show Hover", keys: "Ctrl+Win+J") { [weak self] in self?.openBar() },
-                NSMenuItem(agent.voiceActive ? "Stop Listening" : "Start Listening", keys: "Ctrl+Win+H") { [weak self] in self?.toggleVoice() },
+                NSMenuItem("Show Hover", keys: "Ctrl+\(HotKeys.superKey)+J") { [weak self] in self?.openBar() },
+                NSMenuItem(agent.voiceActive ? "Stop Listening" : "Start Listening", keys: "Ctrl+\(HotKeys.superKey)+H") { [weak self] in self?.toggleVoice() },
             ]
             // With the microphone on, the shortcut ends the listening too.
             if agent.hasTask {

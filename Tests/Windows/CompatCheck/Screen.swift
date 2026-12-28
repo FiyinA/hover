@@ -9,7 +9,12 @@ private func ms(_ work: () throws -> Void) rethrows -> Double {
 }
 
 private func save(_ image: CGImage, _ name: String) {
-    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "C:\\desk\\\(name).png"))
+    #if os(Linux)
+        let place = "/tmp/desk/\(name).png"
+    #else
+        let place = "C:\\desk\\\(name).png"
+    #endif
+    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: place))
 }
 
 private func lines(_ image: CGImage) throws -> [String] {
@@ -47,13 +52,33 @@ private final class Ear: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     check(read.contains(words), "the words are read on the screenshot")
 
     // Something clear and as large as the display is over everything, as Hover's own layer is: it covers nothing.
-    let overlay = "STATIC".withCString(encodedAs: UTF16.self) {
-        CreateWindowExW(
-            DWORD(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE), $0, nil, DWORD(WS_POPUP) | DWORD(WS_VISIBLE), 0, 0,
-            Int32(display.width), Int32(display.height), nil, nil, nil, nil)
-    }
-    defer { DestroyWindow(overlay) }
-    check(overlay.map(DesktopWindow.isOpaque) == false, "a window that draws its own transparency is no cover")
+    #if os(Linux)
+        let overlay = NSPanel(
+            contentRect: CGRect(x: 0, y: 0, width: display.width, height: display.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+            defer: false)
+        overlay.level = .screenSaver
+        overlay.ignoresMouseEvents = true
+        overlay.isOpaque = false
+        overlay.backgroundColor = .clear
+        overlay.contentView = NSView(frame: CGRect(x: 0, y: 0, width: display.width, height: display.height))
+        overlay.orderFrontRegardless()
+        overlay.displayIfNeeded()
+        // The window manager shows it in its own time.
+        for _ in 0..<50 where NSApp?.windows.isEmpty != false { try await Task.sleep(for: .milliseconds(20)) }
+        let own = NSApp?.windows ?? []
+        check(
+            !own.isEmpty && own.allSatisfy(\.ignoresMouseEvents),
+            "Hover's own layer lets clicks through: \(own.map { ($0.windowNumber, $0.ignoresMouseEvents) })")
+        defer { overlay.orderOut(nil) }
+    #else
+        let overlay = "STATIC".withCString(encodedAs: UTF16.self) {
+            CreateWindowExW(
+                DWORD(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE), $0, nil, DWORD(WS_POPUP) | DWORD(WS_VISIBLE), 0, 0,
+                Int32(display.width), Int32(display.height), nil, nil, nil, nil)
+        }
+        defer { DestroyWindow(overlay) }
+        check(overlay.map(DesktopWindow.isOpaque) == false, "a window that draws its own transparency is no cover")
+    #endif
 
     // Hidden, by window and by app: its words are nowhere, the rest is there.
     for (name, filter) in [
@@ -63,7 +88,7 @@ private final class Ear: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         let without = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         save(without, "hidden-\(name)")
         let left = try lines(without).joined(separator: "\n")
-        check(!left.contains(words) && !left.contains("Notepad"), "a hidden \(name) is not in the picture")
+        check(!left.contains(words) && !left.contains("Notepad") && !left.contains("gedit"), "a hidden \(name) is not in the picture")
         let here = window.frame.insetBy(dx: 4, dy: 4).intersection(display.frame)
         let part = without.cropping(to: here)!,
             c = CGContext(

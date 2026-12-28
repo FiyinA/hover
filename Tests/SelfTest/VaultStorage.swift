@@ -103,6 +103,10 @@ private func uninstallChecks(in home: URL) {
         let shared = ["AppData/Local/Hover/Logs/1/log.jsonl", "AppData/Local/Hover/AppPreferences/a.txt", "AppData/Local/Hover/Parakeet/vocab.txt"]
         let own = ["AppData/Local/io.holodive.agent/vault.sealed"], preview = "AppData/Local/io.holodive.agent.preview/vault.sealed"
         let others = ["AppData/Local/Other/a", "AppData/Roaming/Hover/a", "Documents/Hover/a"]
+    #elseif os(Linux)
+        let shared = [".local/share/Hover/Logs/1/log.jsonl", ".local/share/Hover/AppPreferences/a.txt", ".local/share/Hover/Parakeet/vocab.txt"]
+        let own = [".local/share/io.holodive.agent/vault.sealed"], preview = ".local/share/io.holodive.agent.preview/vault.sealed"
+        let others = [".local/share/Other/a", ".config/Hover/a", "Documents/Hover/a"]
     #else
         let shared = ["Library/Logs/Hover/1/log.jsonl", "Library/Application Support/Hover/AppPreferences/a.txt", ".cache/parakeet/parakeet_vocab.json"]
         let own = ["Library/Application Support/io.holodive.agent/vault.sealed", "Library/Caches/io.holodive.agent/a"]
