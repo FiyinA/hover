@@ -36,6 +36,15 @@ holds up to five screenshots, instead of three with H.
 Hover also sends `reasoning_effort`: `medium` when the model should reason, `none` when it should not. A server that refuses one is asked
 without it.
 
+### What it does without
+
+Some checks need the probabilities of a single token within two seconds. Hover asks them only of H's servers. On yours:
+
+- in [hands-free mode](speech.md#hands-free-checks), every sentence heard is taken as said to Hover. Turn on the wake word if others talk
+  near you;
+- words said during a task are a new request or a correction, by simple rules. A question asked meanwhile is taken as a correction;
+- a question before a risky action takes a plain yes or no, or a click. Holo does not read a longer answer.
+
 ### Where your data goes
 
 | Address | What Hover sends |
