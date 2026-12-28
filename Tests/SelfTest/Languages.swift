@@ -132,6 +132,12 @@ import Foundation
     check(
         LocalIntent.match("Ouvre Safari et cherche la météo") == nil && LocalIntent.match("Ouvre le dernier mail de Léa") == nil,
         "more than an app goes to Holo")
+    for text in ["Lance le calculator", "Démarre la music", "Peux-tu lancer la music ?", "Starte die Music", "Avvia la music", "Starta music"] {
+        check(LocalIntent.match(text) == nil, "“\(text)” may be about more than an app")
+    }
+    for text in ["Lance Calculator", "Démarre l'app calculator", "Starte Calculator", "Ouvre le calculator"] {
+        check(LocalIntent.match(text) != nil, "“\(text)” opens the app at once")
+    }
     func tools(_ request: String) -> Set<String> {
         Set(HoloTools.schemas(for: request).compactMap { ($0["function"] as? [String: Any])?["name"] as? String })
     }

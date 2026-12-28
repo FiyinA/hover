@@ -14,6 +14,8 @@ import Foundation
     check(LocalIntent.match(withAppsHere("open Safari and search for the weather")) == nil, "compound request goes to the model")
     check(LocalIntent.match("open Paul's document") == nil, "not an app")
     check(LocalIntent.match("start the music") == nil && LocalIntent.match("Start music") == nil, "music to play, not an app to open")
+    check(LocalIntent.match("launch the music") == nil && LocalIntent.match("Can you launch the music?") == nil, "whatever the verb")
+    check(LocalIntent.match("open the calculator") != nil && LocalIntent.match("Launch Calculator") != nil, "an app to open")
     check(LocalIntent.match("Start Calculator")?.line == "open Calculator" && LocalIntent.match("start the calculator app") != nil, "an app to start")
     check(LocalIntent.match("open Saf") == nil, "prefix is not enough")
     check(LocalIntent.match(withAppsHere("Open Safari."))?.reply == withAppsHere("Safari is open."), "reply")
