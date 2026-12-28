@@ -7,7 +7,7 @@ import Foundation
     func answer(of source: String, app: String, _ work: String) -> String {
         guard let context = JSContext() else { return "no engine" }
         var wrong: String?
-        context.exceptionHandler = { wrong = $1?.toString() }
+        context.exceptionHandler = { wrong = wrong ?? $1?.toString() }
         context.evaluateScript("const ObjC = { import() {} }; const Application = (() => { \(app) })();")
         context.evaluateScript(source)
         let out = context.evaluateScript(work)?.toString()

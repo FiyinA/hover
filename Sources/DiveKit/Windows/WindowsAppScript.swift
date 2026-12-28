@@ -463,10 +463,24 @@
 
         private func sort() throws -> [String: Any] {
             guard let column = q["column"] as? Int else { throw Failed("empty") }
-            let key = try sheet.object("Range", Spreadsheet.letters(column) + "\(q["row"] as? Int ?? 1)"), region = try key.object("CurrentRegion")
+            let named = q["row"] as? Int, row = named ?? 1, key = try sheet.object("Range", Spreadsheet.letters(column) + "\(row)")
+            guard let region = Spreadsheet.box(try key.object("CurrentRegion").get("Address") as? String ?? "") else { throw Failed("empty") }
+            // Excel's region stops at an empty row, and takes in a title right above the table.
+            let b = [row, region[1], region[2], region[3]]
+            guard b[2] > row, named != nil || b[2] >= rows else { throw Failed("header:" + name(b)) }
+            try start(b, named: named != nil)
             // Key1, Order1, Key2, Type, Order2, Key3, Order3, Header
-            try region.call("Sort", [key, q["descending"] as? Bool == true ? 2 : 1, nil, nil, nil, nil, nil, q["header"] as? Bool == false ? 2 : 1])
-            return ["sorted": (try region.get("Address") as? String ?? "").replacingOccurrences(of: "$", with: "")]
+            try sheet.object("Range", name(b))
+                .call("Sort", [key, q["descending"] as? Bool == true ? 2 : 1, nil, nil, nil, nil, nil, q["header"] as? Bool == false ? 2 : 1])
+            return ["sorted": name(b)]
+        }
+
+        /// Throws rather than sort another block than the table, b: a title alone over it, or an empty row, is not where it starts.
+        /// A row that Holo named only has to hold something.
+        private func start(_ b: [Int], named: Bool) throws {
+            let filled = Dictionary(grouping: try look([b[0], b[1], min(b[2], b[0] + 9), b[3]])) { Spreadsheet.Cell($0.a)?.row ?? 0 }.mapValues(\.count)
+            let first = filled[b[0]] ?? 0, most = filled.values.max() ?? 0
+            if first == 0 ? most > 0 : first == 1 && most > 1 && !named { throw Failed("header:" + name(b)) }
         }
     }
 #endif

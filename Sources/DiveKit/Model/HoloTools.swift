@@ -211,7 +211,9 @@ public enum HoloTools {
             "sort_table", "Sort the rows of the table in front by one column, whole rows together",
             [
                 "column": ["type": "string", "description": "Its letter, e.g. B"], "order": ["type": "string", "enum": ["ascending", "descending"]],
-                "has_header": ["type": "boolean", "description": "The first row is a header and stays on top (default true)"], "table": tableName,
+                "has_header": ["type": "boolean", "description": "The first row is a header and stays on top (default true)"],
+                "header_row": ["type": "integer", "description": "The row the table starts at, when something is above it, e.g. 4 (default 1)"],
+                "table": tableName,
             ], ["column", "order"]),
         tool(
             "list_files",
