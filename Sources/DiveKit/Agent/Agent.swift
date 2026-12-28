@@ -614,6 +614,7 @@ import ImageIO
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if LocalIntent.forgets(text) { forgetConversation(asked: text); return }
+        if LocalIntent.isStop(text), hasTask { stopTask("Stopped"); return }
         if !noAnswer, answersQuestion(text, otherwise: { [weak self] in self?.steer(text, saidAt: saidAt, noAnswer: true) }) { return }
         if gate != nil { abortSpeculation() }
         guard running, busy else {

@@ -123,6 +123,18 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     check(pressed == ["press cmd+w"] && typist.instantCommand("again")?.lines == pressed, "again repeats what was just typed: \(pressed)")
     await ask("Send the report to Camille")
     check(typist.instantCommand("again") == nil && pressed.count == 1, "not a key from before the last request: \(pressed)")
+    // "Stop", typed while Holo works.
+    (typist.running, typist.busy, typist.settings.maxSteps) = (true, true, 2)
+    pressed = []
+    let stopped = await typist.workLoop("Open the green folder", gen: 0, start: 0, gate: nil, initialFrame: blank, reading: .init(traits: [])) { _ in
+        typist.steer("Stop, please")
+        return AsyncThrowingStream {
+            $0.yield(.toolCall(.init(id: "1", name: "hotkey", arguments: #"{"keys": ["cmd", "o"]}"#)))
+            $0.finish()
+        }
+    }
+    if case .aborted = stopped {} else { check(false, "a typed stop is a stop: \(stopped)") }
+    check(pressed.isEmpty, "nothing is done after it: \(pressed)")
     check(keys("turn on dark mode") == nil && keys("open the bottom of the page") == nil, "sentences go to the model")
     check(keys("don't go down there") == nil, "down inside a sentence")
     check(InstantCommand.parse("left up")?.caption == "← ↑", "caption")

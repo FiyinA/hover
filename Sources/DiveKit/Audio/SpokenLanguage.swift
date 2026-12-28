@@ -94,7 +94,18 @@ public enum SpokenLanguage {
 
     /// The whole of what the user said is "stop".
     static func isStop(_ words: String) -> Bool {
-        stops.contains(words) || turns.contains(words) || chosen.map { ownStops[$0] == words } ?? false
+        let bare = withoutManners(words)
+        return [words, bare].contains { stops.contains($0) || turns.contains($0) } || chosen.map { ownStops[$0] == words } ?? false
+    }
+    /// "No, stop, please", "stop stop stop": what people say around the word when it is urgent.
+    private static func withoutManners(_ words: String) -> String {
+        var said = words.split(separator: " ").map(String.init)
+        while let first = said.first, ["no", "non", "ok", "okay", "please", "hey", "wait"].contains(first) { said.removeFirst() }
+        for end in ["please", "now", "s il te plaît", "s il te plait", "s il vous plaît", "s il vous plait", "stp", "maintenant"] {
+            let end = end.split(separator: " ").map(String.init)
+            if said.count > end.count, said.suffix(end.count).elementsEqual(end) { said.removeLast(end.count) }
+        }
+        return Set(said).count == 1 ? said[0] : said.joined(separator: " ")
     }
     /// The same while they still speak: not words that also begin a request ("para mañana…", "cancela la reunión").
     static func isStopSoFar(_ words: String) -> Bool { stops.contains(words) }
@@ -118,6 +129,7 @@ public enum SpokenLanguage {
         "रुको", "रुक जाओ", "रुकिए", "स्टॉप",
     ]
     private static let turns: Set<String> = [
+        "stop everything", "stop that", "stop hover", "arrêtez", "arretez", "arrêtez tout", "arretez tout", "stoppe tout", "stop tout",
         "para", "basta", "alto", "ferma", "zatrzymaj", "peruuta", "أوقف", "اوقف", "बंद करो", "रद्द करो", "बस",
         "cancela", "cancelar", "annulla", "annuleer", "annuleren", "anuluj", "avbryt", "keskeytä", "إلغاء", "الغاء",
     ]

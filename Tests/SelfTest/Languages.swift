@@ -67,7 +67,14 @@ import Foundation
     for word in ["Cancela", "Annulla", "Annuleer", "Anuluj", "Avbryt", "Keskeytä", "إلغاء"] {
         check(LocalIntent.isStop(word) && !LocalIntent.isStop(word, soFar: true), "“\(word)” stops once they have finished: “\(word) …” may be a request")
     }
-    for text in ["non", "arrête la musique", "stop clicking everywhere", "para mañana, reserva una mesa", "はい"] {
+    for text in [
+        "Stop, stop, stop!", "Stop please", "No, stop!", "ok stop", "Stop now", "Stop everything", "Arrête, s'il te plaît", "Non, arrête", "Arrêtez !",
+        "arrête arrête",
+    ] { check(LocalIntent.isStop(text), "“\(text)” stops") }
+    for text in [
+        "no", "ok", "please", "cancel the meeting now", "no, stop the timer", "stop by the store please", "non", "arrête la musique",
+        "stop clicking everywhere", "para mañana, reserva una mesa", "はい",
+    ] {
         check(!LocalIntent.isStop(text), "“\(text)” is no stop word")
     }
 
