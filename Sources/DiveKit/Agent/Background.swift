@@ -50,7 +50,7 @@ public struct BackgroundTarget: Sendable, Equatable {
         guard let url = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: config)
+        Task { _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config) }
     }
 
     /// Opens an app behind the user's windows. One with tools of its own is left as it is, or starts hidden, so that nothing
@@ -232,17 +232,18 @@ extension Executor {
         return try result.get()
     }
 
-    /// `front`: the app in front before Hover acted, at `start`. The target stays in front when the user went to it: they clicked, or held
-    /// a modifier (cmd+tab), since then.
+    /// `front`: the app in front before Hover acted, at `start`. The target stays in front when the user went to it: they clicked in it, or
+    /// hold cmd or ctrl (cmd+tab, ctrl+an arrow). Later than two seconds, it is not what Hover did either (a swipe to another desktop).
+    /// A capital letter, or a click in their own window, is no reason to leave them in Safari.
     private func giveBack(_ front: NSRunningApplication?, from target: BackgroundTarget, since start: TimeInterval) async {
         #if !os(Windows)  // seen with Safari only
             guard let front, front.processIdentifier != target.pid else { return }
             func isTaken() -> Bool {
-                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid, !pause.paused else { return false }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return false }
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
-                return [CGEventType.leftMouseDown, .flagsChanged].allSatisfy {
-                    CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) > elapsed
-                }
+                guard elapsed < 2, CGEventSource.flagsState(.hidSystemState).isDisjoint(with: [.maskCommand, .maskControl]) else { return false }
+                let clicked = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown) <= elapsed
+                return !clicked || CGEvent(source: nil).flatMap { BackgroundTarget.owner(at: $0.location) } != target.pid
             }
             for _ in 0..<6 where !isTaken() { try? await Task.sleep(nanoseconds: 10_000_000) }
             guard isTaken() else { return }

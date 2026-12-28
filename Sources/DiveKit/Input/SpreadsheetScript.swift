@@ -64,9 +64,11 @@ enum SpreadsheetScript {
         function pick(items, name) {
             const names = items.name(), bare = n => n.replace(/\.[^.]+$/, '');
             if (name) {
-                const at = names.findIndex(n => n === name || bare(n) === bare(name));
-                if (at < 0) throw new Error('document:' + names.join(', '));
-                return items[at];
+                // "data.csv" is not "data.xlsx": the exact name first, then one that differs only by its extension.
+                const exact = names.indexOf(name), near = names.filter(n => bare(n) === name || n === bare(name));
+                if (exact < 0 && near.length > 1) throw new Error('which:' + near.join(', '));
+                if (exact < 0 && !near.length) throw new Error('document:' + names.join(', '));
+                return items[exact < 0 ? names.indexOf(near[0]) : exact];
             }
             if (!names.length) throw new Error('empty');
             if (names.length > 1) throw new Error('which:' + names.join(', '));
@@ -147,7 +149,9 @@ enum SpreadsheetScript {
         function excel(q) {
             const app = Application(q.app);
             if (!app.workbooks.length) throw new Error('empty');
-            const book = q.document ? pick(app.workbooks, q.document) : app.activeWorkbook, sheet = q.document ? book.activeSheet : app.activeSheet, one = a => sheet.ranges[a];
+            // Hidden, the workbook used last is not one that the user sees: with several open, Holo says which.
+            const named = q.document || q.hidden, book = named ? pick(app.workbooks, q.document) : app.activeWorkbook;
+            const sheet = named ? book.activeSheet : app.activeSheet, one = a => sheet.ranges[a];
             /** The row and column of each corner of a range, "$A$1:$D$20". */
             const ends = g => g.getAddress().replace(/\$/g, '').split(':').map(a => a.match(/^([A-Z]+)(\d+)$/))
                 .map(m => [Number(m[2]), [...m[1]].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0)]);

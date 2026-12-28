@@ -7,11 +7,19 @@ import Foundation
 /// Nothing here sends, deletes or shares: a mail stays a draft. What does goes through the screen, where Hover asks first. A
 /// shortcut can do anything, so the user is asked before one runs.
 enum AppEvents {
-    static let apps = [
-        "com.apple.iCal": "Calendar", "com.apple.reminders": "Reminders", "com.apple.Notes": "Notes", "com.apple.mail": "Mail",
-        "com.apple.TextEdit": "TextEdit", "com.apple.AddressBook": "Contacts", "com.apple.Photos": "Photos",
-        "com.apple.shortcuts": "Shortcuts", "com.apple.Music": "Music", "com.spotify.client": "Spotify",
-    ]
+    /// Said when the app was given the work and did not answer.
+    static let unsure = "Part of it may be done"
+
+    #if os(Windows)
+        // Notepad and its Mail have the identifiers of TextEdit and Mail there, but nothing to run a script in.
+        static let apps: [String: String] = [:]
+    #else
+        static let apps = [
+            "com.apple.iCal": "Calendar", "com.apple.reminders": "Reminders", "com.apple.Notes": "Notes", "com.apple.mail": "Mail",
+            "com.apple.TextEdit": "TextEdit", "com.apple.AddressBook": "Contacts", "com.apple.Photos": "Photos",
+            "com.apple.shortcuts": "Shortcuts", "com.apple.Music": "Music", "com.spotify.client": "Spotify",
+        ]
+    #endif
     private static let byApp: [String: [String]] = [
         "com.apple.iCal": ["list_events", "add_event"],
         "com.apple.reminders": ["list_reminders", "add_reminder", "complete_reminder"],
@@ -33,7 +41,7 @@ enum AppEvents {
 
     /// `inFront`: the user watches their document, so what is written there is typed on the screen, where the cursor is.
     static func tools(of bundleID: String?, inFront: Bool = false) -> Set<String> {
-        Set(bundleID.flatMap { byApp[$0] } ?? []).subtracting(inFront ? ["new_document", "append_document"] : [])
+        Set(bundleID.flatMap { apps[$0] == nil ? nil : byApp[$0] } ?? []).subtracting(inFront ? ["new_document", "append_document"] : [])
     }
 
     // MARK: what Holo asks for
@@ -191,7 +199,7 @@ enum AppEvents {
     static func run(_ query: [String: Any], in target: AppScript.Target) async throws -> [String: Any] {
         try await AppScript.run(
             AppEventsScript.source, query, in: target,
-            slow: "\(target.name) did not answer in 30 s. Part of it may be done: look at its window before trying again.",
+            slow: "\(target.name) did not answer in 30 s. \(unsure): look before trying again.",
             explain: { explain($0, app: target.name) })
     }
 
@@ -288,7 +296,8 @@ enum AppEvents {
 
     private static let all: [[String: Any]] = [
         HoloTools.tool(
-            "list_events", "List the events of Calendar between two days, also those off the screen. Better than looking through the window.",
+            "list_events",
+            "List the events of Calendar between two days, also those off the screen. Events that repeat can be missing: look at the window for these.",
             ["from": string("First day, e.g. 2026-12-28"), "to": string("Last day, included (default: the same day)"), "match": match], ["from"]),
         HoloTools.tool(
             "add_event", "Add an event to Calendar, without guests. Better than clicking.",

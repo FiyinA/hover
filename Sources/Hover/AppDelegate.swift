@@ -356,7 +356,7 @@ import DiveKit
     /// Hover does nothing about words it heard, and says why. A question takes the caption, unless an answer is on it.
     private func leaveAlone(_ left: LeftAlone) {
         if left.asks, answerBubble.isFree, !question {
-            answerBubble.update(Phrases.leftAlone(left), final: true, aside: true) { [weak self] in self?.agent.takeAnyway(left.words) }
+            answerBubble.update(Phrases.leftAlone(left), final: true, aside: true, action: { [weak self] in self?.agent.takeAnyway(left.words) })
             return
         }
         if answerBubble.isFree { answerBubble.dismiss() }  // the question about the words before

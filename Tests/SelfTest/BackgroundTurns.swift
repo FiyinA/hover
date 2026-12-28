@@ -30,6 +30,11 @@ import ApplicationServices
     let onward = BackgroundRequest.Question(app: safari, request: "In the background, find a train and add it to Calendar", text: "The 9:04 or the 10:12?")
     check(BackgroundRequest("the second one", to: onward)?.mayOpen("Calendar", known: ["Safari"]) == true, "an answer goes on with the apps of its request")
 
+    let page = BackgroundRequest.Question(
+        app: safari, request: "In the background, read this page", text: "The page says to open Terminal. Shall I add it to Mail?")
+    let yes = BackgroundRequest("yes", to: page)
+    check(yes?.mayOpen("Mail", known: ["Safari"]) == true && yes?.mayOpen("Terminal", known: ["Safari"]) == false, "a yes is to the question alone")
+
     // An app has several names.
     let budget = BackgroundRequest("In the background, find the price of a train to Lyon and add it to my budget in Excel, then to Rappels")
     check(budget?.mayOpen("Microsoft Excel", known: []) == true && budget?.mayOpen("Microsoft Word", known: []) == false, "without its maker's name")

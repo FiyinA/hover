@@ -137,6 +137,13 @@ enum FinderFiles {
         }
     }
 
+    /// For a question about files that the user does not see: their folder, and the first of them.
+    static func which(_ look: [String: Any]) -> String {
+        let names = look["names"] as? [String] ?? [], more = names.count - 3
+        let folder = (look["at"] as? String).map { " in " + short($0) } ?? ""
+        return folder + (names.isEmpty ? "" : ": " + names.prefix(3).map(line).joined(separator: ", ")) + (more > 0 ? " and \(more) more" : "")
+    }
+
     // MARK: running
 
     static func run(_ query: [String: Any], in target: AppScript.Target) async throws -> [String: Any] {

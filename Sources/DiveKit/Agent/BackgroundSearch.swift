@@ -40,23 +40,44 @@ extension Executor {
             guard backgroundSearch != nil else { return nil }
             let words = text.trimmingCharacters(in: .whitespacesAndNewlines), pid = target.pid
             guard !words.isEmpty else { return PageSearch.ready }
-            guard let page = await Task.detached(priority: .userInitiated, operation: { PageElements.read(pid: pid, seconds: 4) }).value else {
-                backgroundSearch = nil
-                throw InputError("This page cannot be searched in the background. Scroll to its end instead.")
-            }
+            let read = await Task.detached(priority: .userInitiated) { () -> (page: PageElements?, hidden: Bool) in
+                let app = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(app, 0.5)
+                for attempt in 0..<4 {
+                    if attempt > 0 { Thread.sleep(forTimeInterval: 0.4) }  // a browser builds this view of a page when first asked
+                    // The window read is the one checked: it can be on another desktop than the one Holo sees.
+                    guard let window = AXRead.node(app, kAXFocusedWindowAttribute) else { continue }
+                    if HiddenWindows.hides(window) { return (nil, true) }
+                    guard let page = PageElements.read(window: window, seconds: 4), !page.elements.isEmpty else { continue }
+                    return HiddenWindows.hides(window) ? (nil, true) : (page, false)
+                }
+                return (nil, false)
+            }.value
             try Task.checkCancellation()
+            guard let page = read.page else {
+                backgroundSearch = nil
+                throw InputError(
+                    read.hidden
+                        ? "\(target.name) shows a private or sensitive page, hidden from you: nothing was read."
+                        : "This page cannot be searched in the background. Scroll to its end instead.")
+            }
             // A link and the text inside it are one place.
             var found: [PageElement] = []
             for e in page.elements where e.says(words) && !(e.role == "text" && found.last?.name == e.name) { found.append(e) }
             backgroundSearch = PageSearch(words: words, found: found)
             return await showFound(cut: page.cut, target: target)
         case .press(let keys, let count):
-            guard var search = backgroundSearch, !search.words.isEmpty else { return nil }
+            guard var search = backgroundSearch else { return nil }
             if keys == ["escape"] || keys == ["esc"] {
                 backgroundSearch = nil
                 return "the search is closed"
             }
-            guard keys == ["return"] || keys == ["enter"] || (keys.count == 2 && keys[1] == "g") else { return nil }
+            guard keys == ["return"] || keys == ["enter"] || (keys.count == 2 && keys[1] == "g") else {
+                // cmd+l, then an address: these words are not for the search.
+                backgroundSearch = nil
+                return nil
+            }
+            guard !search.words.isEmpty else { return PageSearch.ready }
             if !search.found.isEmpty { search.at = (search.at + (search.isNew ? count - 1 : count)) % search.found.count }
             search.isNew = false
             backgroundSearch = search

@@ -141,7 +141,9 @@ enum AppEventsScript {
                 const d = open(app, q.title), text = d.text();
                 // Changes that the user has not saved stay theirs to save, and a document without a file would open a panel.
                 let saved = !!d.path() && !d.modified();
-                d.text = text + (text && !text.endsWith('\n') ? '\n' : '') + q.text;
+                // At its end: setting the whole text would drop the bold, the links and the pictures of what is there.
+                d.text.paragraphs.push(app.Paragraph({}, (text && !text.endsWith('\n') ? '\n' : '') + q.text));
+                if (d.text() === text) throw new Error('the text was not added');
                 if (saved) try { d.save(); } catch (e) { saved = false; }
                 return { title: d.name(), saved: saved };
             },

@@ -123,6 +123,9 @@ import Foundation
         let person = "In the background, in Safari, open the conversation with Dalia Ivers on the open page"
         check(NearName.missed("Dahlia Iversen", by: person) == "Dalia Ivers", "a close name")
         check(NearName.missed("Dahlia Iversen, See you tomorrow, 14:02", by: person) == "Dalia Ivers", "a close name in a longer row")
+        let two = "Compare Dalia Ivers and Dahlia Iversen"
+        check(NearName.missed("Dahlia Iversen", by: two) == nil && NearName.missed("Dalia Ivers", by: two) == nil, "both were named")
+        check(NearName.missed("Dahlia Iversen", by: "Message Dalia Ivers") == "Dalia Ivers", "a name after the first word of the sentence")
         check(NearName.missed("Jon Smith", by: "ouvre la discussion avec John Smith") == "John Smith", "one letter less")
         for shown in ["Dalia Ivers", "DALIA IVERS, online", "Dalia Martin", "Ana Nguyen", "Save", "Messages", ""] {
             check(NearName.missed(shown, by: person) == nil, "the name itself, or quite another: \(shown)")

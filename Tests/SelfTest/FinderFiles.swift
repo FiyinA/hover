@@ -87,6 +87,8 @@ import Foundation
 
     func asks(_ name: String, _ count: Int) -> String? { F.question(name, ["names": Array(repeating: "a", count: count), "to": "~/Documents/Bills"]) }
     check(asks("trash_files", 1) == "Move 1 item to the Trash", "a deletion is asked")
+    let many = F.which(["at": NSHomeDirectory() + "/Desktop/", "names": ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]])
+    check(many == " in ~/Desktop: a.txt, b.txt, c.txt and 2 more", "which files, when the user does not see them:\(many)")
     check(
         asks("move_files", 5) == nil && asks("move_files", 6) == "Move 6 items to Bills" && asks("rename_files", 6) == "Rename 6 items", "so are many changes")
 

@@ -6,14 +6,15 @@ enum NearName {
     /// The full name in the request that this control's name comes close to without being it.
     static func missed(_ control: String, by request: String) -> String? {
         let shown = SpokenLanguage.words(in: Agent.normalize(control)).prefix(40)
+        var near: String?
         for name in names(in: request) {
             let said = SpokenLanguage.words(in: Agent.normalize(name))
             guard said.count > 1, shown.count >= said.count else { continue }
             let runs = (0...(shown.count - said.count)).map { Array(shown[$0..<($0 + said.count)]) }
-            if runs.contains(said) { return nil }
-            if runs.contains(where: { zip($0, said).allSatisfy(close) }) { return name }
+            if runs.contains(said) { return nil }  // the user may have named both
+            if near == nil, runs.contains(where: { zip($0, said).allSatisfy(close) }) { near = name }
         }
-        return nil
+        return near
     }
 
     static func note(_ control: String, _ name: String) -> String {
@@ -25,8 +26,11 @@ enum NearName {
     private static func names(in request: String) -> [String] {
         let pattern = #"\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)+"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        return regex.matches(in: request, range: NSRange(request.startIndex..., in: request)).compactMap {
-            Range($0.range, in: request).map { String(request[$0]) }
+        return regex.matches(in: request, range: NSRange(request.startIndex..., in: request)).flatMap { match -> [String] in
+            guard let range = Range(match.range, in: request) else { return [] }
+            let words = request[range].split(whereSeparator: \.isWhitespace)
+            // "Message Dalia Ivers": the first of three can be the start of the sentence.
+            return [words.joined(separator: " ")] + (words.count > 2 ? [words.dropFirst().joined(separator: " ")] : [])
         }
     }
 

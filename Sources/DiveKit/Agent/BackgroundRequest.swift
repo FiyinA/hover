@@ -250,8 +250,15 @@ struct BackgroundRequest {
         // The answer to a question goes on with the request it was asked about.
         var asked = unquoted + " " + ReplyPolicy.unquoted(question?.request ?? "")
         // A yes to "Shall I add it to Mail?" is a yes to Mail.
-        if let question, OrderGate.approves(text) { asked += " " + question.text }
+        if let question, OrderGate.approves(text) { asked += " " + Self.asked(in: question.text) }
         return Self.names(name, in: asked)
+    }
+
+    /// The last question of an answer, in Hover's own words: what it says before may come from a page.
+    static func asked(in answer: String) -> String {
+        guard let end = answer.lastIndex(where: { $0 == "?" || $0 == "？" }) else { return "" }
+        let before = answer[..<end], start = before.lastIndex(where: { ".!?\n".contains($0) }).map { answer.index(after: $0) } ?? answer.startIndex
+        return ReplyPolicy.unquoted(String(answer[start...end]))
     }
 
     /// Whether these words name the app, as its user may call it: "Excel" for Microsoft Excel, "Rappels" for Reminders.

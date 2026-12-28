@@ -1750,7 +1750,7 @@ import ImageIO
         /// The names close to the user's that a click was held back for.
         var nearNames: Set<String> = []
         /// A hidden app's own tools were tried, or Holo was told of them.
-        var triedHidden = false
+        var triedHidden: Set<String> = []
         var contentChecks = 0  // "what does it say": times an answer was held back because the text went on below
         var reportRefused = false
         /// Much the same request already took actions in this conversation, and Holo has not been told yet to do it again.
@@ -1776,6 +1776,8 @@ import ImageIO
         var pasteRefused = false
         /// What was added through an app's own tools, so that it is not added twice.
         var added: Set<String> = []
+        /// Those that the app did not answer in time.
+        var unsure: Set<String> = []
         /// The user only asked to open or read their calendar: nothing is saved there (LookOnly).
         var looksOnly = false
         /// The human check on the screen that the user has already dealt with, or told Hover to leave.
@@ -2877,9 +2879,9 @@ import ImageIO
             }
             let opened = call.name == "open_app" ? call.args["name"] as? String ?? "" : nil
             // A hidden app stays off the user's screen as long as its own tools have not been tried.
-            if target.windowless, !run.triedHidden, !["wait", "answer"].contains(call.name) {
+            if target.windowless, !run.triedHidden.contains(target.name), !["wait", "answer"].contains(call.name) {
                 let tools = AppScript.hiddenTools(of: target.bundleID).sorted()
-                run.triedHidden = true
+                run.triedHidden.insert(target.name)
                 if let opened, Self.normalize(opened) == Self.normalize(target.name), !tools.isEmpty {
                     turn.outputs.append(
                         "✗ \(target.name) is open, hidden from the user's screen. \(tools.joined(separator: ", ")) work without its window. "
@@ -3602,7 +3604,9 @@ import ImageIO
                 let held = before["held"] as? [String: String] ?? [:]
                 query["expect"] = held
                 query["at"] = before["at"]
-                return (query, held.isEmpty ? nil : "Replace \(held.count) filled cell\(held.count == 1 ? "" : "s") in \(target.name)")
+                // Behind, the user does not see which spreadsheet it is.
+                let place = self.executor.background == nil ? target.name : "\(Spreadsheet.place(before)), \(target.name)"
+                return (query, held.isEmpty ? nil : "Replace \(held.count) filled cell\(held.count == 1 ? "" : "s") in \(place)")
             },
             run: { query, target in
                 let out = try await Spreadsheet.run(query, in: target)
@@ -3639,7 +3643,7 @@ import ImageIO
                     query["asked"] = to
                     query["to"] = FinderFiles.completed(to, for: look["names"] as? [String] ?? [], files: Set(look["files"] as? [String] ?? []))
                 }
-                return (query, question)
+                return (query, question.map { $0 + (self.executor.background == nil ? "" : FinderFiles.which(look)) })
             },
             run: { query, target in FinderFiles.told(call.name, try await FinderFiles.run(query, in: target), asked: query["asked"] as? [String] ?? []) })
     }
@@ -3652,7 +3656,15 @@ import ImageIO
             turn.failed = true
             return .next
         }
+        if adds, run.unsure.remove(key) != nil {
+            turn.outputs.append(
+                "✗ The app did not answer the first time, and may have done it all the same. Look for it first (list or read it). Call this again only if it is not there."
+            )
+            turn.failed = true
+            return .next
+        }
         let result = await scriptedTool(call, appWork(call, for: run.request), frame: frame, &run, &turn)
+        if adds, turn.failed, turn.outputs.last?.contains(AppEvents.unsure) == true { run.unsure.insert(key) }
         if case .next = result, !turn.failed, !turn.paused, OutcomeVerifier.mayChangeState(call.name) {
             turn.unseen = true
             if adds { run.added.insert(key) }
@@ -3702,7 +3714,7 @@ import ImageIO
             guard steering.isEmpty else { return refuse("Not done: the user just spoke. Read their words first.") }
             guard work.inFront() == target else { return refuse("Another window came to the front: nothing was done.") }
             if changes, pausedSinceLook(&turn) { return .next }
-            if changes { screen?.markAction(); turn.touched = true; changed = true; run.changed = true }
+            if changes { screen?.markAction(); turn.touched = true; changed = true; run.changed = true; run.goesOn = false }
             let text = try await work.run(query, target)
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
             log?.event(work.name, metrics: .init(step: step, ok: true), debug: ["tool": call.name])
@@ -5127,8 +5139,9 @@ import ImageIO
                 "You work in \(target.name), in the background: the screenshot shows only its windows, while the user "
                     + "keeps using their screen. A tool for the app in front works on this app's top window. Click controls and fields, type, press keys and scroll; hovering and dragging "
                     + "are not available here.")
-            return lines.joined(separator: "\n")
         }
+        // What the user has in front is not part of the task.
+        if executor.background != nil { return lines.joined(separator: "\n") }
         if let hidden = HiddenWindows.front {
             lines.append(
                 "In front: \(hidden). It is hidden from you for the user's privacy: it is not in the screenshot, and you cannot "
