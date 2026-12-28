@@ -359,6 +359,9 @@ func pageTypingChecks() {
     check(stays(" Paris ", oneLine: true, page: true) && stays("a\tb\nc\t", oneLine: false, page: true), "other text is typed there")
     check(
         decide(.unreadable, .insert, "Paris\t") != .type && decide(.hidden, canvas: true, .insert, "\tParis") == .type, "the same where a page cannot be read")
+    check(
+        PageEdit.decide(.unreadable, clicked: true, canvas: false, app: true, mode: .insert, text: "\treturn x") == .type,
+        "an app that is a page of its own indents with it")
 
     check(
         PageEdit.repeats("three paragraphs", last: "three paragraphs") && !PageEdit.repeats("three paragraphs", last: nil),

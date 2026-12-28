@@ -61,7 +61,7 @@ import Carbon.HIToolbox
         if mode == .replace { return .refuse(replaceUnseen) }
         if !canvas, focus != .hidden {
             if text.contains(where: \.isNewline) { return .refuse(lineBreak) }
-            if let why = WriteEvidence.leaves(text, oneLine: true, page: true) { return .refuse(why) }
+            if !app, let why = WriteEvidence.leaves(text, oneLine: true, page: true) { return .refuse(why) }
         }
         return .type
     }
