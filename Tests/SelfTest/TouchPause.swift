@@ -282,3 +282,34 @@ import Foundation
         await agent.executor.pause.over()
     }
 }
+
+/// A key in Hover's own field, which no global monitor sees: the user writes a correction while the task runs.
+@MainActor func typingToHoverChecks() async {
+    #if !os(Windows)  // no NSApplication.sendEvent there
+        let agent = Agent()
+        agent.running = true; agent.busy = true
+        let watch = agent.watchOwnField()
+        defer { watch.map(NSEvent.removeMonitor) }
+        agent.executor.pause.mode = .movement
+        agent.executor.pause.quiet = 0.2
+        agent.executor.pause.holdsButton = { false }
+        agent.executor.pause.typesPassword = { false }
+        /// As macOS hands it to a window of this app. None is open here.
+        func press(byAgent: Bool) {
+            let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+            if byAgent { key.setIntegerValueField(.eventSourceUserData, value: InputDriver.tag) }
+            if let event = NSEvent(cgEvent: key) { NSApplication.shared.sendEvent(event) }
+        }
+        press(byAgent: true)
+        check(!agent.executor.pause.paused, "a key of Hover's own hand does not pause the task")
+        press(byAgent: false)
+        check(agent.executor.pause.paused, "typing in Hover's field pauses the task, as typing anywhere does")
+        await agent.executor.pause.over()
+        // With no task under way, the Return that sends the next request must not pause it.
+        agent.busy = false
+        press(byAgent: false)
+        agent.busy = true
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        check(!agent.executor.pause.paused, "the key that sends a request does not pause its task")
+    #endif
+}

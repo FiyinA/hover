@@ -138,7 +138,7 @@ import ImageIO
     let guardrail = ActionGuard()
     /// The call under way places the order the user said yes to.
     private var ordering = false
-    private var monitor: Any?
+    private var monitors: [Any] = []
     private var lastEsc: TimeInterval = 0
 
     private var client: HoloClient?
@@ -161,7 +161,6 @@ import ImageIO
     /// The selected model's endpoint and request fields.
     public var profile: ModelProfile { HoloModels.profile(settings.model) }
 
-    private var rateRetries = 0
     var messages: [Message] = []
     /// Sent with every step as `x-session-id`, so the H Models API serves the whole conversation from one replica
     /// and its prefix cache: renewed when the history starts over.
@@ -593,7 +592,7 @@ import ImageIO
         ears?.cancelHold()
         pushToTalk = false
     }
-    public private(set) var voiceActive = false
+    public internal(set) var voiceActive = false
     /// When the user opened the microphone for hands-free listening.
     private var voiceOpenedAt: TimeInterval?
     /// Whether words said at `saidAt` are for Hover without asking Holo: the user has just opened the microphone to talk to
@@ -620,7 +619,7 @@ import ImageIO
     public var onUserPointer: (() -> Void)?
     /// The user started speaking (true), or their turn is over or was not speech (false).
     public var onUserSpeech: ((Bool) -> Void)?
-    /// The user's sentence was taken (a request, a correction or a command).
+    /// The user's sentence was for Hover (a request, a correction or a command), not talk that it leaves alone.
     public var onTurnTaken: (() -> Void)?
     /// The user's words as they are recognized.
     public var onHeard: ((String) -> Void)?
@@ -699,6 +698,7 @@ import ImageIO
             guard let self, self.isCurrent(gen) else { return }
             // Someone who speaks again holds the actions for these new words.
             if spoken, self.speechRevision == revision { self.executor.holdForVoice(false) }
+            if spoken, kind.left == nil { self.onTurnTaken?() }
             if handsFree, let reason = kind.left {
                 if self.speechRevision == revision { self.leaveAlone(text, reason) }
             } else if self.busy, self.taskEpoch == epoch {
@@ -927,7 +927,7 @@ import ImageIO
             return false
         }
         _ = connect(key)
-        activeModel = settings.model; rateRetries = 0
+        activeModel = settings.model
         // Stable for the whole session, so it stays in the cached prefix.
         let browser = Browser.defaultName().map { "\n- The user's browser is \($0). Open websites in it, never in another browser unless they name one." } ?? ""
         let webcam =
@@ -1069,7 +1069,6 @@ import ImageIO
                 return
             }
             self.onUserSpeech?(false)
-            self.onTurnTaken?()
             self.executor.holdForVoice(false)
             let text = Self.continued(text, after: self.reopened)
             self.reopened = nil
@@ -1179,6 +1178,7 @@ import ImageIO
             guard stops(text) else { _ = answersQuestion(text) {}; return }  // "cancel" needs no wake word there either
             sorting.drop()
             abortSpeculation()
+            onTurnTaken?()
             if busy { cancelRequest("Stopped"); emit(gen, .listening) }
             return
         }
@@ -1194,7 +1194,7 @@ import ImageIO
         if !vouched, asks.question == nil, wait.order(at: from) == nil, let answer = doubt.answer(text, at: from) {
             switch answer {
             case .take(let words): takeAnyway(words)
-            case .leave: abortSpeculation()
+            case .leave: onTurnTaken?(); abortSpeculation()
             }
             return
         }
@@ -1259,14 +1259,16 @@ import ImageIO
     /// Acts on words once they are known to be for Hover, unless the user has spoken again meanwhile. `holding`: the task under way waits
     /// for the verdict.
     private func ifForHover(_ text: String, saidAt: TimeInterval, gen: Int, holding: Bool = false, then act: @escaping @MainActor (Agent) -> Void) {
-        guard let verdict = addressed(text, saidAt: saidAt, gen: gen) else { return act(self) }
+        guard let verdict = addressed(text, saidAt: saidAt, gen: gen) else { onTurnTaken?(); return act(self) }
         let revision = speechRevision
         if holding { executor.holdForVoice(true) }
         Task { @MainActor [weak self] in
             let left = await verdict.value
             guard let self, self.isCurrent(gen), self.speechRevision == revision else { return }
             if holding { self.executor.holdForVoice(false) }
-            if let left { self.leaveAlone(text, left) } else { act(self) }
+            if let left { return self.leaveAlone(text, left) }
+            self.onTurnTaken?()
+            act(self)
         }
     }
 
@@ -1300,6 +1302,7 @@ import ImageIO
                 self.leaveAlone(text, reason)
                 return
             }
+            self.onTurnTaken?()
             self.takenWords = text
             self.emit(gen, .thinking)
             let wait = settled - ProcessInfo.processInfo.systemUptime
@@ -1397,12 +1400,13 @@ import ImageIO
         lastInstant = command
         inputRevision &+= 1
         lastInstantAt = ProcessInfo.processInfo.systemUptime
-        if !busy { takenWords = text }
+        if !busy { takenWords = text; executor.beginRequest() }
         let start = turnEnd ?? ProcessInfo.processInfo.systemUptime
         log?.event("instant", metrics: .init(presses: command.lines.count))
         emit(gen, .caption(command.caption))
         Task { @MainActor [weak self] in
-            guard let self, self.isCurrent(gen), self.backgroundTurn == nil, self.chooseBackground(gen) else { return }
+            guard let self, self.isCurrent(gen), self.backgroundTurn == nil else { return }
+            guard self.chooseBackground(gen) else { return self.instantEnded(text, failure: self.unavailableApp, gen: gen) }
             if await self.couldOrder(command, gen: gen) {
                 if self.busy { self.steer(text) } else { self.beginTurn(text, spoken: text, gen: gen, after: nil) }
                 return
@@ -1410,18 +1414,27 @@ import ImageIO
             guard self.isCurrent(gen) else { return }
             let main = CGMainDisplayID()
             let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: CGDisplayBounds(main), displayID: main)
-            if await self.held(command, request: text, frame: frame, gen: gen) != nil {
-                if self.isCurrent(gen), self.voiceActive, !self.busy { self.emit(gen, .listening) }
-                return
+            if let why = await self.held(command, request: text, frame: frame, gen: gen) {
+                // They know about their own no.
+                return self.instantEnded(text, failure: why == ActionGate.moved ? Self.movedAfterYes : nil, gen: gen)
             }
             guard self.isCurrent(gen) else { return }
             self.executor.mayPaste = true  // "paste": the user's own words. A task's next step sets it again.
-            _ = await self.executor.run(command.lines, on: frame, step: 0)
+            let batch = await self.executor.run(command.lines, on: frame, step: 0)
             self.executor.mayPaste = false
             self.recordLatency(from: start)
-            self.takenWords = nil
-            if self.voiceActive, !self.busy { self.emit(gen, .listening) }
+            self.instantEnded(text, failure: batch.failure, gen: gen)
         }
+    }
+
+    static let movedAfterYes = "The screen changed after your yes, so I did not do it."
+
+    /// `failure`: why the command was not done. A task under way goes on: it is said beside it.
+    private func instantEnded(_ text: String, failure: String?, gen: Int) {
+        guard isCurrent(gen) else { return }
+        if let failure, busy { answeredAside(failure, to: text) } else if let failure { emit(gen, .failed(failure)) }
+        takenWords = nil
+        if voiceActive, !busy { emit(gen, .listening) }
     }
     private var speculations = 0
 
@@ -1549,7 +1562,8 @@ import ImageIO
     /// Sets up a request on the right display, then puts the user's windows and pointer back.
     private func work(_ request: String, gen: Int, start: TimeInterval, gate: Gate?) async -> Outcome {
         guard isCurrent(gen), !Task.isCancelled else { return .aborted }
-        changed = false
+        changed = false; found = nil
+        executor.beginRequest()
         if backgroundApp == nil, let order = BackgroundRequest(request) ?? BackgroundRequest(request, to: backgroundQuestion) {
             // Even opening a window must wait for the final words and the hands-free verdict.
             if let gate, !(await gate.wait()) { return .aborted }
@@ -1571,7 +1585,6 @@ import ImageIO
         let guardWindows = !Self.aboutWindows(request) && executor.background == nil
         if guardWindows { windowGuard.snapshot() }
         let pointerStart = executor.input.pointer
-        executor.openedTab = false
         executor.wantsNewTab = BrowserTabs.asksForNew(request)
         executor.userTouched = false
         // "…and keep scrolling until the end": Holo gets there, Hover scrolls (Holo tended to jump through the
@@ -1722,6 +1735,8 @@ import ImageIO
         var gate: Gate?
         var latencyStart: TimeInterval
         var sendKeys = SendRule.Keys()
+        /// Model calls refused in a row, for the limit of requests per minute.
+        var rateRetries = 0
         var firstAction = true
         var succeeded = false
         var pointers = PointerGuard()
@@ -1837,7 +1852,7 @@ import ImageIO
             executor.mayPaste = true  // the command is the user's own words
             let batch = await executor.run(command.lines, on: frame, step: 0)
             recordLatency(from: start)
-            return batch.failed ? .failed(batch.report) : .answered(command.caption)
+            return batch.failure.map(Outcome.failed) ?? .answered(command.caption)
         }
         if gate == nil { lastInstant = nil }  // "again" is now about this request
         // Local intent: no model call.
@@ -1981,7 +1996,7 @@ import ImageIO
             ]
             log?.event("request", metrics: .init(step: run.step, bytes: frame.jpeg.count), debug: requestInfo)
             // After a refused request, "busy" stays until Holo answers.
-            if run.gate == nil, rateRetries == 0 { emit(gen, options.thinking && Preferences.steadyCaption ? .reasoning : .thinking) }
+            if run.gate == nil, run.rateRetries == 0 { emit(gen, options.thinking && Preferences.steadyCaption ? .reasoning : .thinking) }
 
             let context = StepContext(
                 client: client, frame: frame, frontAtLook: frontAtLook, text: screenText(frame.jpeg))
@@ -2069,13 +2084,13 @@ import ImageIO
                 restartable = false
                 if Task.isCancelled || !isCurrent(gen) { return .aborted }
                 log?.event("error", ["message": "\(error)"])
-                if case HoloClient.HoloError.rateLimited = error, turn.calls.isEmpty, rateRetries < 6 {
+                if case HoloClient.HoloError.rateLimited = error, turn.calls.isEmpty, run.rateRetries < 6 {
                     // Every model of the key is at its per-minute limit: wait for the first free slot.
                     run.step -= 1
                     messages.removeLast()
-                    rateRetries += 1
+                    run.rateRetries += 1
                     let wait = min(20, pool.wait())
-                    log?.event("rateLimited", metrics: .init(waitMs: Int(wait * 1000), retry: rateRetries))
+                    log?.event("rateLimited", metrics: .init(waitMs: Int(wait * 1000), retry: run.rateRetries))
                     emit(gen, .delayed(Self.busyModel))
                     try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
                     guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
@@ -2102,7 +2117,7 @@ import ImageIO
                 }
                 return .failed(Self.describe(error))
             }
-            rateRetries = 0
+            run.rateRetries = 0
             await sorting.settled()  // a reply in plain text ends the task too
             restartable = false
             if Task.isCancelled || !isCurrent(gen) { return .aborted }
@@ -2967,7 +2982,7 @@ import ImageIO
     private var takesNotes: Bool { settings.taskEvidence && backgroundTurn == nil && known.has(.gathers) }
 
     /// What the notes of the current request hold, for the user if it stops before its answer.
-    private var found: String?
+    var found: String?
 
     private func writeNotes(_ call: HoloClient.ToolCall, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         restartable = false; turn.ran = true
@@ -4699,10 +4714,7 @@ import ImageIO
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
             guard target.available, let display = Self.display(of: target) else { return .failed(target.whyUnavailable) }
             executor.background = target
-            executor.backgroundField = nil
-            executor.focus = nil
-            executor.userInterrupted = false
-            executor.openedTab = false
+            executor.beginRequest()
             AXTarget.warm(target.pid)
             observed = display
             log?.event("backgroundTurn", ["app": target.name, "report": route.report])
@@ -5644,13 +5656,22 @@ import ImageIO
             fingers = FingerTap { [weak self] in self?.takeOver(by: .gesture) }
             if fingers == nil { log?.event("fingerTapRefused") }
         }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: kinds) { [weak self] event in
+        let others = NSEvent.addGlobalMonitorForEvents(matching: kinds) { [weak self] event in
             guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != InputDriver.tag else { return }
             Task { @MainActor in self?.userInput(event) }
         }
+        monitors = [others, watchOwnField()].compactMap { $0 }
     }
 
-    /// The user's input in another app during a task.
+    /// What the user writes to Hover, which a global monitor does not see. At once: the Return that sends a request comes before its task.
+    func watchOwnField() -> Any? {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) != InputDriver.tag { MainActor.assumeIsolated { self?.userInput(event) } }
+            return event
+        }
+    }
+
+    /// The user's input during a task, in another app or in Hover's own field.
     func userInput(_ event: NSEvent) {
         let isEsc = event.type == .keyDown && event.keyCode == 53
         let type = event.type
@@ -5698,8 +5719,8 @@ import ImageIO
 
     private func endMonitoring() {
         fingers?.stop(); fingers = nil
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
     }
 }
 
