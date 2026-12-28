@@ -540,7 +540,12 @@ import ImageIO
         lastWasVoice = true
         let continuing = followsUp()
         begin { [weak self] gen in await self?.voiceSession(gen: gen, continuing: continuing) }
+        openingVoice = generation
     }
+
+    /// The microphone is being opened: the shortcut that asked for it can take it back before `voiceActive`.
+    public var voiceOpening: Bool { openingVoice == generation }
+    private var openingVoice: Int?
 
     /// Push to talk: Hover hears only while the shortcut is held; releasing it ends the turn.
     public private(set) var pushToTalk = false
@@ -959,6 +964,7 @@ import ImageIO
     private func voiceSession(gen: Int, continuing: Bool) async {
         // Once connected, callbacks run the session until stop() tears down the devices.
         defer { if isCurrent(gen), !voiceActive { running = false; busy = false; endMonitoring() } }
+        defer { if openingVoice == gen { openingVoice = nil } }
         requestText = nil
         guard prepareSession(gen, task: "(voice)", continuing: continuing) else { return }
         emit(gen, .connecting)
@@ -978,6 +984,8 @@ import ImageIO
         reopened = nil
         do {
             try await ears.start()
+            // Stopped while the voice model loaded: the microphone stays closed.
+            guard isCurrent(gen), !Task.isCancelled else { ears.stop(); return }
             voice.onBuffer = { [weak ears] buffer in ears?.feed(buffer) }
             voice.onLevel = { [weak self] level in DispatchQueue.main.async { self?.onLevel?(level) } }
             voice.onReopened = { [weak self] in
