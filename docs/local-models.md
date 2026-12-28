@@ -65,7 +65,8 @@ How far to trust it:
 - It is a form in a web page. Other apps, long tasks and voice were not tested with these models.
 - The Mac did nothing else meanwhile, or nearly so. Hover ran with changes that were still
   [open pull requests](https://github.com/hcompai/hover/pulls) that day, some of which are for local servers.
-- We did not try a Mac with 24 GB, nor the Qwen models.
+- We did not try a Mac with 24 GB.
+- Qwen 4 is not in the table: it only exists with 35B parameters, and its smallest file is 22 GB, twice that of Holo. We did not try the older Qwen.
 
 Holo 4 27B reads about 130 tokens a second there, and writes about 10. Of the 25 seconds of a step, 8 go to reading the new screen, and 15
 to thinking and writing the action. A task of 25 steps takes about 10 minutes.
