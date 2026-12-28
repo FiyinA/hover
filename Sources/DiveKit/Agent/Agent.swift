@@ -4276,6 +4276,7 @@ import ImageIO
     ) -> AsyncThrowingStream<HoloClient.Event, Error> {
         var tools = stepTools(request)
         if settings.taskEvidence { tools = TaskEvidence.tools(tools) }
+        if ownServer, backgroundTurn == nil { tools = steady.tools(tools) }
         actingTools = tools
         var outgoing = TaskEvidence.applying(notice, to: outgoingMessages(history))
         if ownServer { outgoing = steady.next(outgoing) }

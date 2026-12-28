@@ -13,6 +13,21 @@ struct SteadyPrompt {
     private var history: [Message] = []
     private var sent: [Message] = []
 
+    private var offered: [[String: Any]] = []
+
+    /// The tools to send for `now`, those of the app in front. A model reads its tools before everything else: one that leaves
+    /// with its app stays (called there, it says which app to open), and a new one comes last.
+    mutating func tools(_ now: [[String: Any]]) -> [[String: Any]] {
+        func name(_ tool: [String: Any]) -> String? { (tool["function"] as? [String: Any])?["name"] as? String }
+        var new = now
+        offered = offered.map { old in
+            guard let i = new.firstIndex(where: { name($0) == name(old) }) else { return old }
+            return new.remove(at: i)
+        }
+        offered += new
+        return offered
+    }
+
     /// What to send for `messages`, the history as it stands with its new observation.
     mutating func next(_ messages: [Message]) -> [Message] {
         sent = following(messages, asides: 0)

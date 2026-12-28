@@ -300,6 +300,19 @@ import Foundation
     WorkingMemory.forgetScreens(&history)
     check(steady.next(history) == history, "another task: what the screens said is forgotten")
     check(!steady.extends, "a refused request has nothing more to leave out there")
+
+    // From the Finder to a page and back: the tools of both, in the same order, are read once.
+    func names(_ tools: [[String: Any]]) -> [String] { tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String } }
+    let finder = HoloTools.schemas(for: "sort my downloads", finder: true), page = HoloTools.schemas(for: "sort my downloads \(task) top")
+    var moving = SteadyPrompt()
+    let first = names(moving.tools(finder)), second = names(moving.tools(page)), third = names(moving.tools(finder))
+    check(first == names(finder) && Set(first).isStrictSuperset(of: FinderFiles.tools), "the first request has the tools of its app")
+    check(second.starts(with: first) && second.count > first.count, "the tools of the Finder stay, the new ones come last: \(second)")
+    check(third == second && Set(third).count == third.count, "back in the Finder nothing changes, and no tool is there twice")
+    var changed = page
+    changed[0]["function"] = ["name": names(page)[0], "description": "new"]
+    check((moving.tools(changed)[0]["function"] as? [String: Any])?["description"] as? String == "new", "a tool that changed is sent as it is now")
+
     var plain = SteadyPrompt()
     plain.pictures = 0
     _ = plain.next(before.h)
