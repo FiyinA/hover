@@ -7,6 +7,7 @@ tasks (their local Flask service on :5091) and two Realtime-Bench games, when RT
 checkout of Realtime-Bench, and 2048.
 
 usage: python night.py --until 07:30 --workers 3 --max-calls 20000
+HP_THINK=auto reasons only when stuck, as the runs before 28 December did.
 """
 
 import argparse
@@ -56,7 +57,7 @@ KEY = server_key(API_URL)
 SHOT_W = int(os.environ.get("HP_WIDTH", "1920"))  # largest screenshot width sent (Hover: 1920)
 KEEP = int(os.environ.get("HP_KEEP", "2"))  # earlier screenshots kept, downscaled
 COMPACT = int(os.environ.get("HP_COMPACT", "0"))  # keep this many recent steps verbatim, summarise older (0: off)
-THINK = os.environ.get("HP_THINK", "auto")  # task: reason at every step but the first, like Hover; auto: when stuck
+THINK = os.environ.get("HP_THINK", "task")  # reason at every step but the first, like Hover; auto: only when stuck
 RTWEB = "http://localhost:5091"
 
 TRAPS = [
@@ -812,6 +813,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
         "run": run_id,
         "model": MODEL,
         "tag": os.environ.get("HP_TAG", ""),
+        "think": THINK,
         "success": False,
         "steps": 0,
         "decision_ms": [],
@@ -936,6 +938,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
         blocked = 0
         stuck = 0
         think = think_task
+        every_step = THINK == "task" and task["kind"] != "grid"  # the grid does not wait: Hover does not reason there
         notes = []
         answered = False
         content_checks = 0
@@ -1110,7 +1113,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
                 for m in messages
             ]
 
-            resp, lat = call(send, think, stuck, tools)
+            resp, lat = call(send, think or (every_step and bool(rec["decision_ms"])), stuck, tools)
             if os.environ.get("HP_DEBUG"):
                 m_ = (resp.get("choices") or [{}])[0].get("message") or {}
                 print(
@@ -1488,7 +1491,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
             stuck = stuck + 1 if (ineffective or failed) else 0
             if same_spot:
                 stuck = max(stuck, 2)
-            think = THINK == "task" or think_task or failed or ineffective or same_spot
+            think = think_task or failed or ineffective or same_spot
             if answered:
                 break
         if picture and answered:
