@@ -6,6 +6,7 @@ private final class StreamingServer: URLProtocol {
     nonisolated(unsafe) static var replies: [String] = []
     /// The connection is lost after each reply.
     nonisolated(unsafe) static var lost = false
+    nonisolated(unsafe) static var status = 200
     nonisolated(unsafe) private static var seen: [String] = []
     private static let lock = NSLock()
     /// "host key" of each request since the last call.
@@ -26,7 +27,7 @@ private final class StreamingServer: URLProtocol {
             // The warm-up only lists the models.
             return request.httpMethod == "POST" && !Self.replies.isEmpty ? Self.replies.removeFirst() : #"{"data":[{"id":"my-model"}]}"#
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.utf8))
         if Self.lost { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) } else { client?.urlProtocolDidFinishLoading(self) }
@@ -53,6 +54,7 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
     await streamErrorChecks(own: true)
     await cutAnswerChecks()
+    await troubleChecks()
     await slowReadingChecks()
     await sentKeyChecks()
 }
@@ -79,6 +81,39 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
         default: check(false, "a cut after \(what): \(outcome)")
         }
     }
+}
+
+/// What servers say of the same trouble, and what the user reads: one sentence, with what to do.
+@MainActor private func troubleChecks() async {
+    for (status, words, expected) in [
+        (503, "Loading model", "Wait a moment"),
+        (500, "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj", "cannot read images"),
+        (400, "At most 0 image(s) may be provided in one prompt.", "cannot read images"),
+        (400, "my-model is not a multimodal model", "cannot read images"),
+        (404, "Only 'text' content type is supported.", "cannot read images"),
+        (400, "Model does not support images. Please use a model that does.", "cannot read images"),
+        (400, "This model doesn't support vision", "cannot read images"),
+        (400, "request (33012 tokens) exceeds the available context size (8192 tokens), try increasing it", "32,768 tokens or more"),
+        (400, "This model's maximum context length is 8192 tokens. However, your prompt contains 9000 input tokens.", "32,768 tokens or more"),
+        (400, "The decoder prompt (length 9000) is longer than the maximum model length of 8192.", "32,768 tokens or more"),
+        (400, "At most 2 image(s) may be provided in one prompt.", "answered 400: At most 2 image(s)"),
+        (404, "The model `my-model` does not exist.", "Check its address and its model"), (405, "", "Check its address and its model"),
+        (500, "CUDA out of memory.", "has a problem: CUDA out of memory. Look at its log"), (500, "", "has a problem. Look at its log"),
+    ] {
+        let said = Agent.describe(HoloClient.HoloError.http(status, words)), french = Phrases.inFrench(said)
+        check(said.contains(expected), "\(status) “\(words)”: \(said)")
+        check(french != said || status == 400 && expected.contains("400"), "in French: \(french)")
+    }
+    // Some servers call a long prompt their own fault: Hover asks again with less, as after a 400.
+    (StreamingServer.replies, StreamingServer.status) = ([#"{"error":{"message":"the request exceeds the available context size"}}"#], 500)
+    defer { StreamingServer.status = 200 }
+    let client = HoloClient(apiKey: "hk-test", protocols: [StreamingServer.self])
+    var code = 0
+    do { for try await _ in client.stream(messages: [.user("Hello")], tools: [], options: .init()) {} } catch HoloClient.HoloError.http(let refused, _) {
+        code = refused
+    } catch {}
+    check(code == 400, "a 500 about the context is about the request: \(code)")
+    check(HoloClient.errorMessage("<!DOCTYPE html><html><head><title>404</title>") == "", "a web page is not what a server says")
 }
 
 /// Which key a server gets, from what the Vault, the environment and `.env.holo` hold.

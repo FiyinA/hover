@@ -72,6 +72,18 @@ public enum OwnServer {
     static let blockedHTTP = "macOS blocks http to a domain name. Use https, or the server’s IP address."
     static func isBlockedHTTP(_ error: Error) -> Bool { (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection }
 
+    /// What a server says of a request longer than its context, whatever the code.
+    static func lacksRoom(_ words: String) -> Bool {
+        words.range(of: #"context (size|length|window)|maximum model length|too long|too many tokens"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+    /// What it says of a screenshot when its model reads only text. "At most 2 images" is another matter: Hover sends fewer.
+    static func isBlind(_ words: String) -> Bool {
+        let refusal =
+            #"(images?|vision)\b[^.]*\bnot supported|(not|n.t) (support|a)\b[^.]*\b(images?|vision|multimodal)\b"#
+            + #"|at most 0 image|only 'text' content|for image input"#
+        return words.range(of: refusal, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Asks the server for its models. Nothing is sent but the key, if there is one.
     public static func models(at url: URL, key: String) async -> Answer {
         let session = LocalOnly.session(.ephemeral, for: url)
