@@ -3127,9 +3127,24 @@ import ImageIO
 
     private func follow(_ watch: Watch, in window: WatchedWindow?, on screen: ScreenStream, gen: Int) async -> (said: String, met: Bool) {
         let started = ProcessInfo.processInfo.systemUptime, app = window?.pid ?? observationPID
+        var screen = screen
         func spent() -> String {
             let s = ProcessInfo.processInfo.systemUptime - started
             return s < 90 ? "\(Int(s.rounded())) s" : String(format: "%.1f min", s / 60)
+        }
+        #if !os(Windows)
+            // Nobody touches the Mac while it waits: its display would go to sleep, and the screen lock.
+            let awake = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Hover watches a window")
+            defer { ProcessInfo.processInfo.endActivity(awake) }
+        #endif
+        /// Apps do not draw for a display that is off: a picture that stays the same would pass for an end.
+        func dark() -> Bool {
+            #if os(Windows)
+                return false
+            #else
+                return CGDisplayIsAsleep(screen.displayID) != 0
+            #endif
         }
         var eye = Watch.Eye(watch), readAt = 0.0, picture: CGImage?, blind = false
         func lines(_ jpeg: Data, in zone: CGRect) async -> [String] {
@@ -3137,6 +3152,11 @@ import ImageIO
             return await ClickGuard.aside {
                 (ScreenText.place(jpeg) ?? []).filter { zone.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) }.map(\.text)
             }
+        }
+        func showBlind() {
+            guard eye.blind != blind else { return }
+            blind = eye.blind
+            emit(gen, .caption(blind ? Watch.hidden : "Watching"))
         }
         /// Holo sees the screen of someone at work elsewhere: it is told what the window says, and need not take the screen back.
         func told(_ said: String) async -> String {
@@ -3154,25 +3174,25 @@ import ImageIO
             // The user's hand in the watched app is not the zone's own doing.
             let front = observationPID == app
             var pixels: Pixels?
-            if front, executor.pause.paused {
+            if front && executor.pause.paused || dark() || BackgroundTarget.screenLocked() {
                 // Not now.
             } else if let window, !(front && watch.anywhere) {
                 switch await window.look() {
                 case .seen(let image): (picture, pixels) = (image, Pixels(image, zone: window.zone))
-                case .away: break
+                case .away: eye.away(at: now)
                 case .closed: return ("Stopped watching after \(spent()): the window was closed.", false)
                 }
             } else if front {
+                // A stream that has stopped, as with its display, keeps giving its last picture.
+                if !screen.running { await startStream(screen.displayID); screen = self.screen ?? screen }
+                guard screen.running else { return ("Stopped watching after \(spent()): the screen can no longer be followed.", false) }
                 picture = nil
                 pixels = screen.pixels(watch.zone, checked: true)
             }
             if let pixels {
                 (eye.aside, eye.covered) = (!front, !front && window?.covered == true)
                 let met = eye.saw(pixels, at: now)
-                if eye.blind != blind {
-                    blind = eye.blind
-                    emit(gen, .caption(blind ? Watch.hidden : "Watching"))
-                }
+                showBlind()
                 if met {
                     let said = watch.until == .still ? "What moved in the zone has stopped (after \(spent()))." : "The zone changed (after \(spent()))."
                     return (await told(said), true)
@@ -3182,11 +3202,15 @@ import ImageIO
                 {
                     readAt = now
                     if eye.read(await lines(jpeg, in: picture == nil ? watch.zone : window?.zone ?? watch.zone)) {
-                        let said = "“\(watch.text.prefix(80))” " + (watch.until == .text ? "is on the screen" : "is gone") + " (after \(spent()))."
+                        let unread = "could not be read there: it is gone already, or written otherwise"
+                        let now = watch.until == .text ? "is on the screen" : eye.shown ? "is gone" : unread
+                        let said = "“\(watch.text.prefix(80))” \(now) (after \(spent()))."
                         return (await told(said), true)
                     }
                 }
                 if eye.ended, watch.until == .text || watch.until == .gone { return (await told(Watch.endedOtherwise(spent())), false) }
+            } else {
+                showBlind()
             }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
