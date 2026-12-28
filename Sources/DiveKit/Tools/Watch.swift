@@ -148,6 +148,14 @@ struct Watch: Equatable {
         /// Nothing could be seen for a while. What has changed since went on meanwhile: that is no single change.
         private var missed = false
 
+        /// The window is minimized or on another desktop: it has no picture at all.
+        mutating func away(at time: TimeInterval) {
+            let since = awayAt ?? time
+            awayAt = since
+            if time - since > 5 { blind = true }
+        }
+        private var awayAt: TimeInterval?
+
         /// Whether the picture is worth reading again, for a text.
         var changed = true
         private var readAt: TimeInterval?
@@ -155,7 +163,7 @@ struct Watch: Equatable {
         static let reread = 5.0
 
         mutating func saw(_ pixels: Pixels, at time: TimeInterval) -> Bool {
-            defer { seenAt = time }
+            defer { (seenAt, awayAt) = (time, nil) }
             // Out of sight for a while: nothing tells that it was still.
             if let seenAt, time - seenAt > 2 { (changedAt, differs, missed) = (time, nil, true) }
             let by = last.map { Watch.difference($0, pixels) } ?? 1

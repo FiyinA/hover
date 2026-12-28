@@ -3046,6 +3046,11 @@ import ImageIO
                 (ScreenText.place(jpeg) ?? []).filter { zone.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) }.map(\.text)
             }
         }
+        func showBlind() {
+            guard eye.blind != blind else { return }
+            blind = eye.blind
+            emit(gen, .caption(blind ? Watch.hidden : "Watching"))
+        }
         /// Holo sees the screen of someone at work elsewhere: it is told what the window says, and need not take the screen back.
         func told(_ said: String) async -> String {
             guard observationPID != app, let picture, let jpeg = ScreenCapture.encodeJPEG(picture) else { return said }
@@ -3067,7 +3072,7 @@ import ImageIO
             } else if let window, !(front && watch.anywhere) {
                 switch await window.look() {
                 case .seen(let image): (picture, pixels) = (image, Pixels(image, zone: window.zone))
-                case .away: break
+                case .away: eye.away(at: now)
                 case .closed: return ("Stopped watching after \(spent()): the window was closed.", false)
                 }
             } else if front {
@@ -3077,10 +3082,7 @@ import ImageIO
             if let pixels {
                 (eye.aside, eye.covered) = (!front, !front && window?.covered == true)
                 let met = eye.saw(pixels, at: now)
-                if eye.blind != blind {
-                    blind = eye.blind
-                    emit(gen, .caption(blind ? Watch.hidden : "Watching"))
-                }
+                showBlind()
                 if met {
                     let said = watch.until == .still ? "What moved in the zone has stopped (after \(spent()))." : "The zone changed (after \(spent()))."
                     return (await told(said), true)
@@ -3095,6 +3097,8 @@ import ImageIO
                     }
                 }
                 if eye.ended, watch.until == .text || watch.until == .gone { return (await told(Watch.endedOtherwise(spent())), false) }
+            } else {
+                showBlind()
             }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }

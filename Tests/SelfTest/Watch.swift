@@ -108,6 +108,13 @@ struct Scene {
     eye.covered = false
     check(!pass(picture(0.8), 2) && !eye.blind && pass(picture(1), 5), "it is followed again once a corner shows")
     eye = Watch.Eye(still)
+    _ = pass(picture(0.4), 1)
+    for _ in 0..<20 { t += 0.2; eye.away(at: t) }
+    check(!eye.blind, "a window gone for a moment is no matter")
+    for _ in 0..<20 { t += 0.2; eye.away(at: t) }
+    check(eye.blind, "the user is told that a minimized window cannot be watched")
+    check(!pass(picture(0.4), 2) && !eye.blind && pass(picture(0.4), 4), "until it is back")
+    eye = Watch.Eye(still)
     eye.covered = true
     for i in 0..<10 { _ = pass(picture(0.1 * Double(i)), 1) }
     check(!eye.blind && pass(picture(1), 5), "an app that still draws is followed while covered")
