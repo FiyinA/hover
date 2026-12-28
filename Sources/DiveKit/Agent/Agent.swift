@@ -275,13 +275,22 @@ import ImageIO
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 guard let self else { return }
-                let recent = ProcessInfo.processInfo.systemUptime - self.lastActivity < 120
-                if self.running || recent, let client = self.client { await client.warmUp() }
+                if self.inUse, let client = self.client { await client.warmUp() }
             }
         }
     }
     private var keepAlive: Task<Void, Never>?
     private var lastActivity: TimeInterval = 0
+    private var inUse: Bool { Self.inUse(busy: busy, lastActivity: lastActivity, now: ProcessInfo.processInfo.systemUptime) }
+    /// A microphone that listens all day is no use of the connection by itself.
+    nonisolated static func inUse(busy: Bool, lastActivity: TimeInterval, now: TimeInterval) -> Bool { busy || now - lastActivity < 120 }
+
+    /// The user speaks after a long silence: the connection opens before their words are complete.
+    private func reconnect() {
+        let wasInUse = inUse
+        lastActivity = ProcessInfo.processInfo.systemUptime
+        if !wasInUse, let client { Task.detached { await client.warmUp() } }
+    }
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
@@ -559,6 +568,8 @@ import ImageIO
         if down {
             pushToTalk = true
             if voiceActive {
+                openScreen()
+                reconnect()
                 ears?.holdBegin()
             } else {
                 startVoice()
@@ -879,6 +890,8 @@ import ImageIO
         takenWords = nil
         ears?.stop(); ears = nil
         voice?.stop(); voice = nil
+        silence.cancel()
+        opening?.cancel(); opening = nil
         screen?.stop(); screen = nil
         mouth.stop()
         endMonitoring()
@@ -1066,6 +1079,8 @@ import ImageIO
         // noise or a far voice releases it.
         ears.onSpeechStart = { [weak self] in
             guard let self, self.isCurrent(gen) else { return }
+            self.openScreen()
+            self.reconnect()
             self.onUserSpeech?(true)
             if self.speechFrom == nil { self.speechFrom = ProcessInfo.processInfo.systemUptime }
             self.speechRevision &+= 1
@@ -1111,7 +1126,8 @@ import ImageIO
             self?.wait.readAloud(at: ProcessInfo.processInfo.systemUptime)
             self?.followUp.ended(at: ProcessInfo.processInfo.systemUptime)
         }
-        await startStream(executor.background.flatMap(Self.display(of:)) ?? ScreenCapture.displayUnderPointer())
+        openScreen()
+        await opening?.value
         guard isCurrent(gen), !Task.isCancelled else { return }
         voiceActive = true
         voiceOpenedAt = pushToTalk ? nil : ProcessInfo.processInfo.systemUptime
@@ -4554,7 +4570,37 @@ import ImageIO
     /// Live capture of the display the session works on (nil until started, or when off).
     private var screen: ScreenStream?
 
+    /// The microphone can stay on all day: the capture stops after a while without a voice or a task.
+    private let silence = StreamRest()
+    private func restInSilence() {
+        silence.wait(
+            while: { [weak self] in self?.busy == true || self?.ears?.isSpeaking == true },
+            then: { [weak self] in
+                guard let self, self.screen != nil else { return }
+                self.screen?.stop(); self.screen = nil
+                self.log?.event("streamRests")
+            })
+    }
+
+    /// The capture that the user's voice starts, until it runs.
+    private var opening: Task<Void, Never>?
+    /// The user begins to speak: the capture runs before their words are complete.
+    private func openScreen() {
+        restInSilence()
+        guard screen?.running != true, opening == nil else { return }
+        let display = executor.background.flatMap(Self.display(of:)) ?? ScreenCapture.displayUnderPointer()
+        opening = Task { [weak self] in
+            await self?.launchStream(display)
+            if !Task.isCancelled { self?.opening = nil }
+        }
+    }
+
     private func startStream(_ display: CGDirectDisplayID) async {
+        await opening?.value  // two at once, and only one of them would be stopped
+        await launchStream(display)
+    }
+
+    private func launchStream(_ display: CGDirectDisplayID) async {
         guard settings.stream || executor.background != nil else { return }
         let app = executor.background?.pid
         if let screen, screen.running, screen.displayID == display, screen.app == app { return }
@@ -4566,6 +4612,7 @@ import ImageIO
             try await s.start()
             guard isCurrent(gen), !Task.isCancelled, app == executor.background?.pid else { s.stop(); return }
             screen = s
+            restInSilence()
             log?.event("stream", ["display": Int(display)])
         } catch {
             guard isCurrent(gen), !Task.isCancelled, app == executor.background?.pid else { return }
