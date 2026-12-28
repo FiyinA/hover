@@ -14,6 +14,8 @@ ToolSandbox.serveIfAsked()
     if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--update" {
         exit(update(URL(fileURLWithPath: CommandLine.arguments[2]), over: CommandLine.arguments[3]))
     }
+#else
+    setvbuf(stdout, nil, _IOLBF, 0)  // through a pipe too, a check that failed is printed before a crash
 #endif
 
 var failures = 0, checks = 0
