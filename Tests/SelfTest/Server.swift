@@ -66,7 +66,7 @@ final class SimulatedServer: URLProtocol {
                 client?.urlProtocol(self, didLoad: Data("data: \(line)\n\ndata: [DONE]\n\n".utf8))
                 client?.urlProtocolDidFinishLoading(self)
             }
-            #if os(Windows)
+            #if !os(macOS)
                 DispatchQueue.global().asyncAfter(deadline: .now() + call.seconds) { answer() }  // calls are loaded on a queue there: no timer fires
             #else
                 RunLoop.current.add(Timer(timeInterval: call.seconds, repeats: false) { _ in answer() }, forMode: .common)

@@ -59,17 +59,21 @@ jobs:
           docker exec hover scripts/linux/deps.sh
           for product in SelfTest CompatCheck HoverSandbox hover-run; do docker exec hover scripts/linux/try.sh --product $product; done
       - name: Self-tests
+        timeout-minutes: 8
         run: docker exec hover bash -c 'scripts/linux/desk.sh /build/out/Products/Debug-linux-*/SelfTest'
       - name: What Linux does for Hover
+        timeout-minutes: 8
         if: success() || failure()
         run: docker exec hover bash -c 'scripts/linux/desk.sh /build/out/Products/Debug-linux-*/CompatCheck'
       - name: The network, with a server that misbehaves
+        timeout-minutes: 8
         if: success() || failure()
         run: |
           docker exec -d hover python3 Tests/Windows/server.py 18900
           sleep 2
           docker exec hover bash -c '/build/out/Products/Debug-linux-*/CompatCheck network http://127.0.0.1:18900'
       - name: One task in Chromium, with a stand-in for Holo
+        timeout-minutes: 8
         if: success() || failure()
         run: |
           docker exec hover bash -c '
