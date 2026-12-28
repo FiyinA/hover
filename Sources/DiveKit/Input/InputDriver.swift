@@ -360,7 +360,8 @@ public struct InputError: Error, CustomStringConvertible, Sendable {
                 }
                 chunk.removeAll()
             }
-            for unit in line.utf16 {
+            let units = Array(line.utf16)
+            for (i, unit) in units.enumerated() {
                 if Task.isCancelled { throw CancellationError() }
                 chunk.append(unit)
                 #if !os(macOS)
@@ -372,8 +373,7 @@ public struct InputError: Error, CustomStringConvertible, Sendable {
                     }
                     if whole { continue }
                 #endif
-                // Never send the two halves of one scalar in separate key events.
-                if chunk.count >= 16 && !(0xD800...0xDBFF).contains(unit) {
+                if Self.ends(chunk, before: i + 1 < units.count ? units[i + 1] : nil) {
                     try flush()
                     try? await Task.sleep(nanoseconds: 10_000_000)
                 }
@@ -384,6 +384,16 @@ public struct InputError: Error, CustomStringConvertible, Sendable {
             // Restore only after the queued key events have been delivered.
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
+    }
+
+    /// Whether a key event ends with these units, `next` being the one that follows. It never cuts a scalar in two. A tab that
+    /// starts an event is the Tab key, and the app drops what comes with it: at the start of a line it goes alone, elsewhere it
+    /// goes with the text before it (macOS takes 20 units at most).
+    nonisolated static func ends(_ units: [UniChar], before next: UniChar?) -> Bool {
+        let tab: UniChar = 9
+        if units == [tab] { return true }
+        guard units.count >= 16, let last = units.last, !(0xD800...0xDBFF).contains(last) else { return false }
+        return next != tab || units.count >= 20
     }
 }
 

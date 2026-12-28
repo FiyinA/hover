@@ -93,6 +93,11 @@ struct OwnServerPanel: View {
                 }
             }
             .disabled(model.signingIn)
+            if model.ownUnlisted {
+                Field {
+                    TextField("Model", text: $model.ownName, prompt: Text("Name of the model").foregroundStyle(p.faint)).onSubmit(model.connectOwnServer)
+                }
+            }
             if case .failed(let text) = model.ownState {
                 Text(text + (model.hasHoloKey ? " Hover still uses H." : "")).font(SetupTheme.sans(12.5)).foregroundStyle(p.bad).fixedSize(
                     horizontal: false, vertical: true)

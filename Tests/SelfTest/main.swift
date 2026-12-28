@@ -17,6 +17,9 @@ ToolSandbox.serveIfAsked()
         }
     #endif
 #endif
+#if !os(Windows)
+    setvbuf(stdout, nil, _IOLBF, 0)  // through a pipe too, a check that failed is printed before a crash
+#endif
 
 var failures = 0, checks = 0
 func check(_ ok: Bool, _ what: String, file: String = #file, line: Int = #line) {
@@ -121,11 +124,14 @@ humanCheckWords()
 humanCheckPages()
 await humanCheckTasks()
 await interjectionChecks()
+await lateWordsChecks()
 touchChecks()
 orbPlaceChecks()
 orbStageChecks()
 await pointerPathChecks()
 await touchPauseChecks()
+await typingToHoverChecks()
+await requestStateChecks()
 await riskJudgeChecks()
 await guardrailChecks()
 await voiceGateChecks()

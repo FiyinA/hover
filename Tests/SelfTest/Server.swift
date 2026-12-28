@@ -12,6 +12,8 @@ final class SimulatedServer: URLProtocol {
     /// A streamed tool call, sent only after some seconds.
     nonisolated(unsafe) static var slowCall: (seconds: Double, name: String, arguments: String)?
     private static let lock = NSLock()
+    /// An answer with nothing in it, but whole.
+    private static let end = Data("data: [DONE]\n\n".utf8)
     /// What this server says to a reasoning effort it does not know, and the efforts it was sent ("-": none given).
     nonisolated(unsafe) static var effortRefusal: (level: String, words: String)?
     nonisolated(unsafe) static var efforts: [String] = []
@@ -81,7 +83,7 @@ final class SimulatedServer: URLProtocol {
             let words = "Jinja Exception: After the optional system message, conversation roles must alternate user and assistant roles"
             let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 500 : 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["error": ["message": refused ? words : ""]]))
+            client?.urlProtocol(self, didLoad: refused ? try! JSONSerialization.data(withJSONObject: ["error": ["message": words]]) : Self.end)
             client?.urlProtocolDidFinishLoading(self)
             return
         }
@@ -90,7 +92,7 @@ final class SimulatedServer: URLProtocol {
             Self.lock.withLock { Self.efforts.append(effort) }
             let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["error": ["message": refused ? refusal.words : ""]]))
+            client?.urlProtocol(self, didLoad: refused ? try! JSONSerialization.data(withJSONObject: ["error": ["message": refusal.words]]) : Self.end)
             client?.urlProtocolDidFinishLoading(self)
             return
         }
@@ -98,7 +100,7 @@ final class SimulatedServer: URLProtocol {
         guard let status = special ?? Self.status, status != 0 else { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"error":{"message":"simulated"}}"#.utf8))
+        client?.urlProtocol(self, didLoad: status == 200 ? Self.end : Data(#"{"error":{"message":"simulated"}}"#.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }

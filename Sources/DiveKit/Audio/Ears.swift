@@ -59,6 +59,8 @@ public final class Ears: @unchecked Sendable {
     /// Between `start` and `stop`.
     private var listening = false
     private var timer: DispatchSourceTimer?
+    /// `tick` runs every 25 ms while the user speaks, to time their pauses. In silence it only looks after the service's connection.
+    private(set) var isQuick = false
     /// When `tick` last looked after the service's connection.
     private var linkedAt: TimeInterval = 0
 
@@ -151,7 +153,6 @@ public final class Ears: @unchecked Sendable {
             // Whisper on a pod has the final words only: Parakeet still gives the live ones.
             if WhisperGPU.remote != nil { Task { _ = await Parakeet.shared.start() } }
         }
-        listening = true
         if SileroVAD.available {
             Task { [weak self] in
                 let vad = SileroVAD()
@@ -167,11 +168,23 @@ public final class Ears: @unchecked Sendable {
             }
         }
         if ScribeLink.enabled { ScribeLink.shared.prepare() }
+        listen()
+    }
+
+    /// From now on `feed` hears the microphone.
+    func listen() {
+        listening = true
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 0.05, repeating: 0.025)
         timer.setEventHandler { [weak self] in self?.tick() }
-        timer.resume()
         self.timer = timer
+        pace(quick: false)
+        timer.resume()
+    }
+
+    private func pace(quick: Bool) {
+        isQuick = quick
+        let every = quick ? 0.025 : 0.5
+        timer?.schedule(deadline: .now() + every, repeating: every, leeway: .milliseconds(quick ? 0 : 100))
     }
 
     public func stop() {
@@ -224,7 +237,12 @@ public final class Ears: @unchecked Sendable {
             let pre = utterance
             lock.unlock()
             if let startedScribe { startedScribe.send(pre) }
-            if event == .start, !holding { DispatchQueue.main.async { [weak self] in self?.onSpeechStart?() } }
+            if event == .start, !holding {
+                DispatchQueue.main.async { [weak self] in
+                    self?.pace(quick: true)
+                    self?.onSpeechStart?()
+                }
+            }
         }
         if let pcm { record(pcm) }
     }
@@ -397,9 +415,10 @@ public final class Ears: @unchecked Sendable {
             linkedAt = clock
             if ScribeLink.enabled { ScribeLink.shared.prepare() }
         }
-        if lock.withLock({ holding }) || !handsFree { return }
+        let speaking = handsFree && lock.withLock { !holding && gate.speaking && heardVoice }
+        if speaking != isQuick { pace(quick: speaking) }
+        guard speaking else { return }
         lock.lock()
-        let speaking = gate.speaking && heardVoice
         let now = gate.now
         let quiet = now - gate.lastVoiced
         let span = gate.lastVoiced - gate.startedAt
@@ -410,7 +429,6 @@ public final class Ears: @unchecked Sendable {
         let stream = scribe, isProbing = probing, probed = probedAt, trails = trailing, id = utteranceID
         let judges = smartTurn, judged = judgedAt == lastVoiced, judgement = judged ? finishedProbability : nil
         lock.unlock()
-        guard speaking else { return }
         if span > 25 { return endUtterance(id) }
         // A short pause, once per pause: the words so far, for a speculative call.
         if quiet >= pauseSilence, lastVoiced != pauseAnnounced, !words.isEmpty, caughtUp {

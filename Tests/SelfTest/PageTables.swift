@@ -27,6 +27,39 @@ import AppKit
     check(PageTable.choose(tables, columns: ["Price", "Gas"]) == nil, "a column that is not there is never replaced by another")
     check(PageTable.choose(tables, columns: [])?.rows.count == 2, "no columns asked: the largest table, whole")
 
+    // Merged cells: a row below one has a cell less.
+    typealias Cell = PageTable.Cell
+    func line(_ row: Int, _ cells: (String, column: Int, wide: Int, high: Int)...) -> [Cell] {
+        cells.map { Cell(text: $0.0, columns: $0.column..<$0.column + $0.wide, rows: row..<row + $0.high) }
+    }
+    let merged = [
+        line(0, ("Country", 0, 1, 1), ("Year", 1, 1, 1), ("Price", 2, 1, 1)), line(1, ("France", 0, 1, 2), ("2023", 1, 1, 1), ("10", 2, 1, 1)),
+        line(2, ("2024", 1, 1, 1), ("20", 2, 1, 1)), line(3, ("Total", 0, 2, 1), ("30", 2, 1, 1)), line(4, ("Spain", 0, 1, 1)),
+    ]
+    let laid = PageTable.split(PageTable.lay(merged))
+    check(
+        laid.first?.rows == [["France", "2023", "10"], ["France", "2024", "20"], ["Total", "", "30"], ["Spain", "", ""]] && laid.first?.shifted == false,
+        "each value under its own header: \(laid)")
+    check(PageTable.choose(laid, columns: ["Price"])?.rows == [["10"], ["20"], ["30"], [""]], "one column of it")
+    let prices = PageTable.lay([line(0, ("Year", 0, 1, 1), ("Price", 1, 1, 1)), line(1, ("2023", 0, 1, 3), ("10", 1, 1, 3)), line(0, ("2024", 0, 1, 1))])
+    check(prices.last?.cells == ["2024"], "a merged cell stays in its part of the table")
+    // The columns of one row are missing.
+    let half = merged.enumerated().map { i, row in i == 2 ? row.map { Cell(text: $0.text) } : row }, unsure = PageTable.split(PageTable.lay(half))
+    let refusal = PageTable.report(PageTable.Page(tables: unsure), columns: ["Price"])
+    check(refusal.table == nil && refusal.text.contains(PageTable.merged), "a row that may be shifted is not copied: \(refusal.text)")
+    // None is given, as on Windows.
+    let bare = merged.map { $0.map { Cell(text: $0.text) } }
+    let short = PageTable.report(PageTable.Page(tables: PageTable.split(PageTable.lay(bare))), columns: [])
+    check(
+        short.table?.rows == [["France", "2023", "10"], ["2024", "20", ""], ["Total", "30", ""], ["Spain", "", ""]] && short.text.contains(PageTable.uneven),
+        "a short row is filled up, and Holo is told: \(short.text)")
+    let whole = PageTable.report(PageTable.Page(tables: PageTable.split(PageTable.lay(Array(bare.prefix(2))))), columns: [])
+    check(
+        whole.table?.rows == [["France", "2023", "10"]] && !whole.text.contains(PageTable.uneven),
+        "a table without merged cells needs no more than their order")
+    let twice = PageTable.lay([line(0, ("a", 0, 1, 1), ("b", 0, 1, 1))])
+    check(twice.first?.cells == ["a", "b"] && twice.first?.placed == false, "two cells in one place: their order is kept")
+
     check(PageTable.cell("a\tb\n c") == "a b c", "a cell stays one cell")
     check(
         ["=IMPORTDATA(\"http://x\")", "+A1", "@SUM(A1)", "-A1+2"].allSatisfy { PageTable.cell($0).hasPrefix("'") }, "a page cannot put a formula in the sheet")

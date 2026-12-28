@@ -106,6 +106,36 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
         "after tab, return goes somewhere else")
     check(ActionGate.keys(["press down", "press return"], in: focus(.search), mail: false, breaksLines: false) == .free, "a suggestion of a search")
 
+    // Every key of the call counts, not only the first doubtful one.
+    let recipient = focus(.line, "To recipients"), shell = focus(.terminal, oneLine: false)
+    check(ActionGate.keys(["press return", "press cmd+return"], in: recipient, mail: true, breaksLines: false) == .asks(.send), "the second key sends")
+    if case .unsure(let both) = ActionGate.keys(["press return", "press delete"], in: focus(.unknown, oneLine: false), mail: false, breaksLines: false) {
+        check(both.contains("return") && both.contains("delete"), "both keys are judged: \(both)")
+    } else {
+        check(false, "two doubtful keys are judged")
+    }
+    if case .unsure(let command) = ActionGate.keys(["type rm -rf build", "press return"], in: shell, mail: false, breaksLines: true) {
+        check(command.contains("rm -rf build"), "the command being typed is judged: \(command)")
+    } else {
+        check(false, "a command typed in a terminal is judged")
+    }
+    check(ActionGate.keys(["press tab", "press space"], in: chat, mail: false, breaksLines: false) != .free, "after tab, space may press a button")
+    check(ActionGate.keys(["press space"], in: .unknown, mail: false, breaksLines: false) == .free, "elsewhere it scrolls or plays")
+    check(ActionGate.key("press shift+return", in: focus(.button, "Send"), mail: false) != .free, "shift-return presses a button too")
+    check(ActionGate.key("press shift+return", in: shell, mail: false) != .free, "and runs a command")
+    check(ActionGate.keys(["press tab", "press shift+return"], in: chat, mail: false, breaksLines: false) != .free, "or whatever a tab went to")
+    check(ActionGate.keys(["press ctrl+tab", "press space"], in: .unknown, mail: false, breaksLines: false) == .free, "in another tab, space plays")
+    if case .unsure(let command) = ActionGate.keys(
+        ["type rm -rf bui", "press tab", "press return"], in: focus(.terminal, oneLine: false), mail: false, breaksLines: true)
+    {
+        check(command.contains("rm -rf bui"), "a completed command is still that command: \(command)")
+    } else {
+        check(false, "a completed command is judged")
+    }
+    var long = shell
+    long.line = "~ % rm -rf photos; echo " + String(repeating: "x", count: 900)
+    check(long.described.contains("rm -rf photos") && long.described.count < 500, "a long command shows its beginning: \(long.described.count)")
+
     typealias F = ActionGate.Focus
     func kind(_ role: String, _ names: [String], window: String = "Page", app: String? = "com.apple.Safari", page: Bool = true) -> F.Kind {
         F.field(role: role, subrole: "", names: names, window: window, app: app, page: page, browser: app == "com.apple.Safari")
@@ -116,6 +146,15 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     check(
         kind("AXTextField", ["Rechercher un livre"]) == .search && kind("AXTextArea", ["Search"]) == .search && kind("AXTextField", ["検索"]) == .search,
         "searches by their names")
+    for name in [
+        "Email address", "Adresse e-mail", "E-Mail-Adresse", "Dirección de correo electrónico", "Indirizzo email", "Enter wallet address", "Webhook URL",
+    ] {
+        check(kind("AXTextField", [name]) == .line, "return is judged in “\(name)” of a page")
+    }
+    check(kind("AXTextField", ["Email address"], app: "com.example.app", page: false) == .line, "and in an app")
+    check(
+        kind("AXTextField", ["Address and search bar"]) == .search && kind("AXTextField", ["Address"], app: "com.example.app", page: false) == .search,
+        "not in an address bar")
     for name in [
         "Message #launch", "Write a comment", "Votre message", "Ajouter un commentaire", "Escribe un mensaje", "Nachricht schreiben", "Napisz wiadomość",
         "メッセージを入力",
@@ -223,6 +262,20 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     check(
         SendRule.agreed("Sí", reply: "It is ready. Shall I send it?") && !SendRule.agreed("Tak", reply: "It is ready. Shall I send it?"),
         "a yes to “Shall I send it?”")
+    for reply in [
+        "The draft is ready, I will not send it. Should I add Paul in copy?", "Which attachment should I send?", "I can send it. Is Monday right?",
+        "Do you want to review it before I send it?", "The draft says “Could you send me the report?”", "Should I ask Paul to send you the report?",
+        "Il est prêt. Voulez-vous le relire avant que je l'envoie ?", "Should I archive it?",
+    ] {
+        check(!SendRule.agreed("Yes", reply: reply), "a yes to “\(reply)” sends nothing")
+    }
+    for (yes, reply) in [
+        ("Yes", "Should I send this to paul@example.com?"), ("Yes", "Shall I send it to Mr. Smith?"), ("Yes", "Do you want me to send “Re: Budget” now?"),
+        ("Yes", "It is ready: shall I add Paul in copy and send it?"), ("Yes", "Send it?"), ("Oui", "C'est prêt. Voulez-vous que j'envoie le message ?"),
+        ("Oui", "Voulez-vous que je l'envoie à M. Dupont ?"), ("Oui", "La pièce jointe manque. Je l'envoie quand même ?"), ("Oui", "Dois-je l'envoyer ?"),
+    ] {
+        check(SendRule.agreed(yes, reply: reply), "“\(yes)” to “\(reply)” does")
+    }
 
     let asks = UserAsk()
     func question(_ text: String) -> UserAsk.Question { .init(text: text, detail: "", point: nil, french: false, effect: .send) }
@@ -313,6 +366,11 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     _ = await g.weigh(Action(tool: "click", deed: .click("Photo"), reading: .free), scene)
     let later = await g.weigh(click(.delete, dialog: true), scene)
     check(later == .agreed && questions.count == 2, "not after something else was done")
+    g = guardrail()
+    _ = await g.weigh(click(.delete), scene)
+    g.passed()  // a plain click, which nobody weighs
+    _ = await g.weigh(click(.delete, dialog: true), scene)
+    check(questions.count == 2, "nor after a click that asked nothing: \(questions.count) questions")
 
     // While the user thought, the window changed.
     var titles = ["Mail — Camille", "Mail — Paul"], moving = scene
@@ -333,6 +391,24 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     repainted.again = { seen.count > 1 ? seen.removeFirst() : seen[0] }
     let gone = await guardrail().weigh(click(.send), repainted)
     check(gone == .held(ActionGate.moved), "another picture at the target: nothing is done: \(gone)")
+    // A drag to the Trash: the list moved by one line under the file, the Trash did not.
+    let shifted = NSImage(size: NSSize(width: 40, height: 25), flipped: false) {
+        NSColor.white.setFill(); $0.fill()
+        NSColor.black.setFill(); NSRect(x: 0, y: 0, width: 20, height: 25).fill()
+        return true
+    }
+    let replaced = Frame(
+        jpeg: shifted.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))!.representation(using: .jpeg, properties: [:])!, pixelSize: frame.pixelSize,
+        bounds: frame.bounds, displayID: 1)
+    for (after, wanted) in [(frame, ActionGuard.Outcome.agreed), (replaced, .held(ActionGate.moved))] {
+        g = guardrail()
+        g.labels = { $0.x > 800 ? ["Trash"] : [] }
+        seen = [frame, after]
+        let dropped = await g.weigh(await g.read("drag_and_drop", lines: ["drag 200,500 950,500"], frame: frame), repainted)
+        check(dropped == wanted, "a drag to the Trash, the file \(after.jpeg == frame.jpeg ? "still there" : "replaced"): \(dropped)")
+    }
+    let doubtful = await g.read("run", lines: ["click 500,500", "url https://example.com"], args: ["element": "Delete"], frame: frame)
+    check(doubtful.reading != .free, "a click in doubt stays so before a harmless address: \(doubtful.reading)")
     // A real user, and no picture of the screen after their yes.
     g = ActionGuard()
     g.asks.onChange = { [asks = g.asks] question in if question != nil { Task { asks.answer(true) } } }
@@ -408,6 +484,26 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
                 ran == (yes == true) && sent.isEmpty == (yes != true) && questions == (yes == nil ? 0 : 1),
                 "\(name) \(arguments), answer \(yes.map { $0 ? "yes" : "no" } ?? "nobody"): \(questions) questions, sent \(sent), told \(told ?? "")")
         }
+    }
+    // After an agreed deletion, a click that nobody weighs ends what the yes was for: a window that opens now is another matter.
+    for plain in [false, true] {
+        let agent = agent(.unknown, window: "Finder")
+        var questions = 0
+        agent.executor.standIn = { _ in }
+        agent.asks.standIn = { _ in
+            questions += 1; return true
+        }
+        func click(_ element: String, with tool: String = "click") async {
+            let call = HoloClient.ToolCall(id: "1", name: tool, arguments: #"{"element": "\#(element)", "x": 500, "y": 500}"#)
+            _ = await agent.attempt(call, request: "do it", frame: screen, sameRequest: true)
+        }
+        await click("Delete button")
+        if plain { await click("Photo of a lake", with: "right_click") }
+        let confirm = ActionGuard.Action(
+            tool: "click", deed: .click("Delete"), reading: .asks(.delete), verdict: .init(effect: .delete, question: ""), inDialog: { true })
+        let scene = ActionGuard.Scene(request: "do it", app: "Finder", frame: screen)
+        _ = await agent.guardrail.weigh(confirm, scene)
+        check(questions == (plain ? 2 : 1), "“Are you sure?” \(plain ? "after another click" : "right after the yes"): \(questions) questions")
     }
     // The hand that goes to "Yes" and clicks it is the user's, and does not cancel what they agreed to.
     let reached = InputDriver.reached

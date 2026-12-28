@@ -77,6 +77,8 @@ extension FieldText {
             if single && text.contains(where: \.isNewline) {
                 throw InputError("A line break could submit this single-line field. Choose a multiline editor.")
             }
+            // Not in an app that is a page of its own (WebShell): Tab indents a list in Obsidian or Notion, and code in VS Code.
+            if let refusal = WriteEvidence.leaves(text, oneLine: single, page: Browser.frontmostIsBrowser) { throw InputError(refusal) }
             let mode: WriteEvidence.Mode = single && requested == .insert ? .replace : requested
             let before = AXRead.attr(ref, kAXValueAttribute) as? String
             var selection: NSRange?

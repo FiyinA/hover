@@ -15,9 +15,11 @@ There is nothing to choose. When a model is at its rate limit, refuses a request
 
 Hover can run on any OpenAI-compatible server (vLLM, llama.cpp, LM Studio, MLX, Ollama…), on this Mac or on another machine.
 The model must read images and call tools. For vLLM, start it with `--enable-auto-tool-choice --tool-call-parser qwen3_coder`.
+[Models on this Mac](local-models.md) compares those that run on a laptop, with the command to start the best one.
 
 In setup, or in **Hover → Settings… → Vault**, choose **Your own server**, type its address and choose **Connect**. Hover asks the
-server for its models and takes the first Holo it lists; you can pick another. A key, if the server asks for one, is kept in
+server for its models and takes the first Holo it lists; you can pick another. If the server has no list, Hover asks you for the name of its
+model, and tries it with a few words. A key, if the server asks for one, is kept in
 the Vault. **Use H instead** or **Disconnect** goes back to H.
 
 Hover then uses that one model, with no per-minute limit and no race between models. It never calls H, even when your server
@@ -55,7 +57,8 @@ Some checks need the probabilities of a single token within two seconds. Hover a
 | This Mac: `127.0.0.1`, `localhost` or `::1` | **Nothing leaves this Mac** |
 | Any other machine | Your words, screen images and screen text go to that machine, and nothing to H. Over `http`, they are not encrypted |
 
-macOS blocks `http` to a domain name: use `https`, or the IP address or `.local` name of the machine.
+macOS blocks `http` to a domain name: use `https`, or the IP address or `.local` name of the machine. Over `https`, this Mac must
+trust the certificate of the server.
 
 With a server on this Mac, Hover closes everything else it could send:
 

@@ -26,6 +26,68 @@ import Foundation
     check(
         query("sort_table", ["column": "B", "order": "up"]) == nil && query("sort_table", ["column": "B2", "order": "ascending"]) == nil,
         "a sort needs its column and order")
+    check(query("sort_table", ["column": "B", "order": "ascending"])?["row"] == nil, "the row of the header is only known when it is given")
+    check(query("sort_table", ["column": "B", "order": "ascending", "header_row": 4])?["row"] as? Int == 4, "a header lower down")
+    check(query("sort_table", ["column": "B", "order": "ascending", "header_row": 0]) == nil, "rows start at 1")
+    #if os(macOS)
+        /// What is sorted by column B, or why nothing is. `rows`: a letter for each filled cell. `around`: what Excel finds around a cell;
+        /// without it, the app is Numbers.
+        func sorted(_ rows: [String], around: String? = nil, _ more: String = "") -> String {
+            let app = """
+                const rows = \(rows), width = Math.max(...rows.map(r => r.length));
+                let done = 'nothing';
+                /** One value for each cell of "A1:B2", row by row. */
+                const cells = (a, f) => {
+                    const [x, y] = (a + ':' + a).split(':').map(e => e.match(/^([A-Z])(\\d+)$/)).map(m => [Number(m[2]), m[1].charCodeAt(0) - 64]);
+                    return Array.from({ length: y[0] - x[0] + 1 }, (_, r) => Array.from({ length: y[1] - x[1] + 1 }, (_, c) => f(x[0] + r, x[1] + c)));
+                };
+                const filled = (r, c) => (rows[r - 1][c - 1] || ' ') === ' ' ? null : 'x', ranges = f => new Proxy({}, { get: (_, a) => f(a) });
+                const excel = ranges(a => ({
+                    value: () => cells(a, filled), formula: () => cells(a, filled), currentRegion: { getAddress: () => '\(around ?? "")' },
+                    sort: o => { done = a + ', ' + o.header; },
+                }));
+                const table = {
+                    name: () => 'T', rowCount: () => rows.length, columnCount: () => width, headerRowCount: () => 1, footerRowCount: () => 0,
+                    columns: rows, sort: o => { done = o.inRows ? o.inRows.a : 'all'; },
+                    ranges: ranges(a => ({ a, cells: {
+                        name: () => cells(a, (r, c) => letters(c) + r).flat(), value: () => cells(a, filled).flat(), formula: () => cells(a, () => null).flat()
+                    } })),
+                };
+                const sheet = { name: () => 'S', usedRange: { getAddress: () => '$A$1:' + letters(width) + rows.length }, ranges: excel, tables: Object.assign([table], { name: () => ['T'] }) };
+                const book = { id: () => 'D', name: () => 'D', fullName: () => 'D', activeSheet: sheet };
+                const app = {
+                    workbooks: [book], activeWorkbook: book, activeSheet: sheet, documents: { byId: () => book }, sorted: () => done,
+                    windows: Object.assign([{ document: () => book }], { id: () => [1] }),
+                };
+                return () => app;
+                """
+            let work = "\(around == nil ? "numbers" : "excel")({ windows: [1], column: 2, header: true, \(more) }).sort()"
+            return answer(of: SpreadsheetScript.source, app: app, "(\(work), Application().sorted())")
+        }
+        for (rows, around, more, done, what) in [
+            (["ab", "ab", "ab"], "$A$1:$B$3", "", "A1:B3, header yes", "the table at the top"),
+            (["t", "", "ab", "ab", "ab"], "$A$1:$B$1", "", "Error: header:A1:B1", "a title and an empty row above"),
+            (["ab", "ab", "", "ab", "ab"], "$A$1:$B$2", "", "Error: header:A1:B2", "a small block above"),
+            (["ab", "ab", "ab", "", ""], "$A$1:$B$3", "", "A1:B3, header yes", "formatted rows without a value below"),
+            (["ab c", "ab c", "ab c", "   c", "   c"], "$A$1:$B$3", "", "A1:B3, header yes", "a longer block beside"),
+            (["ab c", "ab c", "   c", "ab c"], "$A$1:$B$2", "", "Error: header:A1:B2", "a small block above and another beside"),
+            (["t", "ab", "ab", "ab"], "$A$1:$B$4", "", "Error: header:A1:B4", "a title right above"),
+            (["", "ab", "ab"], "$A$1:$B$3", "", "Error: header:A1:B3", "an empty row above"),
+            (["t", "", "ab", "ab", "ab"], "$A$3:$B$5", "row: 3", "A3:B5, header yes", "the row of the header is given"),
+            (["t", "ab", "ab", "ab"], "$A$1:$B$4", "row: 2, header: false", "A2:B4, header no", "a title above is left out"),
+            (["ab", "ab", "", "t"], "$A$1:$B$2", "row: 1", "A1:B2, header yes", "a note below is left out"),
+            (["ab", "ab", "", "ab", "ab"], "$B$3", "row: 3", "Error: header:B3:B3", "an empty row is not a header"),
+            ([" b", "ab", "ab"], "$A$1:$B$3", "row: 1", "A1:B3, header yes", "a header with an empty corner, once named"),
+            (["ab", "ab", "ab"], nil, "", "all", "Numbers keeps its own header on top"),
+            (["", "ab", "ab"], nil, "", "all", "even an empty one"),
+            (["t", "ab", "ab", "ab"], nil, "", "Error: header:A1:B4", "Numbers with a title in the table"),
+            (["t", "", "ab", "ab", "ab"], nil, "row: 3", "A4:B5", "Numbers with its header given"),
+        ] {
+            let now = sorted(rows, around: around, more)
+            check(now == done, "\(what): \(now)")
+        }
+        check(S.explain("header:A1:B1", app: "Excel").contains("header_row"), "Holo is asked for the row of the header")
+    #endif
 
     let at = ["document": "Budget", "sheet": "Sheet 1", "table": "Table 1"]
     let read = S.reading([

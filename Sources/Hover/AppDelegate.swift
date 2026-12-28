@@ -65,7 +65,8 @@ import DiveKit
                 self.conversation.answered(question, answer)
                 self.orb.update(self.conversation)
             case .leftAlone(let left): self.leaveAlone(left)
-            case .failed: self.answerBubble.update("I couldn't answer that just now.", final: true, aside: true)
+            case .failed: self.answerBubble.update(Phrases.shown("I couldn't answer that just now."), final: true, aside: true)
+            case .dropped: if self.answerBubble.isPreviewing, self.answerBubble.aside { self.answerBubble.dismiss() }
             }
         }
         answerBubble.onWritten = { [weak self] in self?.openForReply() }
@@ -90,7 +91,7 @@ import DiveKit
         orb.onOrbClick = { [weak self] in
             if let self, self.question { self.question = false; self.answerBubble.dismiss(); self.settle() }
             guard Credentials.modelKey() == nil else { return false }
-            SetupWindowController.shared.showSettings(tab: .vault)
+            self?.openWhatIsMissing()
             return true
         }
         orb.onMic = { [weak self] in self?.toggleVoice() }
@@ -129,6 +130,8 @@ import DiveKit
                 self.confirm.close()
                 self.companion.hide()
                 if self.question { self.question = false; self.answerBubble.dismiss() }
+                // Answered with a button or by voice: the field was open for the reply, and would take the keys of the action.
+                if self.orb.typing { self.orb.fold() }
                 self.hover(is: .working)
                 return
             }
@@ -142,7 +145,7 @@ import DiveKit
         orb.onSubmit = { [weak self] text in
             guard let self, self.termsAccepted() else { return }
             if Credentials.modelKey() == nil {
-                SetupWindowController.shared.showSettings(tab: .vault)
+                self.openWhatIsMissing()
                 self.orb.say("Sign in with H to start", quiet: true, hold: 3)
                 return
             }
@@ -160,6 +163,10 @@ import DiveKit
         // First launch, or a key or permission missing: the setup window (Granola-style permissions, the Vault).
         let setup = SetupWindowController.shared
         setup.model.onKeysChanged = { [weak self] in self?.prepare() }
+        setup.model.onKeyWorks = { [weak self] in
+            guard let self, !self.agent.running else { return }
+            self.orb.say("Hover is ready", detail: "⌃H to talk", quiet: true, hold: 3)
+        }
         setup.model.onServerChanged = { [weak self] in self?.serverChanged() }
         setup.model.onTermsAccepted = { [weak self] in
             self?.prepare(); self?.chooseServer(); self?.updates.refresh()
@@ -194,13 +201,6 @@ import DiveKit
         // The widget says what is missing until it is set.
         if Credentials.modelKey() == nil {
             orb.say("Sign in with H", detail: "click to connect", hold: 8)
-        }
-        NotificationCenter.default.addObserver(forName: Vault.didChange, object: nil, queue: .main) { [weak self] notification in
-            guard notification.object as? String == Vault.hModels.id else { return }
-            MainActor.assumeIsolated {
-                guard let self, Credentials.holoKey() != nil, !self.agent.running else { return }
-                self.orb.say("Hover is ready", detail: "⌃H to talk", quiet: true, hold: 3)
-            }
         }
         runDevelopmentTask()
     }
@@ -359,6 +359,7 @@ import DiveKit
             answerBubble.update(Phrases.leftAlone(left), final: true, aside: true) { [weak self] in self?.agent.takeAnyway(left.words) }
             return
         }
+        if answerBubble.isFree { answerBubble.dismiss() }  // the question about the words before
         let notice = Phrases.notice(left)
         orb.say(notice.text, detail: notice.hint, quiet: true, hold: notice.hint == nil ? 2.5 : 6)
     }
@@ -399,6 +400,10 @@ import DiveKit
         "Stopped from the Dock": "Stopped from the Dock.",
         "Stopped from the menu": "Stopped from the menu.", "Stopped with the button": "You pressed Stop.", "Stopped": "You said stop.",
         "Blocked or interrupted by user input.": "You took the mouse or the keyboard.",
+        "Spoken input changed": "You changed the spoken language.",
+        "Background mode changed": "You turned work in the background on or off.",
+        "The model server changed": "You changed the model server.",
+        "Background task stopped because you switched to the selected app.": "You switched to the app of the background task.",
     ]
 
     /// A question asked by keyboard is answered by keyboard: the field opens again, under the question itself.
@@ -550,6 +555,8 @@ import DiveKit
             question = ReplyPolicy.asksBack(answer)
             // The open list already shows an answer.
             if orb.listed, !question { answerBubble.dismiss() } else { answerBubble.update(answer, final: true, stays: question) }
+            // Closed while it was being written: no question is on screen, and nothing would ever say that it is written.
+            if question, answerBubble.isFree { question = false }
             taskStartedAt = nil
             if live { orb.say(nil); orb.state = .done; orb.ink = .iris }
             // A typed request: the field opens once the question is written, and the sphere waits until then.
@@ -677,7 +684,7 @@ import DiveKit
 
     /// Both ⌃H and ⌃⌥V toggle listening.
     func toggleVoice() {
-        if agent.voiceActive {
+        if agent.voiceActive || agent.voiceOpening {
             answerBubble.dismiss()
             confirm.finish(false); agent.stop(nil); companion.finish()
             orb.state = .waiting; orb.ink = .steel
@@ -694,6 +701,12 @@ import DiveKit
         }
     }
 
+    /// A key or a voice is missing: the Vault, or the setup at the page where it is while it is not over. They share one window.
+    private func openWhatIsMissing() {
+        let setup = SetupWindowController.shared
+        if Preferences.setupDone { setup.showSettings(tab: .vault) } else { setup.showOnboarding() }
+    }
+
     /// The terms come first, then the choice of a voice.
     private func canListen() -> Bool { termsAccepted() && voiceChosen() }
 
@@ -701,7 +714,7 @@ import DiveKit
     private func voiceChosen() -> Bool {
         if SetupWindowController.shared.model.voiceComing { sayVoiceIsComing(); return false }
         if Ears.available { return true }
-        SetupWindowController.shared.showSettings(tab: .vault)
+        openWhatIsMissing()
         orb.say(
             FinalWords.knows(SpokenLanguage.chosen) ? "Choose a voice to talk to Hover" : "This language needs ElevenLabs", quiet: true, hold: 4)
         return false

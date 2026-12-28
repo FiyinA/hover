@@ -141,7 +141,7 @@ public final class HoloClient: @unchecked Sendable {
         }
 
         public var args: [String: Any] {
-            (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
+            ToolSandbox.object(arguments) ?? [:]
         }
 
         /// False when the response ended inside the call (its token limit): what is there is only the start of it.
@@ -437,7 +437,7 @@ public final class HoloClient: @unchecked Sendable {
                         for try await event in self.stream(accepted, options: options) { continuation.yield(event) }
                         return continuation.finish()
                     }
-                    throw HoloError.http(status, message)
+                    throw HoloError.http(own && status >= 500 && OwnServer.lacksRoom(message) ? 400 : status, message)
                 }
                 continuation.yield(.firstByte)
                 var parser = HoloStreamParser()
@@ -458,6 +458,8 @@ public final class HoloClient: @unchecked Sendable {
                     }
                     if parser.finished { break }
                 }
+                // Out of memory, for instance. macOS reports no error when the connection just closes.
+                if own, parser.isCut { throw URLError(.networkConnectionLost) }
                 for event in parser.finish() { continuation.yield(event) }
                 continuation.finish()
             } catch {
@@ -479,7 +481,7 @@ public final class HoloClient: @unchecked Sendable {
             if let m = json["detail"] as? String { return m }
             if let m = json["message"] as? String { return m }
         }
-        return String(body.prefix(200))
+        return body.hasPrefix("<") ? "" : String(body.prefix(200))  // a web page says nothing of use
     }
 }
 
@@ -496,6 +498,8 @@ public struct HoloStreamParser {
     private(set) var failure: HoloClient.HoloError?
     /// A whole call is out: the task goes on with it, whatever happens to the rest of the response.
     var handedOut: Bool { calls.values.contains(where: \.emitted) }
+    /// Nothing says that the response is over: what it holds is not the answer.
+    var isCut: Bool { !finished && finishReason == nil && !handedOut }
 
     public init() {}
 
@@ -551,11 +555,9 @@ public struct HoloStreamParser {
     private static func failure(_ error: Any, message: String) -> HoloClient.HoloError {
         let fields = error as? [String: Any] ?? [:]
         let code = fields["code"] as? Int ?? (fields["code"] as? String).flatMap(Int.init)
-        func says(_ pattern: String, _ texts: [String]) -> Bool {
-            texts.contains { $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
-        }
-        if code == 429 || says("rate.?limit", ["code", "type"].compactMap { fields[$0] as? String }) { return .rateLimited(retryAfter: nil, message) }
-        guard let code, (400..<600).contains(code), !(code >= 500 && says(#"context (?:size|length|window)|too long|too many tokens"#, [message])) else {
+        let limited = ["code", "type"].contains { (fields[$0] as? String)?.range(of: "rate.?limit", options: [.regularExpression, .caseInsensitive]) != nil }
+        if code == 429 || limited { return .rateLimited(retryAfter: nil, message) }
+        guard let code, (400..<600).contains(code), !(code >= 500 && OwnServer.lacksRoom(message)) else {
             return .http(400, message)
         }
         return .http(code, message)

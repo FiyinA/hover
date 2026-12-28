@@ -71,7 +71,10 @@ import Carbon.HIToolbox
         case .hidden: guard clicked || canvas else { return app ? .usual : .refuse(WriteEvidence.conflict) }
         }
         if mode == .replace { return .refuse(replaceUnseen) }
-        if !canvas, focus != .hidden, text.contains(where: \.isNewline) { return .refuse(lineBreak) }
+        if !canvas, focus != .hidden {
+            if text.contains(where: \.isNewline) { return .refuse(lineBreak) }
+            if !app, let why = WriteEvidence.leaves(text, oneLine: true, page: true) { return .refuse(why) }
+        }
         return .type
     }
 

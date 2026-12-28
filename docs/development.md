@@ -171,6 +171,12 @@ The image benchmark accepts `--model`, `--thinking` and `--width`.
 `bench/screen.html` renders the test screen (`screen.png`). The target box is the Dark thumbnail on Holo's
 0–1000 grid. Make test speech with `say -v Samantha -o file.aiff "…"`.
 
+### SkyBench
+
+[SkyBench](https://github.com/0xtigerclaw/skybench) asks an agent to fill a job application from a CV. `bench/skybench/run.sh`
+runs Hover's decisions on it in headless Chrome, with a model of H or of your own server; `bench/skybench/screen.sh` runs the
+app itself. See the [guide](../bench/skybench/README.md).
+
 ### Ask a failed step again
 
 Turn on **Hover → Record Tasks on This Mac**, or run the task with `-logLevel debug`. When Holo takes a wrong step, ask it
@@ -306,7 +312,7 @@ screen content and server load.
   completed sentence in local tests. It can mishear very short commands.
 - **Instant commands.** Directions, enter, space, escape, "left three times", "again", and browser shortcuts
   (next tab, back, reload, zoom, copy, paste, page down…) run as key presses. Hands-free mode still checks who is being addressed. In a game,
-  a lone short word goes to the closest direction ("Lef" → left).
+  a lone word that is one letter off a direction still counts ("Lef" → left).
 - **Several moves per call.** `press_keys` lets Holo send its next 3–4 moves at once in a keyboard game.
 - **Light context.** Earlier screenshots stay in context at 480 px: three full frames took 927 ms to a decision,
   the current frame plus two small ones 590 ms, as fast as one frame. Making them small changes the prompt two steps back, so a

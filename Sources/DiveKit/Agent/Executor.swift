@@ -14,6 +14,8 @@ public struct BatchResult: Sendable {
     public var said: [String] = []
     public var touchedDesktop = false
     public var failed: Bool { results.contains { !$0.ok } }
+    /// Why the first line that failed did.
+    var failure: String? { results.first { !$0.ok }?.note }
     public var report: String { results.map(\.description).joined(separator: "\n") }
 }
 
@@ -336,7 +338,7 @@ public enum InkEvent: Sendable {
     /// something else can have moved the focus: an address, a shortcut, a button, the user.
     private var pageClick: PageEdit.Click? { didSet { FieldText.clicked = pageClick?.point } }
     /// The last text typed that could not be read back.
-    private var lastUnread: String?
+    var lastUnread: String?
     private func trackPage(_ command: Command, witness: ClickWitness?) {
         guard background == nil else { pageClick = nil; return }
         switch command {
@@ -392,12 +394,20 @@ public enum InkEvent: Sendable {
     }
 
     public func reset() {
-        confirmed.removeAll(); focus = nil; userInterrupted = false; openedTab = false; background = nil; backgroundField = nil; backgroundList = nil
+        beginRequest()
+        confirmed.removeAll(); background = nil
         refusal = nil
-        pageClick = nil; lastUnread = nil
-        clipboard.reset(); mayPaste = false; confirmedPaste = nil
+        pageClick = nil
+        clipboard.reset(); mayPaste = false
         input.releaseAll()
         onInk?(.clear(id: nil))
+    }
+
+    /// Forgets what belongs to the request before. A voice session makes many without `reset`.
+    func beginRequest() {
+        focus = nil; userInterrupted = false; openedTab = false
+        backgroundField = nil; backgroundList = nil
+        lastUnread = nil; confirmedPaste = nil
     }
 
     /// An address is never typed into a private window or over a page hidden from Holo: a new ordinary window takes it. When none comes to the
@@ -587,7 +597,7 @@ public enum InkEvent: Sendable {
     var onSecretPaste: ((String) async -> Bool)?
 
     /// The user's yes covers this content in this app.
-    private var confirmedPaste: (count: Int, app: pid_t?)?
+    var confirmedPaste: (count: Int, app: pid_t?)?
 
     /// Throws unless the clipboard may go to the app in front: by ⌘V, or a click on a Paste control. True when the user
     /// was asked just now (their click may have closed a menu).

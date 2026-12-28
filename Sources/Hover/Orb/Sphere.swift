@@ -284,6 +284,8 @@ final class SphereView: NSView {
         }
     }
     private var octopus: Octopus?
+    /// Nothing moves but its breath.
+    var breathes: Bool { sphere.state == .waiting || octopus?.rests == true && ghost.opacity == 0 }
     /// The user is speaking.
     var hearing = false
     /// The image before a jump, on its way out.

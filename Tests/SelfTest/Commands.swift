@@ -13,6 +13,10 @@ import Foundation
     check(LocalIntent.match(withAppsHere("launch the Notes app"))?.line == withAppsHere("open Notes"), "launch the Notes app")
     check(LocalIntent.match(withAppsHere("open Safari and search for the weather")) == nil, "compound request goes to the model")
     check(LocalIntent.match("open Paul's document") == nil, "not an app")
+    check(LocalIntent.match("start the music") == nil && LocalIntent.match("Start music") == nil, "music to play, not an app to open")
+    check(LocalIntent.match("launch the music") == nil && LocalIntent.match("Can you launch the music?") == nil, "whatever the verb")
+    check(LocalIntent.match("open the calculator") != nil && LocalIntent.match("Launch Calculator") != nil, "an app to open")
+    check(LocalIntent.match("Start Calculator")?.line == "open Calculator" && LocalIntent.match("start the calculator app") != nil, "an app to start")
     check(LocalIntent.match("open Saf") == nil, "prefix is not enough")
     check(LocalIntent.match(withAppsHere("Open Safari."))?.reply == withAppsHere("Safari is open."), "reply")
     // Across the end of the year.
@@ -94,6 +98,11 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     check(keys("enter") == ["press return"], "enter")
     check(keys("lefft") == ["press left"], "a letter twice")
     for word in ["center", "light", "night", "eight", "list", "spare", "white"] { check(keys(word) == nil, "\(word) is a word, not a key") }
+    for text in ["Enter 5", "Entrée 2", "enter x", "right x", "En bas à droite.", "en haut, à gauche"] {
+        check(keys(text) == nil, "“\(text)” is no order for keys")
+    }
+    check(keys("enter 3 times")?.count == 3 && keys("entrée trois fois")?.count == 3 && keys("right 5")?.count == 5, "a key several times")
+    check(keys("en bas") == ["press down"] && keys("à droite") == ["press right"] && keys("bas droite")?.count == 2, "French directions")
     let agent = Agent()
     check(agent.instantCommand("right")?.lines == ["press right"], "a direction")
     agent.wait.told("Which side should the picture go on?", after: "", changed: false, at: 0)
@@ -101,6 +110,54 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     let previous = InstantCommand.parse("left down")
     check(keys("again", last: previous) == ["press left", "press down"], "again repeats the last command")
     check(keys("again") == nil, "again with nothing before")
+    // "Close tab", then a task: "again" is for Holo, which knows what was done since.
+    let typist = Agent(), blank = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0)
+    _ = typist.connect("offline")
+    var pressed: [String] = []
+    typist.executor.standIn = { pressed.append($0) }
+    func ask(_ request: String) async {
+        _ = await typist.workLoop(request, gen: 0, start: 0, gate: nil, initialFrame: blank, reading: .init(traits: [])) { _ in
+            AsyncThrowingStream {
+                $0.yield(.toolCall(.init(id: "1", name: "answer", arguments: #"{"content": "It is sent."}"#)))
+                $0.finish()
+            }
+        }
+    }
+    await ask("close tab")
+    check(pressed == ["press cmd+w"] && typist.instantCommand("again")?.lines == pressed, "again repeats what was just typed: \(pressed)")
+    await ask("Send the report to Camille")
+    check(typist.instantCommand("again") == nil && pressed.count == 1, "not a key from before the last request: \(pressed)")
+    // "Stop", typed while Holo works.
+    (typist.running, typist.busy, typist.settings.maxSteps) = (true, true, 2)
+    pressed = []
+    let stopped = await typist.workLoop("Open the green folder", gen: 0, start: 0, gate: nil, initialFrame: blank, reading: .init(traits: [])) { _ in
+        typist.steer("Stop, please")
+        return AsyncThrowingStream {
+            $0.yield(.toolCall(.init(id: "1", name: "hotkey", arguments: #"{"keys": ["cmd", "o"]}"#)))
+            $0.finish()
+        }
+    }
+    if case .aborted = stopped {} else { check(false, "a typed stop is a stop: \(stopped)") }
+    check(pressed.isEmpty, "nothing is done after it: \(pressed)")
+    // While a question holds an action, "cancel" is a no to it and Holo goes on. "Stop" ends the task.
+    for spoken in [false, true] {
+        for (words, goesOn) in [
+            ("Cancel", true), ("Cancel, please.", true), ("Annule", true), ("Annule, s'il te plaît", true), ("No, stop", true),
+            ("Stop", false), ("Stop, please", false), ("Arrête", false), ("Arrête tout", false),
+        ] {
+            let agent = Agent(), how = "“\(words)”, \(spoken ? "spoken" : "typed")"
+            agent.asks.onChange = { _ in }
+            (agent.running, agent.busy) = (true, true)
+            agent.task = Task {}
+            let held = Task { await agent.asks.ask(.init(text: "Send this email?", detail: "", point: nil, french: false, effect: .send)) }
+            for _ in 0..<200 where agent.asks.question == nil { await Task.yield() }
+            check(!agent.stops(words, soFar: true) || !goesOn, "nothing stops before the end of \(how)")
+            if spoken { agent.turn(words, gen: 0) } else { agent.steer(words) }
+            let answer = await held.value
+            check(answer == .no && agent.busy == goesOn, "\(how): \(answer), the task goes on: \(agent.busy)")
+            check(agent.stops(words), "\(how) ends the task when nothing is asked")
+        }
+    }
     check(keys("turn on dark mode") == nil && keys("open the bottom of the page") == nil, "sentences go to the model")
     check(keys("don't go down there") == nil, "down inside a sentence")
     check(InstantCommand.parse("left up")?.caption == "← ↑", "caption")
@@ -123,6 +180,13 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
         InstantCommand.parse("Yes.", lenient: true) == nil && InstantCommand.parse("Hello..", lenient: true) == nil, "game on: yes and hello are not directions"
     )
     check(InstantCommand.parse("Rye.", lenient: true)?.lines == ["press right"], "game on: Rye → right")
+    for (text, line) in [("Droit.", "right"), ("Gauch", "left"), ("Haute", "up"), ("Dow", "down"), ("Rights", "right"), ("Let", "left")] {
+        check(InstantCommand.parse(text, lenient: true)?.lines == ["press " + line], "game on: \(text) → \(line)")
+    }
+    for text in ["Wait", "Reply", "Delete", "Done", "Look", "Later", "Undo it", "Reset", "Restart", "Lire", "Dix", "Upload"] {
+        check(InstantCommand.parse(text, lenient: true) == nil, "game on: \(text) is no direction")
+    }
+    check(InstantCommand.parse("up left")?.steers == true && InstantCommand.parse("next tab")?.steers == false, "only arrows are a game")
     check(InstantCommand.parse("hello everyone", lenient: true) == nil, "game on: sentences still go to the model")
 }
 
