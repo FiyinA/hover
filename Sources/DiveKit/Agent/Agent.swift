@@ -171,6 +171,8 @@ import ImageIO
     /// The current task's request message, where its history starts.
     private var taskMessage: String?
     private var steering: [String] = []
+    /// When the first of them was said.
+    private var steeredAt: TimeInterval = 0
     private(set) var replyPolicy = ReplyPolicy("")
     /// The current request is a yes to the rest of the last answer.
     private var restAsked = false
@@ -283,9 +285,9 @@ import ImageIO
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
-    func connect(_ key: String) -> HoloClient {
+    func connect(_ key: String, protocols: [AnyClass] = []) -> HoloClient {
         if let client, client.key == key { return client }
-        let fresh = HoloClient(apiKey: key)
+        let fresh = HoloClient(apiKey: key, protocols: protocols)
         client = fresh
         return fresh
     }
@@ -634,7 +636,7 @@ import ImageIO
         if let verdict = interjection(text, handsFree: false) {
             sort(text, by: verdict, gen: generation, spoken: false, handsFree: false, saidAt: saidAt)
         } else {
-            apply(Interjection.rules(text), to: text)
+            apply(Interjection.rules(text), to: text, saidAt: saidAt)
         }
     }
 
@@ -684,14 +686,14 @@ import ImageIO
             if handsFree, let reason = kind.left {
                 if self.speechRevision == revision { self.leaveAlone(text, reason) }
             } else if self.busy, self.taskEpoch == epoch {
-                self.apply(kind, to: text)
+                self.apply(kind, to: text, saidAt: saidAt)
             } else if kind != .none {
                 self.steer(text, saidAt: saidAt)  // that task is over: the words are for what runs now, or a request of their own
             }
         }
     }
 
-    private func apply(_ kind: Interjection.Kind, to text: String) {
+    private func apply(_ kind: Interjection.Kind, to text: String, saidAt: TimeInterval) {
         switch kind {
         case .none, .unsure, .unchecked:
             log?.event("ignored", ["text": text])
@@ -708,6 +710,7 @@ import ImageIO
             // It adds to the task: a correction, a name ("he's one of my connections, Marius Diaz"), the rest of a sentence.
             log?.event("steer", ["text": text])
             inputRevision &+= 1
+            if steering.isEmpty { steeredAt = saidAt }
             steering.append(text)
             asks.overtaken()
             if restartable { restartRequested = true } else { executor.userInterrupted = true }
@@ -881,6 +884,10 @@ import ImageIO
 
     private func prepareSession(_ gen: Int, task: String, continuing: Bool = false) -> Bool {
         running = true
+        if standIn != nil {
+            openConversation("", continuing: continuing)
+            return true
+        }
         let log = TaskLog(task: task); self.log = log; executor.log = log
         guard AXIsProcessTrusted() else {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
@@ -943,7 +950,7 @@ import ImageIO
         case .failed(let m): fail(gen, m)
         case .aborted: return
         }
-        if let late { steer(late) }
+        if let late { steer(late.text, saidAt: late.saidAt) }
     }
 
     private static let speechUnanswered =
@@ -967,6 +974,7 @@ import ImageIO
         defer { if openingVoice == gen { openingVoice = nil } }
         requestText = nil
         guard prepareSession(gen, task: "(voice)", continuing: continuing) else { return }
+        guard standIn == nil else { voiceActive = true; return }
         emit(gen, .connecting)
         if let client { Task.detached { await client.warmUp() } }
         if !backgroundRequested { await returnFocus() }
@@ -1495,14 +1503,15 @@ import ImageIO
                 if self.messages.count > mark { self.messages.removeSubrange(mark...) }
                 return
             }
-            if let late { self.steer(late) }
+            if let late { self.steer(late.text, saidAt: late.saidAt) }
         }
     }
 
-    /// Words sent to a task after its last look at them (while the pointer went back to its place): a request of their own.
-    private func takeLateWords() -> String? {
+    /// Words sent to a task after its last look at them (while the pointer went back to its place): a request of their own. They were said
+    /// before the reply of that task: a "yes" among them is no answer to it.
+    private func takeLateWords() -> (text: String, saidAt: TimeInterval)? {
         defer { steering.removeAll() }
-        return steering.isEmpty ? nil : steering.joined(separator: " ")
+        return steering.isEmpty ? nil : (steering.joined(separator: " "), steeredAt)
     }
 
     // MARK: the work loop
@@ -1527,6 +1536,7 @@ import ImageIO
         }
         replyPolicy = ReplyPolicy(request)
         restAsked = false
+        if let standIn { return await standIn(request, messages) }
         guard chooseBackground(gen) else { return .failed(unavailableApp) }
         observed = executor.background.flatMap(Self.display(of:)) ?? Displays.working()
         if screen?.displayID != observed || screen?.app != executor.background?.pid, let observed { await startStream(observed) }
@@ -2516,7 +2526,7 @@ import ImageIO
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? lastOtherApp : $0 }
         var scene = ActionGuard.Scene(request: words, app: executor.background?.name ?? front?.localizedName, frame: frame)
         scene.background = executor.background != nil
-        scene.agreedToSend = steerLog.isEmpty && SendRule.agreed(words, reply: wait.reply)
+        scene.agreedToSend = steerLog.isEmpty && SendRule.agreed(words, reply: wait.reply(to: wordsAt))
         if settings.judgeRisky, let client {
             scene.judge = { [weak self] action, crop in
                 guard let self else { return nil }
@@ -2556,6 +2566,9 @@ import ImageIO
 
     /// Seconds between two looks while the user passes a check.
     var checkPause = 1.0
+    /// A self-test's task, from the request and the conversation before it, in place of the work on the Mac: no permission is asked for, the
+    /// microphone stays closed, and nothing is watched or captured.
+    var standIn: ((_ request: String, _ before: [Message]) async -> Outcome)?
     /// The screen while the user passes a check, nil while they are in another app. A self-test sets it.
     lazy var watched: @MainActor (Int, pid_t?) async -> Frame? = { [unowned self] gen, app in
         observationPID == app ? await capture(gen) : nil
@@ -3975,7 +3988,7 @@ import ImageIO
     /// The user's words for this request, the requests that it completes, and the question that a yes answers.
     private func saidSoFar(_ request: String) -> String {
         let words = request.components(separatedBy: "\n(Before this").first ?? request
-        let agreed = ReplyPolicy.asksBack(wait.reply) && OrderGate.approves(words) ? [wait.reply] : []
+        let reply = wait.reply(to: wordsAt), agreed = ReplyPolicy.asksBack(reply) && OrderGate.approves(words) ? [reply] : []
         return (openRequests + [words, steerLog] + steering + agreed).joined(separator: " / ")
     }
 
@@ -4016,7 +4029,7 @@ import ImageIO
     private func sendHeld(_ request: String) -> String? {
         guard !SendRule.isCalendar(windowInFront()) else { return nil }
         let words = request.components(separatedBy: "\n(Before this").first ?? request
-        return SendRule.held(words, said: ([steerLog] + steering).joined(separator: " "), reply: wait.reply)
+        return SendRule.held(words, said: ([steerLog] + steering).joined(separator: " "), reply: wait.reply(to: wordsAt))
     }
 
     /// The app and the title of the window in front. A self-test sets it.
@@ -5426,6 +5439,7 @@ import ImageIO
     // MARK: takeover — real clicks/keys interrupt the batch; Esc twice stops the task.
 
     private func beginMonitoring() {
+        guard standIn == nil else { return }
         var kinds: NSEvent.EventTypeMask = [
             .keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown,
             .scrollWheel, .mouseMoved, .leftMouseDragged,

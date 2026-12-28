@@ -89,4 +89,37 @@ import Foundation
     agent.windowInFront = { "Google Calendar" }
     let invited = await told("click", send, draft)
     check(!invited.contains("Not clicked"), "a calendar's Send is an invitation: \(invited)")
+
+    // "Shall I send it?": a yes said before it, as the task was ending, does not send. The guard asks.
+    for (spoken, early) in [(false, true), (false, false), (true, true), (true, false)] {
+        let ask = "It is ready. Shall I send it?", yes = "Yes, go ahead"
+        let agent = quietAgent()
+        _ = agent.connect("self-test", protocols: [SimulatedServer.self])
+        agent.windowInFront = { "Inbox - Mail" }
+        agent.guardrail.focus = { _ in .init(kind: .text, label: "Message") }
+        var questions = 0, sent: [String] = [], done = false
+        agent.asks.standIn = { _ in
+            questions += 1; return false
+        }
+        agent.executor.standIn = { sent.append($0) }
+        agent.standIn = { [unowned agent] request, _ in
+            if request == draft {
+                if early { agent.steer(yes) }
+                return .answered(ask)
+            }
+            _ = await agent.result(of: .init(id: "1", name: "hotkey", arguments: #"{"keys": "cmd+enter"}"#), request: request, frame: screen)
+            done = true
+            return .answered("Done.")
+        }
+        await say(draft, to: agent, spoken: spoken)
+        if !early {
+            await soon("Hover asks") { !agent.busy && agent.wait.reply == ask }
+            agent.steer(yes)
+        }
+        await soon("the yes") { done }
+        check(
+            questions == (early ? 1 : 0) && sent.isEmpty == early,
+            "a yes said \(early ? "before" : "after") the question, \(spoken ? "spoken" : "typed"): \(questions) questions, \(sent)")
+        agent.stop(nil)
+    }
 }

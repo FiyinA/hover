@@ -266,6 +266,9 @@ struct OrderWait {
         answersUntil = time + Self.answerWindow
     }
 
+    /// The reply that words begun at `time` can answer: empty when they came before it.
+    func reply(to time: TimeInterval) -> String { time >= askedAt ? reply : "" }
+
     /// How long the words heard after a question may be the answer to it (s). Later, they are more likely talk in the room.
     static let answerWindow: TimeInterval = 60
 
