@@ -185,8 +185,8 @@ def over(page):
     return page.evaluate("() => document.documentElement.innerText.includes('Run finished')")
 
 
-def task(page, hover, prompt, thinking, turns=60):
-    """One request, up to its answer or the end of the run. Returns its rounds."""
+def task(page, hover, prompt, thinking, turns):
+    """One request, up to its answer, its last step or the end of the run. Returns its rounds."""
     page.wait_for_function("() => !document.body.inert")
     rounds, outputs, request = [], [], prompt
     while len(rounds) < turns and not over(page):
@@ -229,8 +229,9 @@ def attempt(seed, opts):
     command = [sys.executable, "-u", "skybench.py", "run", "--no-open", "--challenge", opts.challenge, "--seed", seed]
     command += ["--agent", "hover-headless", "--agent-version", opts.version, "--model", opts.model, *where]
     # SkyBench starts the clock when the page is open. The agent is this script, so its command waits for the end of the task.
+    # {steps} is the step limit of the challenge, which `task` keeps to: SkyBench notes in the result that it was given.
     stop = opts.out / f".stop-{seed}-{os.getpid()}"
-    wait = f"sh -c 'until [ -e \"{stop.resolve()}\" ]; do sleep 0.2; done; exit 1'"
+    wait = f"sh -c 'until [ -e \"{stop.resolve()}\" ]; do sleep 0.2; done; exit 1' hover {{steps}}"
     command += ["--helped", "0", "--limit", str(limit), "--out", str(opts.out.resolve()), "--cmd", wait]
     runner = subprocess.Popen(command, cwd=opts.skybench, stdout=subprocess.PIPE, text=True)
     url = next(m[1] for line in runner.stdout if (m := re.search(r"Page: (\S+)", line)))
@@ -241,7 +242,7 @@ def attempt(seed, opts):
         page.add_init_script(MENUS)
         page.goto(url)
         try:
-            rounds = task(page, hover, info["prompt"], opts.thinking)
+            rounds = task(page, hover, info["prompt"], opts.thinking, info["max_steps"])
         except Exception as failure:
             error = str(failure)[:200]
         page.wait_for_timeout(1500)
