@@ -65,7 +65,7 @@ import DiveKit
                 self.conversation.answered(question, answer)
                 self.orb.update(self.conversation)
             case .leftAlone(let left): self.leaveAlone(left)
-            case .failed: self.answerBubble.update("I couldn't answer that just now.", final: true, aside: true)
+            case .failed: self.answerBubble.update(Phrases.shown("I couldn't answer that just now."), final: true, aside: true)
             case .dropped: if self.answerBubble.isPreviewing, self.answerBubble.aside { self.answerBubble.dismiss() }
             }
         }

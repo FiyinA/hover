@@ -80,6 +80,8 @@ import Foundation
         "Read this address?": "Lire cette adresse ?", "Allow": "Autoriser", "Keep this tool?": "Garder cet outil ?", "Keep": "Garder",
         "Paste a secret?": "Coller un secret ?", "Review background action": "Vérifier l’action en arrière-plan", "Reply to Hover": "Répondre à Hover",
         "Reply": "Répondre",
+        "goes on when you let go · Esc twice stops": "reprend dès que vous lâchez · 2 × Échap arrête",
+        "I couldn't answer that just now.": "Je n’ai pas pu répondre à l’instant.",
         Agent.forgotten: "D’accord, j’ai oublié notre conversation. Que faut-il faire ?",
         "Stopped": "Arrêté", "Paused": "En pause", "Hit a snag": "Ça a coincé", "Couldn't finish": "Je n’ai pas pu finir",
         "Thinking…": "Je réfléchis…", "Thinking harder…": "Je réfléchis encore…", "Warming up…": "Je me prépare…", "Getting ready…": "Je me prépare…",
