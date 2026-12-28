@@ -91,7 +91,8 @@
             case "list": return try list()
             case "check":
                 try mine(start)
-                return ["at": start, "names": try find(names(start))]
+                let all = try entries(start), found = try find(all.map(\.name)), files = Set(all.filter { !$0.folder }.map(\.name))
+                return ["at": start, "names": found, "files": found.filter { files.contains($0) }]
             case "move": return try move()
             case "rename": return try rename()
             case "folder": return try folder()
@@ -229,11 +230,7 @@
         private func rename() throws -> [String: Any] {
             try mine(start)
             let all = try entries(start), found = try find(all.map(\.name)), asked = q["to"] as? [String] ?? []
-            let files = Set(all.filter { !$0.folder }.map(\.name))
-            let list = zip(found, asked).map { from, to -> (from: String, to: String) in
-                let old = (from as NSString).pathExtension, bare = to.range(of: #"\.[A-Za-z][A-Za-z0-9]{0,7}$"#, options: .regularExpression) == nil
-                return (from, to + (bare && files.contains(from) && !old.isEmpty ? "." + old : ""))
-            }
+            let list = zip(found, asked).map { (from: $0, to: $1) }
             for x in list {
                 let name = Self.plain((x.to as NSString).deletingPathExtension)
                 let device = name.range(of: #"^(con|prn|aux|nul|com\d|lpt\d)$"#, options: .regularExpression) != nil
@@ -466,10 +463,27 @@
 
         private func sort() throws -> [String: Any] {
             guard let column = q["column"] as? Int else { throw Failed("empty") }
-            let key = try sheet.object("Range", Spreadsheet.letters(column) + "\(q["row"] as? Int ?? 1)"), region = try key.object("CurrentRegion")
+            let named = q["row"] as? Int, row = named ?? 1, key = try sheet.object("Range", Spreadsheet.letters(column) + "\(row)")
+            guard let region = Spreadsheet.box(try key.object("CurrentRegion").get("Address") as? String ?? "") else { throw Failed("empty") }
+            // Excel's region stops at an empty row, and takes in a title right above the table.
+            let b = [row, region[1], region[2], region[3]]
+            // What is further down in the same columns may be the table, and this a block above it.
+            guard b[2] > row, try named != nil || b[2] >= rows || look([b[2] + 1, b[1], min(rows, b[2] + 200), b[3]]).isEmpty else {
+                throw Failed("header:" + name(b))
+            }
+            try start(b, named: named != nil)
             // Key1, Order1, Key2, Type, Order2, Key3, Order3, Header
-            try region.call("Sort", [key, q["descending"] as? Bool == true ? 2 : 1, nil, nil, nil, nil, nil, q["header"] as? Bool == false ? 2 : 1])
-            return ["sorted": (try region.get("Address") as? String ?? "").replacingOccurrences(of: "$", with: "")]
+            try sheet.object("Range", name(b))
+                .call("Sort", [key, q["descending"] as? Bool == true ? 2 : 1, nil, nil, nil, nil, nil, q["header"] as? Bool == false ? 2 : 1])
+            return ["sorted": name(b)]
+        }
+
+        /// Throws rather than sort another block than the table, b: a title alone over it, or an empty row, is not where it starts.
+        /// A row that Holo named only has to hold something.
+        private func start(_ b: [Int], named: Bool) throws {
+            let filled = Dictionary(grouping: try look([b[0], b[1], min(b[2], b[0] + 9), b[3]])) { Spreadsheet.Cell($0.a)?.row ?? 0 }.mapValues(\.count)
+            let first = filled[b[0]] ?? 0, most = filled.values.max() ?? 0
+            if first == 0 ? most > 0 : first == 1 && most > 1 && !named { throw Failed("header:" + name(b)) }
         }
     }
 #endif
