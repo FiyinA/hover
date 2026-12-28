@@ -10,7 +10,13 @@ enum FinderScript {
         }
         const plain = s => s.normalize('NFC').toLowerCase();
         /** Finder may spell the accents of a name another way than it was given. */
-        const has = (list, name) => list.some(n => n.normalize('NFC') === name.normalize('NFC'));
+        const exact = (list, name) => list.find(n => n.normalize('NFC') === name.normalize('NFC'));
+        const has = (list, name) => exact(list, name) !== undefined;
+        /** Some disks hold README.md beside readme.md: the case only stops mattering when a single name fits. */
+        function pick(list, name) {
+            const same = list.filter(n => plain(n) === plain(name));
+            return exact(same, name) ?? (same.length === 1 ? same[0] : undefined);
+        }
         function work(q) {
             const app = Application(q.app);
             const path = f => { const u = f.url(); if (!u) throw new Error('place'); return decodeURIComponent(u.replace(/^file:\/\//, '')); };
@@ -28,7 +34,7 @@ enum FinderScript {
                     if (part === '~') f = app.home();
                     else if (part === '..') f = f.container();
                     else {
-                        const names = f.folders.name(), n = names.find(x => plain(x) === plain(part));
+                        const names = f.folders.name(), n = pick(names, part);
                         if (n === undefined) throw new Error('folder:' + part);
                         f = f.folders.byName(n);
                     }
@@ -47,7 +53,7 @@ enum FinderScript {
             /** What is really there under the names Holo gave: it may not see the extension. */
             function find(all, asked) {
                 const gone = [], found = asked.map(a => {
-                    const same = all.find(n => plain(n) === plain(a));
+                    const same = pick(all, a);
                     if (same !== undefined) return same;
                     const stem = all.filter(n => plain(n.replace(/\.[^.]+$/, '')) === plain(a));
                     if (stem.length !== 1) gone.push(a);
@@ -95,7 +101,7 @@ enum FinderScript {
                     mine(start);
                     const all = names(start), list = find(all, q.names).map((from, i) => ({ from: from, to: q.to[i] }));
                     const wanted = list.map(x => plain(x.to));
-                    const clash = list.filter((x, i) => wanted.indexOf(plain(x.to)) !== i || (plain(x.to) !== plain(x.from) && all.some(n => plain(n) === plain(x.to))));
+                    const clash = list.filter((x, i) => wanted.indexOf(plain(x.to)) !== i || all.some(n => n !== x.from && plain(n) === plain(x.to)));
                     if (clash.length) throw new Error('taken:' + clash.map(x => x.to).join(', '));
                     const out = each(list, x => { start.items.byName(x.from).name = x.to; });
                     const now = names(start);

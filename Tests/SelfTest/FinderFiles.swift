@@ -1,5 +1,19 @@
 import Foundation
 @testable import DiveKit
+#if !os(Windows)
+    import JavaScriptCore
+
+    /// What one of the fixed scripts answers in front of a made-up app. `app` is JavaScript that returns a function to it.
+    func answer(of source: String, app: String, _ work: String) -> String {
+        guard let context = JSContext() else { return "no engine" }
+        var wrong: String?
+        context.exceptionHandler = { wrong = $1?.toString() }
+        context.evaluateScript("const ObjC = { import() {} }; const Application = (() => { \(app) })();")
+        context.evaluateScript(source)
+        let out = context.evaluateScript(work)?.toString()
+        return wrong ?? out ?? "nothing"
+    }
+#endif
 
 // MARK: Finder's files through its scripting interface
 @MainActor func finderChecks() {
@@ -33,6 +47,36 @@ import Foundation
     #endif
     for (old, new, whole) in renames { check(F.renamed(old, to: new) == whole, "\(old) renamed \(new): \(F.renamed(old, to: new))") }
     check(F.completed(["Trip", "Trip 2"], for: ["a.b", "a.png"], files: ["a.png"]) == ["Trip", "Trip 2.png"], "a folder has no extension")
+
+    #if !os(Windows)
+        /// The names left after a call, or its refusal, in a folder of a disk that tells README.md from readme.md.
+        func left(_ names: [String], _ call: String) -> String {
+            let finder = """
+                const all = \(names), place = (path, more) => Object.assign({ url: () => 'file://' + path }, more), at = n => all.indexOf(n);
+                const item = n => ({ n, set name(to) { all[at(n)] = to; } }), folder = n => place('/Work/' + n + '/', { n, items: { name: () => [] } });
+                const list = byName => ({ name: () => [...all], byName }), front = place('/Work/', { items: list(item), files: list(), folders: list(folder) });
+                const app = {
+                    home: () => place('/Users/me/'), finderWindows: { id: () => [1], byId: () => ({ target: () => front }) },
+                    delete: x => all.splice(at(x.n), 1), move: (x, o) => { all[at(x.n)] = o.to.n + '/' + x.n; }, left: () => all.join(', '),
+                };
+                return () => app;
+                """
+            return answer(of: FinderScript.source, app: finder, "(work({ windows: [1], \(call) }), Application().left())")
+        }
+        let both = ["README.md", "readme.md", "Notes", "notes"]
+        for (names, call, after, what) in [
+            (both, "do: 'trash', names: ['readme.md']", "README.md, Notes, notes", "the name spelled exactly so is the one meant"),
+            (["README.md", "a"], "do: 'trash', names: ['readme.md']", "a", "alone, it is found whatever its case"),
+            (both, "do: 'trash', names: ['Readme.md']", "Error: missing:Readme.md", "between two, neither is taken"),
+            (["\u{E9}t\u{E9}.txt", "\u{C9}T\u{C9}.txt"], "do: 'trash', names: ['e\u{301}te\u{301}.txt']", "\u{C9}T\u{C9}.txt", "accents spelled another way"),
+            (both, "do: 'move', names: ['readme.md'], to: 'notes'", "README.md, notes/readme.md, Notes, notes", "the folder spelled exactly so"),
+            (both, "do: 'rename', names: ['readme.md'], to: ['README.md']", "Error: taken:README.md", "a name that another file has is taken"),
+            (["readme.md"], "do: 'rename', names: ['readme.md'], to: ['README.md']", "README.md", "only the case changes"),
+        ] {
+            let now = left(names, call)
+            check(now == after, "\(what): \(now)")
+        }
+    #endif
 
     func asks(_ name: String, _ count: Int) -> String? { F.question(name, ["names": Array(repeating: "a", count: count), "to": "~/Documents/Bills"]) }
     check(asks("trash_files", 1) == "Move 1 item to the Trash", "a deletion is asked")
