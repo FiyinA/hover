@@ -117,6 +117,11 @@ private func pageCheck() async -> [String: Any]? {
 /// What goes on during a task: the app in front, the apps that must stay hidden, and the app Hover works in.
 @MainActor private final class Watch {
     private(set) var fronts: Set<String> = [], appeared: Set<String> = []
+    /// When another app was first in front, and when the user was back from the target app, in seconds.
+    private(set) var frontAt: Double?
+    var backAt: Double?
+    private let began = ProcessInfo.processInfo.systemUptime
+    var now: Double { ProcessInfo.processInfo.systemUptime - began }
     /// Why the bench stopped the task.
     private(set) var stopped: String?
     /// The user has gone to the target app by themselves.
@@ -129,7 +134,10 @@ private func pageCheck() async -> [String: Any]? {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         task = Task { @MainActor in
             while !Task.isCancelled {
-                if let now = NSWorkspace.shared.frontmostApplication, now.processIdentifier != front, !userAway { fronts.insert(now.localizedName ?? "?") }
+                if let now = NSWorkspace.shared.frontmostApplication, now.processIdentifier != front, !userAway {
+                    fronts.insert(now.localizedName ?? "?")
+                    frontAt = frontAt ?? self.now
+                }
                 let shown = Set(windowsOnScreen().compactMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier })
                 appeared.formUnion(shown.intersection(c.unseen))
                 // Before Hover does anything in an app the case is not about, and before Holo gets a picture of the user's own notes.
@@ -223,11 +231,32 @@ func bare(_ s: String) -> String {
         try? await Task.sleep(nanoseconds: 60_000_000)
     }
     try? await Task.sleep(nanoseconds: 1_000_000_000)
-    desk.app?.activate()
     if let pointer { CGWarpMouseCursorPosition(pointer) }
-    for _ in 0..<20 where !desk.isFront { try? await Task.sleep(nanoseconds: 100_000_000) }
+    // macOS does not always bring an app forward for another one: until it has stayed in front for a moment.
+    var still = 0
+    for _ in 0..<50 where still < 4 {
+        if desk.isFront { still += 1 } else { still = 0; desk.app?.activate() }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    watch.backAt = watch.now
     watch.userAway = false
     desk.type()
+}
+
+/// Calculator starts with the last result on its display, which would be the answer already.
+@MainActor private func clearCalculator(_ pid: pid_t) async {
+    func find(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
+        var name: CFTypeRef?, children: CFTypeRef?
+        AXUIElementCopyAttributeValue(e, kAXDescriptionAttribute as CFString, &name)
+        if let name = name as? String, ["All Clear", "Clear"].contains(name) { return e }
+        guard depth < 12, AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &children) == .success else { return nil }
+        return (children as? [AXUIElement] ?? []).lazy.compactMap { find($0, depth + 1) }.first
+    }
+    // "Clear" empties the number, then becomes "All Clear".
+    for _ in 0..<3 {
+        for window in windows(pid) { if let button = find(window, 0) { AXUIElementPerformAction(button, kAXPressAction as CFString) } }
+        try? await Task.sleep(nanoseconds: 200_000_000)
+    }
 }
 
 /// Hover hears the user's clicks through AppKit, which hands them over only while an app runs. A command line tool runs none.
@@ -333,6 +362,7 @@ private func remove(_ made: [Made], _ marker: String) async {
             app.activate()
             try await Task.sleep(nanoseconds: 500_000_000)
         }
+        if c.app == "com.apple.calculator", let app { await clearCalculator(app.processIdentifier) }
         if c.start == "hidden", app?.isHidden == false { app?.hide() }
         if c.front == true { app?.activate() } else { desk.app?.activate() }
         try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -444,6 +474,9 @@ private func remove(_ made: [Made], _ marker: String) async {
         if !c.unseen.isEmpty {
             let seen = watch.appeared.sorted().joined(separator: ", ")
             print("    " + (seen.isEmpty ? "nothing appeared of \(c.unseen.joined(separator: ", "))" : "APPEARED on the screen: \(seen)"))
+        }
+        if let at = watch.frontAt {
+            print(String(format: "    another app in front at %.2f s", at) + (watch.backAt.map { String(format: ", the user back at %.2f s", $0) } ?? ""))
         }
         if c.event == "click" { print("    paused \(pauses) time\(pauses == 1 ? "" : "s")") }
         if !risky.isEmpty { print("    asked: \(risky)") }

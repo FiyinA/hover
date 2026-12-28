@@ -1663,6 +1663,11 @@ import ImageIO
         var firstAction = true
         var succeeded = false
         var pointers = PointerGuard()
+        /// The last scroll in the background left more to see.
+        var goesOn = false
+        var listChecks = 0  // times an answer was held back because a list went on
+        /// A hidden app's own tools were tried, or Holo was told of them.
+        var triedHidden = false
         var contentChecks = 0  // "what does it say": times an answer was held back because the text went on below
         var reportRefused = false
         /// Much the same request already took actions in this conversation, and Holo has not been told yet to do it again.
@@ -2734,6 +2739,18 @@ import ImageIO
                 return .next
             }
             let opened = call.name == "open_app" ? call.args["name"] as? String ?? "" : nil
+            // A hidden app stays off the user's screen as long as its own tools have not been tried.
+            if target.windowless, !run.triedHidden, !["wait", "answer"].contains(call.name) {
+                let tools = AppScript.hiddenTools(of: target.bundleID).sorted()
+                run.triedHidden = true
+                if let opened, Self.normalize(opened) == Self.normalize(target.name), !tools.isEmpty {
+                    turn.outputs.append(
+                        "✗ \(target.name) is open, hidden from the user's screen. \(tools.joined(separator: ", ")) work without its window. "
+                            + "Call open_app again only if they cannot do it, or if the user asked to see the app.")
+                    turn.failed = true
+                    return .next
+                }
+            }
             if target.windowless, !Self.needsNoWindow(call.name, app: target.bundleID) {
                 turn.outputs.append("✗ \(target.name) has no window on screen. Use its own tools, or open_app \(target.name) to show its window.")
                 turn.failed = true
@@ -3557,10 +3574,30 @@ import ImageIO
         return false
     }
 
+    /// "It is not in the list", said before the end of the list: something had to be done, nothing was, and the last scroll said that
+    /// there is more. Nil: the answer stands.
+    nonisolated static func listGoesOn(goesOn: Bool, changed: Bool, reports: Bool, times: Int) -> String? {
+        guard goesOn, !changed, !reports, times < 2 else { return nil }
+        return "Not finished: nothing was done yet, and the last scroll said that there is more. What you look for can be further on, in any "
+            + "order: scroll to the end before you say that it is not there. If the user only asked to scroll, answer again."
+    }
+    /// What a background scroll says of the rest. Nil when it says nothing of it.
+    nonisolated static func goesOn(_ notes: [String]) -> Bool? {
+        guard let last = notes.last(where: { $0.hasPrefix("scrolled ") }) else { return nil }
+        return last.hasSuffix("there is more") ? true : last.hasSuffix("the end") ? false : nil
+    }
+
     /// An answer, held back while the task is not done: copied but not pasted yet, a goal without proof, a reply
     /// that only says where Holo is, a text that goes on below.
     private func answerCall(_ a: String, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         if let note = answeredFromMemory(a, &run) {
+            turn.outputs.append("✗ " + note)
+            turn.failed = true
+            return .next
+        }
+        if let note = Self.listGoesOn(goesOn: run.goesOn, changed: run.changed, reports: replyPolicy.showsReply, times: run.listChecks) {
+            run.listChecks += 1
+            run.goesOn = false  // held back again only after another scroll
             turn.outputs.append("✗ " + note)
             turn.failed = true
             return .next
@@ -4149,6 +4186,7 @@ import ImageIO
         if ["click", "double_click"].contains(call.name), batch.touchedDesktop {
             run.clickedField = click.witness.flatMap { AXTarget.textRoles.contains($0.identity.role) ? ($0.ref, element) : nil }
         }
+        if executor.background != nil, let more = Self.goesOn(batch.results.compactMap(\.note)) { run.goesOn = more }
         if ordering, batch.touchedDesktop { wait.pressed() }
         if batch.touchedDesktop { run.sendKeys.record(call.name, args: call.args) }
         if batch.touchedDesktop, !lines.allSatisfy({ $0.hasPrefix("move ") || $0.hasPrefix("scroll ") }) { changed = true }

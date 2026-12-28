@@ -71,6 +71,21 @@ import Foundation
         for code in [AXError.actionUnsupported, .notImplemented, .apiDisabled] {
             check((try? Executor.pressed(.init(code), equals)) == nil, "a press that was not made: \(code.rawValue)")
         }
+        check(
+            try route(search, #"{"target":"document","app":"","report":false,"then":""}"#) == .init(destination: .place(.document), report: false),
+            "an empty list written as an empty text")
+        // "It is not in the list" is held back while the list goes on.
+        check(
+            Agent.goesOn(["", "scrolled 533 pt; there is more"]) == true && Agent.goesOn(["scrolled 170 pt; this is the end"]) == false
+                && Agent.goesOn(["scrolled 533 pt; this is the top"]) == nil && Agent.goesOn(["pressed button “Save”"]) == nil, "what a scroll says of the rest"
+        )
+        check(Agent.listGoesOn(goesOn: true, changed: false, reports: false, times: 0) != nil, "nothing done and more to see: not finished")
+        check(
+            Agent.listGoesOn(goesOn: false, changed: false, reports: false, times: 0) == nil
+                && Agent.listGoesOn(goesOn: true, changed: true, reports: false, times: 0) == nil
+                && Agent.listGoesOn(goesOn: true, changed: false, reports: true, times: 0) == nil
+                && Agent.listGoesOn(goesOn: true, changed: false, reports: false, times: 2) == nil,
+            "the end of the list, something done, a question, or twice already: the answer stands")
         // "Excel" is one app, unless another spreadsheet app is here and it is not. "Numbers" is a word.
         let sheet = #"{"target":"spreadsheet","app":"","report":false,"then":[]}"#
         check(
