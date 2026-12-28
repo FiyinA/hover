@@ -174,7 +174,7 @@ The image benchmark accepts `--model`, `--thinking` and `--width`.
 ### SkyBench
 
 [SkyBench](https://github.com/0xtigerclaw/skybench) asks an agent to fill a job application from a CV. `bench/skybench/run.sh`
-runs Hover's loop on it in headless Chrome, with a model of H or of your own server; `bench/skybench/screen.sh` runs the
+runs Hover's decisions on it in headless Chrome, with a model of H or of your own server; `bench/skybench/screen.sh` runs the
 app itself. See the [guide](../bench/skybench/README.md).
 
 ### Ask a failed step again

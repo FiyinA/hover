@@ -17,13 +17,12 @@ bench/skybench/run.sh --model holo4-27b                                      # H
 bench/skybench/run.sh --model holo4-35b --url http://127.0.0.1:8080/v1       # your own server
 ```
 
-It needs Google Chrome, `uv` and `.build/swiftc/release/HoverBench` (`scripts/build.sh`). The loop is the one of the
-[night bench](../night/night.py): the prompt, tools and guards of Hover, rewritten in Python. It runs with the settings
-of the app: reasoning at every step but the first (`HP_THINK=task`), and the text of earlier screens kept (`HP_MEMORY=ref`).
-Results and traces go to `bench/skybench/out/`.
+It needs Google Chrome, `uv` and the bridge of the [general bench](../general/README.md) (`bench/general/live.sh --build-only`).
+The decisions come from Hover's own code: its prompt, tools, reasoning, OCR and memory of earlier screens. Headless Chrome
+carries them out. Results, traces and the last screen go to `bench/skybench/out/`.
 
-Use it to compare models or settings with each other. It is not a score of Hover: the text of the screens comes from the page
-and not from OCR, and there is no real pointer, window or Safari.
+Use it to compare models or settings with each other. It is not a score of Hover: there is no real pointer, no Safari and no
+other window, the menus of the page open in place, and the guards the app runs around its clicks are not there.
 
 ## The real app
 

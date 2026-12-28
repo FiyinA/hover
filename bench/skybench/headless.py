@@ -1,12 +1,13 @@
-"""Hover on SkyBench, without a screen: the loop of the night bench (Hover's prompt, tools and guards) fills the form in
-headless Chrome, while SkyBench's own runner keeps the clock and grades what was saved.
+"""Hover on SkyBench, without a screen. The decisions come from Hover's own code (the bridge of bench/general: its prompt,
+tools, reasoning, OCR and memory); headless Chrome carries them out; SkyBench's runner keeps the clock and the grade.
 
-usage: headless.py --model holo4-27b [--url http://127.0.0.1:8080/v1] [--seeds 2,4,5] [--limit 600] [--out DIR]
+usage: headless.py --model holo4-27b [--url http://127.0.0.1:8080/v1] [--seeds 2,4,5] [--no-thinking] [--out DIR]
 """
 
 import argparse
+import base64
+import io
 import json
-import multiprocessing as mp
 import os
 import re
 import signal
@@ -15,49 +16,201 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import Image, ImageChops
+from playwright.sync_api import sync_playwright
+
 HERE = Path(__file__).resolve().parent
-ap = argparse.ArgumentParser()
-ap.add_argument("--model", required=True)
-ap.add_argument("--url", help="an OpenAI-compatible server; the H Models API without it")
-ap.add_argument("--seeds", default="2,4,5")
-ap.add_argument("--challenge", default="job-application")
-ap.add_argument("--limit", type=int, help="seconds, for practice only")
-ap.add_argument("--out", type=Path, default=HERE / "out")
-ap.add_argument("--skybench", type=Path, default=os.environ.get("SKYBENCH"), help="a checkout of SkyBench")
-opts = ap.parse_args()
-if not opts.skybench:
-    ap.error("--skybench or SKYBENCH: the path of a checkout of https://github.com/0xtigerclaw/skybench")
+ROOT = HERE.parents[1]
+W, H = 1280, 800
+KEYS = {
+    "return": "Enter",
+    "enter": "Enter",
+    "space": "Space",
+    "escape": "Escape",
+    "esc": "Escape",
+    "tab": "Tab",
+    "backspace": "Backspace",
+    "delete": "Delete",
+    "up": "ArrowUp",
+    "down": "ArrowDown",
+    "left": "ArrowLeft",
+    "right": "ArrowRight",
+    "home": "Home",
+    "end": "End",
+    "pageup": "PageUp",
+    "pagedown": "PageDown",
+    "cmd": "Meta",
+    "command": "Meta",
+    "ctrl": "Control",
+    "control": "Control",
+    "alt": "Alt",
+    "option": "Alt",
+    "shift": "Shift",
+}
+# Headless Chrome does not draw the menu of a <select>: its options open in place instead, as the menu would on a Mac.
+MENUS = """for (const kind of ['focusin', 'focusout', 'change']) document.addEventListener(kind, e => {
+  const s = e.target; if (s.tagName !== 'SELECT' || s.multiple) return;
+  s.size = kind === 'focusin' ? Math.min(8, s.options.length) : 1; if (kind === 'change') s.blur(); }, true)"""
+# What the app reads of the field in focus, through macOS.
+FIELD = """() => { const e = document.activeElement, kind = e?.type;
+  const text = e?.tagName === 'TEXTAREA' || (e?.tagName === 'INPUT' && ['text', 'search', 'email', 'tel', 'url', 'number'].includes(kind));
+  return { text, kind, one: e?.tagName === 'INPUT', protected: kind === 'password' || !!e?.disabled || !!e?.readOnly, value: e?.value ?? '',
+    label: e?.labels?.[0]?.textContent?.trim() || e?.getAttribute?.('aria-label') || e?.placeholder || '' }; }"""
 
-os.environ["HP_MODEL"] = opts.model
-if opts.url:
-    os.environ["HP_BASE_URL"] = opts.url
-# As in the app: it reasons at every step but the first, and keeps the text of the screens it left.
-os.environ.setdefault("HP_THINK", "task")
-os.environ.setdefault("HP_MEMORY", "ref")
-sys.path.insert(0, str(HERE.parent / "night"))
-import night  # noqa: E402
-from playwright.sync_api import sync_playwright  # noqa: E402
+
+class Hover:
+    """The bridge: one JSON line in, one decision out."""
+
+    def __init__(self, model, url):
+        env = {**os.environ, "HOLO_BENCH_MODEL": model, "HOLO_CREDENTIALS_DIR": str(ROOT)}
+        if url:
+            env |= {"HOLO_BENCH_OWN_SERVER": "1", "HOLO_BASE_URL": url}
+        bridge = ROOT / ".build/swiftc/debug/GeneralBench"
+        self.process = subprocess.Popen(
+            [bridge], cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        )
+
+    def ask(self, **line):
+        self.process.stdin.write(json.dumps(line) + "\n")
+        self.process.stdin.flush()
+        reply = json.loads(self.process.stdout.readline() or '{"error": "the bridge stopped"}')
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        return reply
+
+    def close(self):
+        self.process.stdin.close()
+        self.process.wait(10)
 
 
-def done(page, task, rec, ep, final=False):
+def press(page, keys):
+    page.keyboard.press("+".join(KEYS.get(k.strip().lower(), k.strip()) for k in str(keys).split("+")))
+
+
+def write(page, hover, a, pointed):
+    field, text = page.evaluate(FIELD), str(a.get("text", ""))
+    if not field["text"] and field["kind"] in ("date", "time", "month"):  # its parts take the keys one by one
+        page.keyboard.type(text)
+        return "OK"
+    mode = (
+        "append" if a.get("mode") == "append" else "replace" if field["one"] or a.get("mode") == "replace" else "insert"
+    )
+    probe = {
+        "text": text,
+        "mode": mode,
+        "label": field["label"],
+        "description": a.get("element", ""),
+        "pointed": pointed,
+    }
+    allowed = hover.ask(probe={**probe, "editable": field["text"], "protected": field["protected"]})
+    if not allowed["allowed"]:
+        return allowed["note"]
+    if mode == "replace":
+        page.evaluate("() => document.activeElement.select()")
+    elif mode == "append":
+        page.keyboard.press("End")
+    page.keyboard.type(text)
+    result = hover.ask(probe={**probe, "before": field["value"], "after": page.evaluate(FIELD)["value"], "same": True})
+    if a.get("submit") and result["allowed"]:
+        page.keyboard.press("Enter")
+    return result["note"]
+
+
+def act(page, hover, name, a):
+    def at(x="x", y="y"):
+        return min(W - 1, a[x] * W / 1000), min(H - 1, a[y] * H / 1000)
+
+    pointed = a.get("x") is not None and a.get("y") is not None
+    if name in ("click", "double_click", "right_click"):
+        held = KEYS.get(a.get("hold", ""))
+        if held:
+            page.keyboard.down(held)
+        page.mouse.click(
+            *at(), click_count=2 if name == "double_click" else 1, button="right" if name == "right_click" else "left"
+        )
+        if held:
+            page.keyboard.up(held)
+    elif name == "write":
+        if pointed:
+            page.mouse.click(*at())
+        return write(page, hover, a, pointed)
+    elif name == "hotkey":
+        press(page, a["keys"])
+    elif name == "press_keys":
+        for key in a["keys"][:12]:
+            press(page, key)
+    elif name in ("scroll", "scroll_to_end", "center"):
+        page.mouse.move(*(at() if pointed else (W / 2, H / 2)))
+        far = 20_000 if name == "scroll_to_end" else min(int(a.get("amount") or 5) * 100, int(0.8 * H))
+        if name == "center":
+            far = (a["y"] - 500) * H / 1000
+        far = -far if a.get("direction") in ("up", "left") else far
+        page.mouse.wheel(*((far, 0) if a.get("direction") in ("left", "right") else (0, far)))
+    elif name == "drag_and_drop":
+        page.mouse.move(*at("x1", "y1"))
+        page.mouse.down()
+        page.mouse.move(*at("x2", "y2"), steps=10)
+        page.mouse.up()
+    elif name in ("move_to", "point_at"):
+        page.mouse.move(*at())
+    elif name == "wait":
+        page.wait_for_timeout(min(5000, 1000 * float(a.get("seconds") or 1)))
+    else:
+        return f"{name} is not available on this page"
+    return "OK"
+
+
+def settled(page, limit=1.2):
+    """The screen once it no longer moves."""
+    last, end = page.screenshot(type="jpeg", quality=85), time.monotonic() + limit
+    while time.monotonic() < end:
+        page.wait_for_timeout(80)
+        now = page.screenshot(type="jpeg", quality=85)
+        a, b = (Image.open(io.BytesIO(shot)).convert("L").resize((160, 100)) for shot in (last, now))
+        last = now
+        if ImageChops.difference(a, b).getextrema()[1] < 12:
+            break
+    return last
+
+
+def over(page):
     """SkyBench covers the page once the draft is saved or the time is up."""
-    try:
-        rec["success"] = page.evaluate("() => document.documentElement.innerText.includes('Run finished')")
-    except Exception:
-        return False
-    return rec["success"]
+    return page.evaluate("() => document.documentElement.innerText.includes('Run finished')")
 
 
-night.done = done
+def task(page, hover, prompt, thinking, turns=60):
+    """One request, up to its answer or the end of the run. Returns its rounds."""
+    page.wait_for_function("() => !document.body.inert")
+    rounds, outputs, request = [], [], prompt
+    while len(rounds) < turns and not over(page):
+        shot = settled(page)
+        title = page.title()
+        line = {"image": base64.b64encode(shot).decode(), "title": title, "outputs": outputs, "turns": turns}
+        line |= {"context": f"Frontmost app: Google Chrome (window: {title})", "thinking": thinking, "evidence": True}
+        start = time.monotonic()
+        decision = hover.ask(**line, **({"request": request} if request else {}))
+        request, outputs = None, []
+        rounds.append({**decision, "outputs": outputs, "wallMs": round((time.monotonic() - start) * 1000)})
+        if not decision["actions"]:
+            rounds[-1]["error"] = "no action"
+            break
+        for action in decision["actions"]:
+            if action["name"] == "answer":
+                return rounds
+            try:
+                outputs.append(action.get("invalid") or act(page, hover, action["name"], action["args"]))
+            except Exception as error:
+                outputs.append(f"Not done: {str(error)[:120]}")
+    return rounds
 
 
 def version():
-    script = (HERE.parents[1] / "scripts/build.sh").read_text()
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=HERE, capture_output=True, text=True).stdout
+    script = (ROOT / "scripts/build.sh").read_text()
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout
     return re.search(r"CFBundleShortVersionString</key><string>([\d.]+)", script)[1] + "+" + commit.strip()
 
 
-def attempt(seed):
+def attempt(seed, opts):
     info = json.loads((opts.skybench / "challenges" / opts.challenge / "challenge.json").read_text())
     limit = opts.limit or info["limit_seconds"]
     where = ["--where", "offline", "--billing", "local"] if opts.url else ["--where", "cloud", "--billing", "api"]
@@ -76,26 +229,54 @@ def attempt(seed):
     ]
     runner = subprocess.Popen(command, cwd=opts.skybench, stdout=subprocess.PIPE, text=True)
     url = next(m[1] for line in runner.stdout if (m := re.search(r"Page: (\S+)", line)))
-    task = {"id": f"skybench/{seed}", "kind": "page", "url": url, "instruction": info["prompt"], "timeout": limit}
+    hover, rounds, error = Hover(opts.model, opts.url), [], ""
     with sync_playwright() as pw:
-        rec = night.run(pw, task, 0, {}, 0, mp.Value("i", 1000))
-    time.sleep(1.5)
+        browser = pw.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page(viewport={"width": W, "height": H}, locale="en-US")
+        page.add_init_script(MENUS)
+        page.goto(url)
+        try:
+            rounds = task(page, hover, info["prompt"], opts.thinking)
+        except Exception as failure:
+            error = str(failure)[:200]
+        page.wait_for_timeout(1500)
+        page.screenshot(path=opts.out / f"end-{seed}.jpg", type="jpeg")
+        browser.close()
+    hover.close()
     if runner.poll() is None:  # Hover stopped without saving
         runner.send_signal(signal.SIGINT)
     text = runner.communicate()[0]
-    rec["graded"] = text
-    name = f"trace-{opts.model.replace('/', '_')}-{seed}-{int(time.time())}.json"
-    (opts.out / name).write_text(json.dumps(rec, indent=1, default=str))
-    steps = sorted(rec["decision_ms"]) or [0]
+    trace = {
+        "model": opts.model,
+        "seed": seed,
+        "thinking": opts.thinking,
+        "error": error,
+        "rounds": rounds,
+        "graded": text,
+    }
+    (opts.out / f"trace-{seed}.json").write_text(json.dumps(trace, indent=1))
     verdict = re.search(r"(PASS|FAIL) .*", text)
+    times = sorted(r["ms"] for r in rounds) or [0]
     wrong = ", ".join(re.findall(r"wrong (\w+)", text)) or "none"
     print(
-        f"seed {seed}: {verdict[0] if verdict else text} · {len(rec['decision_ms'])} steps, median {steps[len(steps) // 2]} ms"
-        f" · wrong: {wrong}" + (f" · {rec['error']}" if rec["error"] else ""),
-        flush=True,
+        f"seed {seed}: {verdict[0] if verdict else text} · {len(rounds)} steps, median {times[len(times) // 2]} ms · wrong: {wrong} {error}"
     )
 
 
-opts.out.mkdir(parents=True, exist_ok=True)
-for seed in opts.seeds.split(","):
-    attempt(seed)
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--url", help="an OpenAI-compatible server; the H Models API without it")
+    ap.add_argument("--seeds", default="2,4,5")
+    ap.add_argument("--challenge", default="job-application")
+    ap.add_argument("--no-thinking", dest="thinking", action="store_false")
+    ap.add_argument("--limit", type=int, help="seconds, for practice only")
+    ap.add_argument("--out", type=Path, default=HERE / "out")
+    ap.add_argument("--skybench", type=Path, default=os.environ.get("SKYBENCH"), help="a checkout of SkyBench")
+    options = ap.parse_args()
+    if not options.skybench:
+        ap.error("--skybench or SKYBENCH: the path of a checkout of https://github.com/0xtigerclaw/skybench")
+    options.out.mkdir(parents=True, exist_ok=True)
+    for number in options.seeds.split(","):
+        attempt(number, options)
+        sys.stdout.flush()
