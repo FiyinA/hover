@@ -712,7 +712,8 @@ import ImageIO
 
     // MARK: asides: questions answered beside the task
 
-    public enum Aside: Sendable { case partial(String), answer(question: String, String), leftAlone(LeftAlone), failed }
+    /// `dropped`: the task stopped first, and the rest of the answer will not come.
+    public enum Aside: Sendable { case partial(String), answer(question: String, String), leftAlone(LeftAlone), failed, dropped }
     /// The answer to a question asked during a task, as it is written. The task's own phases go on.
     public var onAside: ((Aside) -> Void)?
     private var asideTask: Task<Void, Never>?
@@ -807,7 +808,8 @@ import ImageIO
     }
 
     private func dropAsides() {
-        asideTask?.cancel(); asideTask = nil
+        if let asideTask { asideTask.cancel(); onAside?(.dropped) }
+        asideTask = nil
         asides.removeAll()
     }
 
