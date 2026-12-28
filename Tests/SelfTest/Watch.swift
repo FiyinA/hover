@@ -196,5 +196,7 @@ struct Scene {
     _ = pass(page(true), 4)
     check(eye.changed && eye.read(["Done"]), "a word too small to be seen as a change is still read")
     eye = Watch.Eye(gone)
-    check(!eye.read(["Loading 3 of 5"]) && !eye.read([]) && eye.read(["Ready"]), "a text that is gone is looked for twice")
+    check(!eye.read(["Loading 3 of 5"]) && !eye.read([]) && eye.read(["Ready"]) && eye.shown, "a text that is gone is looked for twice")
+    eye = Watch.Eye(gone)
+    check(!eye.read(["Downloading"]) && eye.read(["Downloading"]) && !eye.shown, "one that was never there is not said to be gone")
 }

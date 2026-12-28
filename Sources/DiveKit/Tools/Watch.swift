@@ -204,6 +204,9 @@ struct Watch: Equatable {
             }
         }
 
+        /// The text was read at least once. One that never was cannot be said to have gone.
+        private(set) var shown = false
+
         /// Twice in a row: a text can be misread once, or be hidden for a moment.
         mutating func read(_ lines: [String]) -> Bool {
             readAt = seenAt
@@ -211,7 +214,9 @@ struct Watch: Equatable {
             if words == nil, !now.isEmpty { words = now }
             // More than a few words are a page or a log, where new ones always come.
             if let words { otherWords = now.count <= 12 && !now.isEmpty && now.isDisjoint(with: words) }
-            met = Watch.holds(watch.text, lines) == (watch.until == .text) ? met + 1 : 0
+            let held = Watch.holds(watch.text, lines)
+            shown = shown || held
+            met = held == (watch.until == .text) ? met + 1 : 0
             changed = met == 1  // the second reading is of the same picture, or the next one
             return met >= (watch.until == .text ? 1 : 2)
         }

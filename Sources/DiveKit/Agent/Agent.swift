@@ -3099,7 +3099,9 @@ import ImageIO
                 {
                     readAt = now
                     if eye.read(await lines(jpeg, in: picture == nil ? watch.zone : window?.zone ?? watch.zone)) {
-                        let said = "“\(watch.text.prefix(80))” " + (watch.until == .text ? "is on the screen" : "is gone") + " (after \(spent()))."
+                        let unread = "could not be read there: it is gone already, or written otherwise"
+                        let now = watch.until == .text ? "is on the screen" : eye.shown ? "is gone" : unread
+                        let said = "“\(watch.text.prefix(80))” \(now) (after \(spent()))."
                         return (await told(said), true)
                     }
                 }
