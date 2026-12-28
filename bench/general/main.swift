@@ -130,8 +130,8 @@ func checkField(_ probe: Object) throws -> Object {
         let screen = [input["context"] as? String ?? "Frontmost app: Browser", address].compactMap { $0 }.joined(separator: "\n")
         // record (Hover's default, `historyRecord`), drop (no record), or full: no rounds dropped, to measure what
         // dropping costs.
-        let mode = input["history"] as? String ?? "record"
-        if mode != "full" { WorkingMemory.boundHistory(&history, after: 1, record: mode == "record") }
+        let mode = input["history"] as? String ?? "record", own = HoloClient.isSelfHosted
+        if mode != "full" { WorkingMemory.boundHistory(&history, after: 1, whole: own, record: mode == "record") }
         history = Agent.observing(
             jpeg, text: ScreenText(jpeg), context: screen, in: history, after: 1, keep: Agent.Settings().images)
         step += 1
@@ -141,9 +141,9 @@ func checkField(_ probe: Object) throws -> Object {
             ? evidence.notice(
                 request: request, correction: correction, step: step,
                 limit: input["turns"] as? Int ?? 10) : nil
-        // inline: as to H's servers. cache: as to the user's own server.
+        // inline: as to H's servers. cache: as to the user's own server. A driver that names neither gets what the app sends to the one in use.
         var context = TaskEvidence.applying(notice, to: history)
-        if input["images"] as? String == "cache" { context = steady.next(context) }
+        if input["images"] as? String ?? (own ? "cache" : "inline") == "cache" { context = steady.next(context) }
         let schemas = HoloTools.schemas(for: request + inFront)
         let tools = enabled ? TaskEvidence.tools(schemas) : schemas
         // As the app does by default ("task"): no reasoning on the first step, then at every one, at the server's temperature.
