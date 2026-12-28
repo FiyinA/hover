@@ -3040,9 +3040,20 @@ import ImageIO
             let s = ProcessInfo.processInfo.systemUptime - started
             return s < 90 ? "\(Int(s.rounded())) s" : String(format: "%.1f min", s / 60)
         }
-        // Nobody touches the Mac while it waits: its display would go to sleep, and the screen lock.
-        let awake = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Hover watches a window")
-        defer { ProcessInfo.processInfo.endActivity(awake) }
+        #if !os(Windows)
+            // Nobody touches the Mac while it waits: its display would go to sleep, and the screen lock.
+            let awake = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Hover watches a window")
+            defer { ProcessInfo.processInfo.endActivity(awake) }
+        #endif
+        /// Apps do not draw for a display that is off: a picture that stays the same would pass for an end.
+        func dark() -> Bool {
+            #if os(Windows)
+                return false
+            #else
+                return CGDisplayIsAsleep(screen.displayID) != 0
+            #endif
+        }
         var eye = Watch.Eye(watch), readAt = 0.0, picture: CGImage?, blind = false
         func lines(_ jpeg: Data, in zone: CGRect) async -> [String] {
             let zone = zone.insetBy(dx: -5, dy: -5)
@@ -3071,8 +3082,8 @@ import ImageIO
             // The user's hand in the watched app is not the zone's own doing.
             let front = observationPID == app
             var pixels: Pixels?
-            if front && executor.pause.paused || CGDisplayIsAsleep(screen.displayID) != 0 || BackgroundTarget.screenLocked() {
-                // Not now. Apps do not draw for a display that is off: a picture that stays the same would pass for an end.
+            if front && executor.pause.paused || dark() || BackgroundTarget.screenLocked() {
+                // Not now.
             } else if let window, !(front && watch.anywhere) {
                 switch await window.look() {
                 case .seen(let image): (picture, pixels) = (image, Pixels(image, zone: window.zone))
