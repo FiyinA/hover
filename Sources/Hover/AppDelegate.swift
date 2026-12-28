@@ -550,6 +550,8 @@ import DiveKit
             question = ReplyPolicy.asksBack(answer)
             // The open list already shows an answer.
             if orb.listed, !question { answerBubble.dismiss() } else { answerBubble.update(answer, final: true, stays: question) }
+            // Closed while it was being written: no question is on screen, and nothing would ever say that it is written.
+            if question, answerBubble.isFree { question = false }
             taskStartedAt = nil
             if live { orb.say(nil); orb.state = .done; orb.ink = .iris }
             // A typed request: the field opens once the question is written, and the sphere waits until then.
