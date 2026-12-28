@@ -67,7 +67,14 @@ import Foundation
     for word in ["Cancela", "Annulla", "Annuleer", "Anuluj", "Avbryt", "Keskeytä", "إلغاء"] {
         check(LocalIntent.isStop(word) && !LocalIntent.isStop(word, soFar: true), "“\(word)” stops once they have finished: “\(word) …” may be a request")
     }
-    for text in ["non", "arrête la musique", "stop clicking everywhere", "para mañana, reserva una mesa", "はい"] {
+    for text in [
+        "Stop, stop, stop!", "Stop please", "No, stop!", "ok stop", "Stop now", "Stop everything", "Arrête, s'il te plaît", "Non, arrête", "Arrêtez !",
+        "arrête arrête",
+    ] { check(LocalIntent.isStop(text), "“\(text)” stops") }
+    for text in [
+        "no", "ok", "please", "cancel the meeting now", "no, stop the timer", "stop by the store please", "non", "arrête la musique",
+        "stop clicking everywhere", "para mañana, reserva una mesa", "はい",
+    ] {
         check(!LocalIntent.isStop(text), "“\(text)” is no stop word")
     }
 
@@ -125,6 +132,12 @@ import Foundation
     check(
         LocalIntent.match("Ouvre Safari et cherche la météo") == nil && LocalIntent.match("Ouvre le dernier mail de Léa") == nil,
         "more than an app goes to Holo")
+    for text in ["Lance le calculator", "Démarre la music", "Peux-tu lancer la music ?", "Starte die Music", "Avvia la music", "Starta music"] {
+        check(LocalIntent.match(text) == nil, "“\(text)” may be about more than an app")
+    }
+    for text in ["Lance Calculator", "Démarre l'app calculator", "Starte Calculator", "Ouvre le calculator"] {
+        check(LocalIntent.match(text) != nil, "“\(text)” opens the app at once")
+    }
     func tools(_ request: String) -> Set<String> {
         Set(HoloTools.schemas(for: request).compactMap { ($0["function"] as? [String: Any])?["name"] as? String })
     }
@@ -195,7 +208,7 @@ import Foundation
     check(
         [
             HumanCheck.tooLong, HumanCheck.tooMany, Agent.languageUnanswered, Agent.unconfirmed("", stopped: true, warning: nil),
-            Agent.describe(URLError(.timedOut)),
+            Agent.describe(URLError(.timedOut)), "goes on when you let go · Esc twice stops", "I couldn't answer that just now.",
         ]
         .allSatisfy { Phrases.inFrench($0) != $0 }, "every sentence of the task has its French")
     Phrases.follow("Open the calendar")

@@ -94,6 +94,18 @@ said = await write("A1", [["Name", "Score"], ["a", 2], ["b", 3], ["c", 1]])
 let sorted = await call("sort_table", ["column": "B", "order": "descending"])
 text = await read("A1:B4")
 check(sorted.error == nil && text.contains("\n1\tName\tScore\n2\tb\t3\n3\ta\t2\n4\tc\t1"), "sort: \(sorted.error ?? "") \(text)")
+// The same under a title: refused, then sorted from the row of its header.
+new()
+said = await write("A1", [["Results"]])
+said = await write("A3", [["Name", "Score"], ["a", 2], ["b", 3], ["c", 1]])
+let blind = await call("sort_table", ["column": "B", "order": "descending"])
+text = await read("A1:B6")
+check(blind.error?.contains("header_row") == true && text.contains("\n4\ta\t2\n5\tb\t3\n6\tc\t1"), "a title above, nothing sorted: \(blind) \(text)")
+let under = await call("sort_table", ["column": "B", "order": "descending", "header_row": 3])
+text = await read("A1:B6")
+check(
+    under.error == nil && text.contains("\n1\tResults") && text.contains("\n3\tName\tScore\n4\tb\t3\n5\ta\t2\n6\tc\t1"),
+    "sorted under a title: \(under.error ?? "") \(text)")
 let clock = Date()
 said = await write("A30", (0..<100).map { [$0, $0 * 2, "x\($0)"] })
 check(!said.contains("changed some"), String(format: "300 cells past the end in %.1f s: ", Date().timeIntervalSince(clock)) + said.prefix(80))

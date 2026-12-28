@@ -53,4 +53,23 @@ import Foundation
     check(!both.early && both.ms < 800, "also beside a playing video, without waiting for the video (\(both.ms) ms)")
     let quiet = await run(sustained: true, fading: 0, playing: true)
     check(quiet.ms < 300, "a video alone does not hold the next step (\(quiet.ms) ms)")
+
+    // The microphone can stay on all day: the capture stops once nothing needs it, and a word counts again from zero.
+    func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
+    var working = true, stops = 0
+    let rest = StreamRest(after: 0.3)
+    rest.wait(while: { working }, then: { stops += 1 })
+    await wait(0.7)
+    check(stops == 0, "the capture goes on while a task runs")
+    working = false
+    await wait(0.7)
+    check(stops == 1, "it stops once the task is over: \(stops)")
+    for _ in 0..<4 {
+        rest.wait(while: { working }, then: { stops += 1 })
+        await wait(0.1)
+    }
+    check(stops == 1, "not while the user goes on speaking: \(stops)")
+    rest.cancel()
+    await wait(0.4)
+    check(stops == 1, "nor after the session: \(stops)")
 }

@@ -32,8 +32,14 @@ public enum Credentials {
 
     static func key(_ names: [String], searchFrom start: URL) -> String? {
         for n in names { if let v = Vault.get(n) { return v } }
-        let env = ProcessInfo.processInfo.environment
-        for n in names { if let v = env[n], !v.isEmpty { return v } }
+        for values in places(searchFrom: start) {
+            for n in names { if let v = values[n], !v.isEmpty { return v } }
+        }
+        return nil
+    }
+
+    /// The environment, then each file, in the order they count.
+    static func places(searchFrom start: URL = Bundle.main.bundleURL) -> [[String: String]] {
         var files: [URL] = []
         if let path = Preferences.credentialsFile {
             files.append(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -51,11 +57,7 @@ public enum Credentials {
             }
             dir = dir.deletingLastPathComponent()
         }
-        for file in files {
-            let values = read(file)
-            for n in names { if let v = values[n], !v.isEmpty { return v } }
-        }
-        return nil
+        return [ProcessInfo.processInfo.environment] + files.map(read)
     }
 
     public static func read(_ url: URL) -> [String: String] {

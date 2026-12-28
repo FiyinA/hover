@@ -75,10 +75,19 @@ enum AXRead {
     static func string(_ ref: AXUIElement, _ key: String) -> String {
         (attr(ref, key) as? String) ?? ""
     }
-    static func rect(_ ref: AXUIElement) -> CGRect? {
-        guard let pos = attr(ref, kAXPositionAttribute), let sz = attr(ref, kAXSizeAttribute),
-            CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(sz) == AXValueGetTypeID()
+    /// Several attributes in one round trip to the app: the trips are what takes time. One without a value holds an error, not
+    /// always the one it gives alone.
+    static func attrs(_ ref: AXUIElement, _ keys: [String]) -> [Any]? {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(ref, keys as CFArray, [], &values) == .success, let list = values as? [Any], list.count == keys.count
         else { return nil }
+        return list
+    }
+    static func rect(_ ref: AXUIElement) -> CGRect? {
+        attrs(ref, [kAXPositionAttribute, kAXSizeAttribute]).flatMap { rect($0[0] as CFTypeRef, $0[1] as CFTypeRef) }
+    }
+    private static func rect(_ pos: CFTypeRef, _ sz: CFTypeRef) -> CGRect? {
+        guard CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(sz) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero, size = CGSize.zero
         guard AXValueGetValue(pos as! AXValue, .cgPoint, &point), AXValueGetValue(sz as! AXValue, .cgSize, &size),
             point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite,
@@ -95,25 +104,25 @@ enum AXRead {
         value as? Bool ?? [.attributeUnsupported, .noValue].contains(answer)
     }
     static func read(_ ref: AXUIElement, forBackground: Bool = false) -> ControlIdentity? {
-        AXUIElementSetMessagingTimeout(ref, 0.045)
-        guard let owner = pid(ref), let frame = rect(ref) else { return nil }
-        let role = string(ref, kAXRoleAttribute)
+        AXUIElementSetMessagingTimeout(ref, AXTarget.timeout)
+        let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
+        let keys = [kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXIdentifierAttribute]
+        guard let owner = pid(ref), let list = attrs(ref, keys + names), let frame = rect(list[2] as CFTypeRef, list[3] as CFTypeRef) else { return nil }
+        func string(_ i: Int) -> String { list[i] as? String ?? "" }
+        let role = string(0), subrole = string(1)
         guard !role.isEmpty else { return nil }
-        let subrole = string(ref, kAXSubroleAttribute)
         let sensitive = (role + subrole).lowercased()
         let secure = sensitive.contains("secure") || sensitive.contains("password")
-        var label = ""
-        if !secure {
-            for attrName in [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute] {
-                label = string(ref, attrName).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !label.isEmpty { break }
-            }
+        let label = (keys.count..<list.count).lazy.map { string($0).trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
+        var on = list[4] as? Bool
+        if on == nil {
+            // Alone, it says why it has no value.
+            var value: CFTypeRef?
+            on = enabled(AXUIElementCopyAttributeValue(ref, kAXEnabledAttribute as CFString, &value), value)
         }
-        var on: CFTypeRef?
-        let enabled = enabled(AXUIElementCopyAttributeValue(ref, kAXEnabledAttribute as CFString, &on), on)
         var control = ControlIdentity(
-            pid: owner, role: role, label: label, frame: frame,
-            identifier: string(ref, kAXIdentifierAttribute), subrole: subrole, enabled: enabled)
+            pid: owner, role: role, label: secure ? "" : label, frame: frame,
+            identifier: string(5), subrole: subrole, enabled: on ?? false)
         guard !secure else { return control }
         if control.isToggle {
             control.state = (attr(ref, kAXValueAttribute) as? NSNumber)?.stringValue

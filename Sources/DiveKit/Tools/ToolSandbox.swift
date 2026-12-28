@@ -98,8 +98,11 @@ public enum ToolSandbox {
         }
     #endif
 
+    /// An object written by Holo or by its code. "-1e400" is read as an infinite number, and writing one as JSON crashes: nil then.
     static func object(_ line: String) -> [String: Any]? {
-        (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], JSONSerialization.isValidJSONObject(object)
+        else { return nil }
+        return object
     }
 
     static func json(_ value: Any) -> String {
@@ -187,7 +190,7 @@ public enum ToolSandbox {
                 continue
             }
             if let error = message["error"] as? String {
-                let line = (message["line"] as? Int).map { " (line \(max(1, $0 - 2)) of the code)" } ?? ""
+                let line = (message["line"] as? Int).map { " (line \(max(3, $0) - 2) of the code)" } ?? ""
                 throw InputError(String(error.prefix(600)) + line)
             }
             if message["nothing"] != nil { throw InputError("The code returned nothing: end it with return.") }

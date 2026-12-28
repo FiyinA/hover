@@ -121,7 +121,12 @@ enum Spreadsheet {
             q["column"] = column
             q["descending"] = order == "descending"
             q["header"] = args["has_header"] as? Bool ?? true
-            q["row"] = 1
+            if let given = args["header_row"], !(given is NSNull) {
+                guard let row = (given as? NSNumber)?.intValue ?? (given as? String).flatMap(Int.init), (1...maxRows).contains(row) else {
+                    throw InputError("header_row is the number of a row, e.g. 4.")
+                }
+                q["row"] = row
+            }
         default: throw InputError("Unknown tool \(name).")
         }
         return q
@@ -149,6 +154,9 @@ enum Spreadsheet {
         switch error {
         case "empty": return "No spreadsheet is open in \(app), or this sheet has no table."
         case "changed": return "The spreadsheet changed meanwhile: nothing was written. Call read_table again."
+        case let e where e.hasPrefix("header:"):
+            return "Nothing was sorted: \(e.dropFirst(7)) does not look like the whole table. Call read_table, then sort_table again with header_row, "
+                + "the row its header is on (its first row if it has none)."
         case let e where e.hasPrefix("table:"): return "No table has that name. This sheet has: \(e.dropFirst(6))."
         default: return "\(app) refused: \(error.prefix(200))"
         }

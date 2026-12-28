@@ -264,3 +264,25 @@ public final class ScreenStream: NSObject, SCStreamOutput, SCStreamDelegate, @un
         return frame()
     }
 }
+
+/// When the capture of a voice session stops: nobody needed it for a while.
+@MainActor final class StreamRest {
+    private let after: TimeInterval
+    private var countdown: Task<Void, Never>?
+
+    init(after: TimeInterval = 30) { self.after = after }
+
+    /// Counts again from now. `end` runs once, at the first count that finds it no longer `needed`.
+    func wait(while needed: @escaping @MainActor () -> Bool, then end: @escaping @MainActor () -> Void) {
+        countdown?.cancel()
+        countdown = Task { [after] in
+            repeat {
+                try? await Task.sleep(nanoseconds: UInt64(after * 1e9))
+                guard !Task.isCancelled else { return }
+            } while needed()
+            end()
+        }
+    }
+
+    func cancel() { countdown?.cancel(); countdown = nil }
+}
