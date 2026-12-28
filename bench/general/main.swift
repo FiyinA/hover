@@ -81,11 +81,13 @@ func checkField(_ probe: Object) throws -> Object {
     init() throws {
         let env = ProcessInfo.processInfo.environment
         let path = env["HOLO_CREDENTIALS_DIR"] ?? FileManager.default.currentDirectoryPath
-        guard !HoloClient.isSelfHosted,
-            let key = Credentials.holoKey(searchFrom: URL(fileURLWithPath: path, isDirectory: true))
-        else { throw Failure("Expected configured Holo credentials") }
+        // A server of one's own has to be asked for: a HOLO_BASE_URL left in a file does not change what a run measures.
+        let own = env["HOLO_BENCH_OWN_SERVER"] == "1"
+        guard own == HoloClient.isSelfHosted else { throw Failure("HOLO_BASE_URL and HOLO_BENCH_OWN_SERVER go together") }
+        let key = own ? "none" : Credentials.holoKey(searchFrom: URL(fileURLWithPath: path, isDirectory: true))
+        guard let key else { throw Failure("Expected configured Holo credentials") }
         model = env["HOLO_BENCH_MODEL"] ?? "holo4-27b"
-        pool = ModelPool([model], limit: 24)
+        pool = ModelPool([model], limit: own ? 100_000 : 24)
         client = HoloClient(apiKey: key)
     }
 

@@ -61,7 +61,8 @@ Only `./live.sh` without `--check-tools` or `--build-only` requests new decision
 This sends task text, synthetic screenshots and tool feedback to the configured Holo
 EU service and can incur charges. Use Hover's usual credentials, or set
 `HOLO_CREDENTIALS_DIR` to the directory containing the existing credentials file.
-`HOLO_BENCH_MODEL` defaults to `holo4-27b`. Temperature is zero. Live runs are serial.
+`HOLO_BENCH_MODEL` defaults to `holo4-27b`.
+For your own server, set `HOLO_BASE_URL` to its address and `HOLO_BENCH_OWN_SERVER=1`: H's key is then not read. Temperature is zero. Live runs are serial.
 
 ```sh
 # Ten development tasks, up to 80 model requests by default
