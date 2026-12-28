@@ -3872,10 +3872,11 @@ import ImageIO
         await attempt(call, request: request, reading: reading, frame: frame, log: log, reportRefused: reportRefused).told
     }
 
-    /// `ran`: false when the action was refused, held or failed.
+    /// `ran`: false when the action was refused, held or failed. `sameRequest`: the next step of a request, which keeps
+    /// what the user agreed to.
     func attempt(
         _ call: HoloClient.ToolCall, request: String, reading: RequestReading = .unread, frame: Frame, log: TaskLog? = nil,
-        reportRefused: Bool = false
+        reportRefused: Bool = false, sameRequest: Bool = false
     ) async -> (told: String?, ran: Bool) {
         self.log = log
         var turn = StepTurn()
@@ -3888,7 +3889,7 @@ import ImageIO
             run.finalAction.reportRefused()
         }
         run.looksOnly = LookOnly.asks(request)
-        guardrail.begin()
+        if !sameRequest { guardrail.begin() }
         let context = StepContext(
             client: connect("self-test"), frame: frame, frontAtLook: nil, text: screenText(frame.jpeg))
         if await ownTool(call, frame: frame, &run, &turn) == nil {

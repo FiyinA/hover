@@ -391,6 +391,24 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     repainted.again = { seen.count > 1 ? seen.removeFirst() : seen[0] }
     let gone = await guardrail().weigh(click(.send), repainted)
     check(gone == .held(ActionGate.moved), "another picture at the target: nothing is done: \(gone)")
+    // A drag to the Trash: the list moved by one line under the file, the Trash did not.
+    let shifted = NSImage(size: NSSize(width: 40, height: 25), flipped: false) {
+        NSColor.white.setFill(); $0.fill()
+        NSColor.black.setFill(); NSRect(x: 0, y: 0, width: 20, height: 25).fill()
+        return true
+    }
+    let replaced = Frame(
+        jpeg: shifted.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))!.representation(using: .jpeg, properties: [:])!, pixelSize: frame.pixelSize,
+        bounds: frame.bounds, displayID: 1)
+    for (after, wanted) in [(frame, ActionGuard.Outcome.agreed), (replaced, .held(ActionGate.moved))] {
+        g = guardrail()
+        g.labels = { $0.x > 800 ? ["Trash"] : [] }
+        seen = [frame, after]
+        let dropped = await g.weigh(await g.read("drag_and_drop", lines: ["drag 200,500 950,500"], frame: frame), repainted)
+        check(dropped == wanted, "a drag to the Trash, the file \(after.jpeg == frame.jpeg ? "still there" : "replaced"): \(dropped)")
+    }
+    let doubtful = await g.read("run", lines: ["click 500,500", "url https://example.com"], args: ["element": "Delete"], frame: frame)
+    check(doubtful.reading != .free, "a click in doubt stays so before a harmless address: \(doubtful.reading)")
     // A real user, and no picture of the screen after their yes.
     g = ActionGuard()
     g.asks.onChange = { [asks = g.asks] question in if question != nil { Task { asks.answer(true) } } }
@@ -466,6 +484,26 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
                 ran == (yes == true) && sent.isEmpty == (yes != true) && questions == (yes == nil ? 0 : 1),
                 "\(name) \(arguments), answer \(yes.map { $0 ? "yes" : "no" } ?? "nobody"): \(questions) questions, sent \(sent), told \(told ?? "")")
         }
+    }
+    // After an agreed deletion, a click that nobody weighs ends what the yes was for: a window that opens now is another matter.
+    for plain in [false, true] {
+        let agent = agent(.unknown, window: "Finder")
+        var questions = 0
+        agent.executor.standIn = { _ in }
+        agent.asks.standIn = { _ in
+            questions += 1; return true
+        }
+        func click(_ element: String, with tool: String = "click") async {
+            let call = HoloClient.ToolCall(id: "1", name: tool, arguments: #"{"element": "\#(element)", "x": 500, "y": 500}"#)
+            _ = await agent.attempt(call, request: "do it", frame: screen, sameRequest: true)
+        }
+        await click("Delete button")
+        if plain { await click("Photo of a lake", with: "right_click") }
+        let confirm = ActionGuard.Action(
+            tool: "click", deed: .click("Delete"), reading: .asks(.delete), verdict: .init(effect: .delete, question: ""), inDialog: { true })
+        let scene = ActionGuard.Scene(request: "do it", app: "Finder", frame: screen)
+        _ = await agent.guardrail.weigh(confirm, scene)
+        check(questions == (plain ? 2 : 1), "“Are you sure?” \(plain ? "after another click" : "right after the yes"): \(questions) questions")
     }
     // The hand that goes to "Yes" and clicks it is the user's, and does not cancel what they agreed to.
     let reached = InputDriver.reached

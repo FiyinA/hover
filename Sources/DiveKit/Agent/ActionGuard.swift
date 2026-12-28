@@ -86,6 +86,7 @@ import ApplicationServices
         let element = args["element"] as? String ?? ""
         for (index, line) in lines.enumerated() {
             guard case .success(let command)? = CommandParser.parse(line) else { continue }
+            let before = action
             switch command {
             case .url(let address):
                 action = Action(tool: tool, deed: .open(address), reading: ActionGate.address(address))
@@ -116,6 +117,8 @@ import ApplicationServices
             default: continue
             }
             if case .asks = action.reading { return action }
+            // What was in doubt stays so when the next line is harmless.
+            if action.reading == .free, before.reading != .free { action = before }
         }
         return action
     }
