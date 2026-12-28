@@ -59,4 +59,10 @@ jobs:
           scripts/windows/deps.ps1
           swift build --product SelfTest
           if ($LASTEXITCODE) { exit 1 }
+          # Beside it, as in the app (build.ps1): the voice library, and the program of the tools with all it needs inside.
+          Copy-Item .windows-deps/bin-x64/onnxruntime.dll .build/debug
+          $source = "Sources/Windows/HoverSandbox"
+          clang -O2 -fms-runtime-lib=static -D_CRT_SECURE_NO_WARNINGS "-I$source/include" "-I$source" "$source/main.c" "$source/quickjs.c" `
+            -o .build/debug/HoverSandbox.exe -ladvapi32 -lws2_32
+          if ($LASTEXITCODE) { exit 1 }
           .build/debug/SelfTest.exe
