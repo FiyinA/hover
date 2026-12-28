@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -33,7 +34,6 @@ RTB = (
     Path(os.environ["RTB"]) if os.environ.get("RTB") else None
 )  # a checkout of Realtime-Bench; without it, no rtweb and game tasks
 GAMES = ["gomoku", "gh_evolve"] if RTB else []
-KEY = [l.split("=", 1)[1].strip() for l in open(HERE.parents[1] / ".env.holo") if l.startswith("HOLO_API_KEY=")][0]
 PROMPT = json.load(open(HERE / "hover-prompt.json"))
 W, H = map(int, os.environ.get("HP_SCREEN", "1280x800").split("x"))  # the page, e.g. 2560x1440
 MODEL = os.environ.get("MODEL", "holo4-27b")
@@ -41,6 +41,18 @@ MODEL = os.environ.get("HP_MODEL", MODEL)
 API_URL = (
     os.environ.get("HP_BASE_URL", "https://api.eu.hcompany.ai/v1").rstrip("/") + "/chat/completions"
 )  # like Hover: the EU region
+
+
+def server_key(url):
+    """The H key goes to H's servers only, like in the app. Another server gets HOLO_BASE_KEY."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host != "hcompany.ai" and not host.endswith(".hcompany.ai"):
+        return os.environ.get("HOLO_BASE_KEY", "none")
+    lines = open(HERE.parents[1] / ".env.holo")
+    return [l.split("=", 1)[1].strip() for l in lines if l.startswith("HOLO_API_KEY=")][0]
+
+
+KEY = server_key(API_URL)
 SHOT_W = int(os.environ.get("HP_WIDTH", "1920"))  # largest screenshot width sent (Hover: 1920)
 KEEP = int(os.environ.get("HP_KEEP", "2"))  # earlier screenshots kept, downscaled
 COMPACT = int(os.environ.get("HP_COMPACT", "0"))  # keep this many recent steps verbatim, summarise older (0: off)
