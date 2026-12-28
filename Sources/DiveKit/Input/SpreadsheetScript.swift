@@ -173,7 +173,9 @@ enum SpreadsheetScript {
                     // Excel's region stops at an empty row, and takes in a title right above the table.
                     const row = q.row || 1, key = one(letters(q.column) + row), around = ends(key.currentRegion), end = around[around.length - 1];
                     const b = [row, around[0][1], end[0], end[1]];
-                    if (b[2] <= row || (!q.row && b[2] < rows)) throw new Error('header:' + name(b));
+                    // What is further down in the same columns may be the table, and this a block above it.
+                    const more = () => Object.keys(look([b[2] + 1, b[1], Math.min(rows, b[2] + 200), b[3]])).length;
+                    if (b[2] <= row || (!q.row && b[2] < rows && more())) throw new Error('header:' + name(b));
                     start(q, look, b);
                     one(name(b)).sort({ key1: key, order1: q.descending ? 'sort descending' : 'sort ascending', header: q.header ? 'header yes' : 'header no' });
                     return { sorted: name(b) };

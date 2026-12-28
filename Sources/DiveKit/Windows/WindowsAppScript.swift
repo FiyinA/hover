@@ -467,7 +467,10 @@
             guard let region = Spreadsheet.box(try key.object("CurrentRegion").get("Address") as? String ?? "") else { throw Failed("empty") }
             // Excel's region stops at an empty row, and takes in a title right above the table.
             let b = [row, region[1], region[2], region[3]]
-            guard b[2] > row, named != nil || b[2] >= rows else { throw Failed("header:" + name(b)) }
+            // What is further down in the same columns may be the table, and this a block above it.
+            guard b[2] > row, try named != nil || b[2] >= rows || look([b[2] + 1, b[1], min(rows, b[2] + 200), b[3]]).isEmpty else {
+                throw Failed("header:" + name(b))
+            }
             try start(b, named: named != nil)
             // Key1, Order1, Key2, Type, Order2, Key3, Order3, Header
             try sheet.object("Range", name(b))
