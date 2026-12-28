@@ -80,9 +80,10 @@ public enum OwnServer {
         return ids.isEmpty ? .failed("The server answered, but it lists no model.") : .models(ids)
     }
 
-    /// The model to start with: a Holo if the server has one.
+    /// The model to start with: a Holo if the server has one, else one that can talk. LM Studio and Ollama also list the models
+    /// that only turn text into numbers.
     public static func preferred(among models: [String]) -> String? {
-        models.first { $0.lowercased().contains("holo") } ?? models.first
+        models.first { $0.lowercased().contains("holo") } ?? models.first { !$0.lowercased().contains("embed") } ?? models.first
     }
 
     /// From now on Hover runs on this server. A key of an earlier server never goes to this one. False when the key could not be saved.

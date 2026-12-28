@@ -116,6 +116,13 @@ private func ownServerChecks() async {
         let answer = await connect(.success((401, "")), key: key)
         check(answer == .failed(expected), "refused with the key “\(key)”: \(answer)")
     }
+    for (models, expected) in [
+        (["text-embedding-nomic-embed-text-v1.5", "qwen3-vl-30b"], "qwen3-vl-30b"), (["qwen3-vl-30b", "Hcompany/Holo4-27B"], "Hcompany/Holo4-27B"),
+        (["nomic-embed-text:latest"], "nomic-embed-text:latest"), ([], nil),
+    ] as [([String], String?)] {
+        let first = OwnServer.preferred(among: models)
+        check(first == expected, "of \(models), Hover starts with \(first ?? "none")")
+    }
     check(
         [OwnServer.blockedHTTP, OwnServer.untrusted, OwnServer.notSecure].allSatisfy { Phrases.inFrench($0) != $0 },
         "why nothing was sent is said in French too")
