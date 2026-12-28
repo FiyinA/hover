@@ -518,7 +518,10 @@ import ImageIO
         executor.reset()
         taskEpoch &+= 1
         let gen = generation
-        task = Task { await body(gen) }
+        task = Task {
+            guard isCurrent(gen) else { return }  // stopped before it began
+            await body(gen)
+        }
     }
 
     /// The last thing started, so a stopped or failed run can be continued.

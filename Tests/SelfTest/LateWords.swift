@@ -63,4 +63,28 @@ import Foundation
         try? await Task.sleep(nanoseconds: 50_000_000)
         check(asked.count == 1 && !agent.running, "after a stop, nothing follows, \(how): \(asked)")
     }
+    await openingVoiceChecks()
+}
+
+/// ⌃H twice quickly: the second press takes the first one back.
+@MainActor private func openingVoiceChecks() async {
+    let agent = quietAgent()
+    agent.standIn = { _, _ in .aborted }
+    check(!agent.voiceOpening, "nothing is opening at first")
+    agent.startVoice()
+    check(agent.voiceOpening && !agent.voiceActive, "the voice is opening: a second press can take it back")
+    agent.stop(nil)
+    check(!agent.voiceOpening, "taken back")
+    try? await Task.sleep(nanoseconds: 50_000_000)
+    check(!agent.voiceActive && !agent.running, "and it does not open after all")
+    agent.startVoice()
+    await soon("the voice session is open") { agent.voiceActive }
+    check(!agent.voiceOpening, "once open, it is no longer opening")
+    agent.stop(nil)
+    check(!agent.voiceActive && !agent.voiceOpening, "closed")
+    agent.start("Which mail did Paul send?")
+    check(!agent.voiceOpening, "a typed task opens no microphone")
+    agent.stop(nil)
+    try? await Task.sleep(nanoseconds: 50_000_000)
+    check(!agent.running, "a task stopped before it began does not begin")
 }
