@@ -19,7 +19,7 @@ import Foundation
         ("http://mac.local/v1", false), ("http://128.0.0.1/v1", false), ("http://[fe80::1]/v1", false),
     ] { check(LocalOnly.isLoopback(URL(string: address)!) == here, "\(address) \(here ? "is" : "is not") this Mac") }
     everyConnectionAsks()
-    await ownServerChecks()
+    await firstConnectionChecks()
 
     guard !HoloClient.isSelfHosted else { return }
     check(!LocalOnly.on && LocalOnly.allows(URL(string: HoloClient.defaultBaseURL)), "with H, everything works as before")
@@ -98,7 +98,7 @@ import Foundation
 }
 
 /// What the user reads when they connect their server, from what it answered.
-private func ownServerChecks() async {
+private func firstConnectionChecks() async {
     func connect(_ answer: Result<(Int, String), URLError>, key: String = "") async -> OwnServer.Answer {
         await OwnServer.models(at: URL(string: "https://gpu.local/v1")!, key: key) { request in
             let (status, body) = try answer.get()
