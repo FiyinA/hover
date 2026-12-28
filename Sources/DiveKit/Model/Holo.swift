@@ -28,7 +28,10 @@ public final class HoloClient: @unchecked Sendable {
     public static var endpoint: URL { baseURL.appendingPathComponent("chat/completions") }
     static var hEndpoint: URL { URL(string: defaultBaseURL + "/chat/completions")! }
     /// The key for a self-hosted server (HOLO_BASE_KEY), never the H key: that one goes to H only.
-    static var selfHostedKey: String { Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? "none" }
+    /// An address chosen in the Vault has its key there: one in the environment or `.env.holo` is for the address that is there.
+    static var selfHostedKey: String {
+        (Preferences.baseURL == nil ? Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) : Vault.get(OwnServer.keyName)) ?? "none"
+    }
     /// While the server of one model (`endpoints`) is unreachable (a dropped tunnel), its calls go to the H Models API for a
     /// minute. Never when the user runs Hover on their own server (`isSelfHosted`).
     public static let hFallbackModel = Preferences.hFallbackModel
