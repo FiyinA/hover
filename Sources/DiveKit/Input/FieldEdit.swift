@@ -77,6 +77,8 @@ extension FieldText {
             if single && text.contains(where: \.isNewline) {
                 throw InputError("A line break could submit this single-line field. Choose a multiline editor.")
             }
+            let page = Browser.frontmostIsBrowser || WebShell.of(NSWorkspace.shared.frontmostApplication) != nil
+            if let refusal = WriteEvidence.leaves(text, oneLine: single, page: page) { throw InputError(refusal) }
             let mode: WriteEvidence.Mode = single && requested == .insert ? .replace : requested
             let before = AXRead.attr(ref, kAXValueAttribute) as? String
             var selection: NSRange?

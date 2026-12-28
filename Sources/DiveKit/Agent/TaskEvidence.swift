@@ -116,6 +116,18 @@ struct WriteEvidence {
         return nil
     }
 
+    /// Why a text with tabs is not typed here: at the edge of a one-line field, or at the start of a line in a page, a tab is the
+    /// Tab key, and what follows it (the text, or Return) would go to the next field.
+    static func leaves(_ text: String, oneLine: Bool, page: Bool) -> String? {
+        if oneLine, text.hasPrefix("\t") || text.hasSuffix("\t") {
+            return "Nothing typed: a tab would leave this one-line field. Write the text without it, then press tab if you need the next field."
+        }
+        if page, text.components(separatedBy: .newlines).contains(where: { $0.hasPrefix("\t") }) {
+            return "Nothing typed: in a page, a tab at the start of a line leaves the field. Write the text with spaces instead."
+        }
+        return nil
+    }
+
     private static func naming(_ text: String) -> Set<String> {
         Set(AXTarget.words(text)).subtracting(AXTarget.filler).subtracting([
             "input", "focused", "current", "active", "editable", "box", "cursor",

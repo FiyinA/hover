@@ -351,6 +351,15 @@ func pageTypingChecks() {
         decide(.hidden, canvas: true, .insert, "one\n\ntwo") == .type && decide(.unreadable, canvas: true, .insert, "one\ntwo") == .type,
         "paragraphs in a document")
 
+    // A tab that starts a key event is the Tab key: it leaves the field, and Return would press what is next to it.
+    func stays(_ text: String, oneLine: Bool, page: Bool = false) -> Bool { WriteEvidence.leaves(text, oneLine: oneLine, page: page) == nil }
+    check(!stays("Paris\t", oneLine: true) && !stays("\tParis", oneLine: true) && !stays("\t", oneLine: true), "no tab at the edge of a one-line field")
+    check(stays("\tParis\n\tRome\t", oneLine: false) && stays("Pa\tris", oneLine: true, page: true), "a tab is text in a document, or inside a line")
+    check(!stays("\tParis", oneLine: false, page: true) && !stays("a\n\tb", oneLine: false, page: true), "but not at the start of a line in a page")
+    check(stays(" Paris ", oneLine: true, page: true) && stays("a\tb\nc\t", oneLine: false, page: true), "other text is typed there")
+    check(
+        decide(.unreadable, .insert, "Paris\t") != .type && decide(.hidden, canvas: true, .insert, "\tParis") == .type, "the same where a page cannot be read")
+
     check(
         PageEdit.repeats("three paragraphs", last: "three paragraphs") && !PageEdit.repeats("three paragraphs", last: nil),
         "the same words are not typed twice by reflex")

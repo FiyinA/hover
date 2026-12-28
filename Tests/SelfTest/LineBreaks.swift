@@ -49,6 +49,24 @@ import Foundation
             && !LineBreak.soft.strokes("a\r\nb\rc").contains { if case .text(let t) = $0 { t.contains("\r") } else { false } },
         "pasted line endings are line breaks, never characters")
 
+    // The key events of a line. What comes with a tab that starts an event is lost.
+    for line in [
+        "\treturn x", "\t\tx = 1", "\t", "0123456789abcdef\tand more than sixteen letters", "Pa\tris\t", "0123456789abcdef\t", "0123456789abcde🐙\tb",
+        String(repeating: "a\t", count: 40), String(repeating: "🐙", count: 40), "",
+    ] {
+        let units = Array(line.utf16)
+        var events: [[UniChar]] = [[]]
+        for (i, unit) in units.enumerated() {
+            events[events.count - 1].append(unit)
+            if InputDriver.ends(events.last ?? [], before: i + 1 < units.count ? units[i + 1] : nil) { events.append([]) }
+        }
+        let indent = units.prefix { $0 == 9 }.count
+        check(events.flatMap { $0 } == units && events.allSatisfy { $0.count <= 20 }, "each letter of a line is sent once: \(events.map(\.count))")
+        check(events.prefix(indent).allSatisfy { $0 == [9] }, "the tabs that start a line go one by one")
+        check(!events.dropFirst(indent).contains { $0.first == 9 }, "a tab inside a line goes with the text before it: \(events.map(\.count))")
+        check(events.allSatisfy { String(utf16CodeUnits: $0, count: $0.count).utf16.elementsEqual($0) }, "no letter is cut in two")
+    }
+
     // Sending is a step of its own: once, after the whole text, and only when asked.
     func lines(_ submit: Bool) -> [String] {
         HoloTools.translate(name: "write", args: ["text": "a\nb", "submit": submit]).lines
