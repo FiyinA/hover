@@ -58,3 +58,6 @@ The package is then in `build/linux`. Tests, in the container:
 scripts/linux/try.sh --product SelfTest       # then, on a desktop: scripts/linux/desk.sh /build/out/Products/Debug-linux-*/SelfTest
 scripts/linux/try.sh --product CompatCheck    # what Linux does for Hover: screen, input, reading, files, network
 ```
+
+`Tests/Linux/installed.sh` installs the package on a bare system and opens Hover. CI (`.github/workflows/linux.yml`) does all of this on every pull
+request, and keeps both packages for 7 days.

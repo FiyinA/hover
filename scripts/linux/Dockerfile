@@ -6,5 +6,5 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libatspi2.0-dev libpulse-dev libcurl4-openssl-dev libssl-dev libsecret-1-dev \
     libpolyclipping-dev libcld2-dev libseccomp-dev bubblewrap libsystemd-dev \
     xvfb picom openbox dbus-x11 at-spi2-core xdotool x11-utils x11-xserver-utils imagemagick xclip pulseaudio pulseaudio-utils \
-    gedit zenity gnome-calculator xterm gnome-keyring gnome-terminal nautilus python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 fonts-dejavu fonts-noto-core fonts-noto-color-emoji xdg-utils \
+    libnss3 libnspr4 gedit zenity gnome-calculator xterm gnome-keyring gnome-terminal nautilus python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 fonts-dejavu fonts-noto-core fonts-noto-color-emoji xdg-utils \
     && rm -rf /var/lib/apt/lists/*

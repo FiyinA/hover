@@ -1,0 +1,80 @@
+# Build Hover for Linux and its packages, and try them on a desktop without a screen (docs/linux.md).
+name: Linux
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the package
+        run: |
+          docker build -t hover-linux scripts/linux
+          docker run --rm -v "$PWD":/src -v hover-build:/build -e HOVER_BUILD=/build hover-linux /src/scripts/linux/package.sh
+      - name: Install it on a bare Ubuntu and a bare Debian, and open Hover
+        run: |
+          for system in ubuntu:24.04 debian:13; do
+            echo "$system"
+            docker run --rm -v "$PWD":/src:ro "$system" bash -c '/src/Tests/Linux/installed.sh /src/build/linux/hover_*.deb'
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hover-${{ matrix.arch }}-deb
+          path: build/linux/*.deb
+          if-no-files-found: error
+          retention-days: 7
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Chromium
+        working-directory: bench/general
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          PLAYWRIGHT_BROWSERS_PATH="$GITHUB_WORKSPACE/build/browsers" ./node_modules/.bin/playwright install chromium --no-shell
+      - name: Build the tests
+        run: |
+          docker build -t hover-linux scripts/linux
+          docker run -d --init --name hover --shm-size 1g -v "$PWD":/src -v hover-build:/build -e HOVER_BUILD=/build -w /src hover-linux sleep infinity
+          docker exec hover scripts/linux/deps.sh
+          for product in SelfTest CompatCheck HoverSandbox hover-run; do docker exec hover scripts/linux/try.sh --product $product; done
+      - name: Self-tests
+        run: docker exec hover bash -c 'scripts/linux/desk.sh /build/out/Products/Debug-linux-*/SelfTest'
+      - name: What Linux does for Hover
+        if: success() || failure()
+        run: docker exec hover bash -c 'scripts/linux/desk.sh /build/out/Products/Debug-linux-*/CompatCheck'
+      - name: The network, with a server that misbehaves
+        if: success() || failure()
+        run: |
+          docker exec -d hover python3 Tests/Windows/server.py 18900
+          sleep 2
+          docker exec hover bash -c '/build/out/Products/Debug-linux-*/CompatCheck network http://127.0.0.1:18900'
+      - name: One task in Chromium, with a stand-in for Holo
+        if: success() || failure()
+        run: |
+          docker exec hover bash -c '
+            export CHROME=$(ls /src/build/browsers/chromium-*/chrome-linux*/chrome) run=$(ls /build/out/Products/Debug-linux-*/hover-run) failed=0
+            for how in HOVER_AX=off HOVER_AX=on "HOVER_AX=on WINDOW=private" "HOVER_AX=on EFFECT=delete" "HOVER_AX=on EFFECT=delete YES=1"; do
+              env $how scripts/linux/desk.sh Tests/Linux/hover-run.sh "$run" || { echo "::error::hover-run failed with $how"; failed=1; }
+            done
+            exit $failed'
