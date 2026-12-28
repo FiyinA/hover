@@ -300,8 +300,9 @@ import Foundation
         let agent = Agent()
         agent.withoutPointer = { _ in nil }
         func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+        func later() -> TimeInterval { now() + 0.1 }  // two readings of this clock in a row are often the same
         func orders(_ words: String) async -> Bool { await agent.orderHeld([button], request: words, frame: checkout) == nil }
-        func asks() { agent.emit(0, .finished(ask)); agent.wordsAt = now() }
+        func asks() { agent.emit(0, .finished(ask)); agent.wordsAt = later() }
 
         for words in ["Yes", "Yes, go ahead.", "Oui, vas-y."] {
             asks()
@@ -325,7 +326,7 @@ import Foundation
                 let okay = await orders("Okay")
                 check(!okay, "“okay” can be for that answer")
             }
-            agent.wordsAt = now()
+            agent.wordsAt = later()
             let yes = await orders("Yes")
             check(yes, "and the order still waits for its yes, question answered \(beside ? "beside a task" : "on its own")")
         }
@@ -337,7 +338,7 @@ import Foundation
         for answer in ["Delivery is €4.90. Do you want express delivery?", "It comes to €19.04. Shall I go on?"] {
             asks()
             agent.answeredAside(answer, to: "")
-            agent.wordsAt = now()
+            agent.wordsAt = later()
             let yes = await orders("Yes")
             check(!yes, "a yes to a side question approves no order: \(answer)")
         }
@@ -345,7 +346,7 @@ import Foundation
         agent.wait.told("It is €4.90. Do you want express delivery?", after: "How much is delivery?", changed: false, at: now())
         let express = await orders("Yes")
         check(!express, "nor does a yes to the question of a later reply")
-        agent.wordsAt = now() - 0.01  // two readings of this clock in a row are often the same
+        agent.wordsAt = now() - 0.01
         agent.emit(0, .finished(ask))
         let early = await orders("Yes")
         check(!early, "nor a yes that was said before Hover asked")
