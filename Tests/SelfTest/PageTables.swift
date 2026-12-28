@@ -43,11 +43,19 @@ import AppKit
     check(PageTable.choose(laid, columns: ["Price"])?.rows == [["10"], ["20"], ["30"], [""]], "one column of it")
     let prices = PageTable.lay([line(0, ("Year", 0, 1, 1), ("Price", 1, 1, 1)), line(1, ("2023", 0, 1, 3), ("10", 1, 1, 3)), line(0, ("2024", 0, 1, 1))])
     check(prices.last?.cells == ["2024"], "a merged cell stays in its part of the table")
-    let bare = merged.map { $0.map { Cell(text: $0.text) } }, unsure = PageTable.split(PageTable.lay(bare))
+    // The columns of one row are missing.
+    let half = merged.enumerated().map { i, row in i == 2 ? row.map { Cell(text: $0.text) } : row }, unsure = PageTable.split(PageTable.lay(half))
     let refusal = PageTable.report(PageTable.Page(tables: unsure), columns: ["Price"])
     check(refusal.table == nil && refusal.text.contains(PageTable.merged), "a row that may be shifted is not copied: \(refusal.text)")
+    // None is given, as on Windows.
+    let bare = merged.map { $0.map { Cell(text: $0.text) } }
+    let short = PageTable.report(PageTable.Page(tables: PageTable.split(PageTable.lay(bare))), columns: [])
     check(
-        PageTable.split(PageTable.lay(Array(bare.prefix(2)))).first.map { $0.rows == [["France", "2023", "10"]] && !$0.shifted } == true,
+        short.table?.rows == [["France", "2023", "10"], ["2024", "20", ""], ["Total", "30", ""], ["Spain", "", ""]] && short.text.contains(PageTable.uneven),
+        "a short row is filled up, and Holo is told: \(short.text)")
+    let whole = PageTable.report(PageTable.Page(tables: PageTable.split(PageTable.lay(Array(bare.prefix(2))))), columns: [])
+    check(
+        whole.table?.rows == [["France", "2023", "10"]] && !whole.text.contains(PageTable.uneven),
         "a table without merged cells needs no more than their order")
     let twice = PageTable.lay([line(0, ("a", 0, 1, 1), ("b", 0, 1, 1))])
     check(twice.first?.cells == ["a", "b"] && twice.first?.placed == false, "two cells in one place: their order is kept")

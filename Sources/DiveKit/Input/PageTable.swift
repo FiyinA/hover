@@ -27,8 +27,10 @@ struct PageTable: Equatable, Sendable {
 
     var header: [String]
     var rows: [[String]]
-    /// Some rows are not as wide as the header, and nothing says which cells they lack.
+    /// Some rows are not as wide as the header, and the browser does not say which cells they lack, though it does for others.
     var shifted = false
+    /// The same, where nothing tells the place of any cell: the short rows are filled up at their end.
+    var uneven = false
 
     /// The table as tab-separated lines.
     var text: String { ([header] + rows).map { $0.map(Self.cell).joined(separator: "\t") }.joined(separator: "\n") }
@@ -111,14 +113,14 @@ struct PageTable: Equatable, Sendable {
             if row.cells.allSatisfy(\.isEmpty) { blocks.append([]) } else { blocks[blocks.count - 1].append(row) }
         }
         return blocks.filter { $0.count > 1 }.map { block in
-            // A row whose cells are placed only lacks empty ones, at its end.
-            let width = block.filter(\.placed).map(\.cells.count).max() ?? 0
-            let cells = block.map { $0.placed ? $0.cells + Array(repeating: "", count: width - $0.cells.count) : $0.cells }
+            // A row whose cells are placed only lacks empty ones, at its end. Where none is, that is the best guess.
+            let known = block.contains { $0.placed }, width = block.filter { $0.placed == known }.map(\.cells.count).max() ?? 0
+            let cells = block.map { $0.placed == known ? $0.cells + Array(repeating: "", count: width - $0.cells.count) : $0.cells }
             let names = labels.first { name($0, Array(block.dropFirst())) }?.map(\.text)
             return PageTable(
                 header: (names == nil ? [] : [""]) + cells[0],
                 rows: cells.dropFirst().enumerated().map { i, row in (names.map { [$0[i]] } ?? []) + row },
-                shifted: cells.contains { $0.count != cells[0].count })
+                shifted: cells.contains { $0.count != cells[0].count }, uneven: !known && block.contains { $0.cells.count != width })
         }
     }
 
@@ -146,7 +148,7 @@ struct PageTable: Equatable, Sendable {
             if names.first == "", !keep.contains(0) { keep.insert(0, at: 0) }
             return PageTable(
                 header: keep.map { table.header[$0] }, rows: table.rows.map { row in keep.map { $0 < row.count ? row[$0] : "" } },
-                shifted: table.shifted)
+                shifted: table.shifted, uneven: table.uneven)
         }
         return fits.max { $0.rows.count * $0.header.count < $1.rows.count * $1.header.count }
     }
@@ -192,6 +194,7 @@ struct PageTable: Equatable, Sendable {
     static let merged =
         "Some rows of this table have fewer or more cells than its header, and the browser does not say which are merged: values would come under "
         + "the wrong header. Look for another view of it, or a download."
+    static let uneven = "Some rows have fewer cells than the others. They were filled up at the end: check that their values are under the right header."
 
     static func report(_ page: Page?, columns: [String]) -> (text: String, table: PageTable?) {
         guard let page else { return ("✗ No web page is in front, or it cannot be read.", nil) }
@@ -210,6 +213,7 @@ struct PageTable: Equatable, Sendable {
         let shown = [line(table.header)] + table.rows.prefix(3).map(line) + (table.rows.count > 4 ? ["…"] : []) + table.rows.dropFirst(3).suffix(1).map(line)
         return (
             "Copied \(table.rows.count) rows and \(table.header.count) columns, with the header. \(place)\n" + shown.joined(separator: "\n")
+                + (table.uneven ? "\n" + uneven : "")
                 + "\nIf this is the right place and date, open the spreadsheet, click the first cell and press cmd+v.", table
         )
     }
