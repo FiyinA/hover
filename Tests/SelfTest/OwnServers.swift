@@ -43,6 +43,7 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
 // MARK: one's own server: its key, and the errors it sends inside its answer
 @MainActor func ownServerChecks() async {
     keyChecks()
+    await listChecks()
     guard !HoloClient.isSelfHosted, Credentials.value(OwnServer.keyName) == nil, Credentials.value("HOLO_BASE_URL") == nil else { return }
     let model = Preferences.model
     defer {
@@ -114,6 +115,37 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
     } catch {}
     check(code == 400, "a 500 about the context is about the request: \(code)")
     check(HoloClient.errorMessage("<!DOCTYPE html><html><head><title>404</title>") == "", "a web page is not what a server says")
+}
+
+/// What the setup makes of a server, from its list of models and, without one, from the model the user named.
+private func listChecks() async {
+    let url = URL(string: "http://127.0.0.1:8000/v1")!, page = "<!DOCTYPE html><title>A site</title>"
+    let list = #"{"data":[{"id":"holo"}]}"#, none = #"{"object":"list","data":[]}"#, no = #"{"detail":"Not Found"}"#
+    // Nothing said in 16 tokens: a model that reasons.
+    let spoke = #"{"choices":[{"message":{"content":null},"finish_reason":"length"}]}"#
+    typealias Reply = (code: Int, body: String)
+    for (what, listed, chat, name, expected) in [
+        ("a list", (200, list), nil, "", .models(["holo"])), ("a list, whatever was typed", (200, list), nil, "mine", .models(["holo"])),
+        ("no list", (404, no), nil, "", .unlisted), ("no list, GET refused", (405, ""), nil, "", .unlisted), ("an empty list", (200, none), nil, "", .unlisted),
+        ("a web page", (200, page), nil, "", .unlisted), ("no list, a name", (404, no), (200, spoke), "mine", .models(["mine"])),
+        ("an empty list, a name", (200, none), (200, spoke), "mine", .models(["mine"])),
+        ("a wrong name", (404, no), (404, #"{"error":{"message":"No such model"}}"#), "mine", .failed("The server answered 404: No such model")),
+        ("another site", (200, page), (200, page), "mine", .failed("This is not the address of a model server.")),
+        ("another site, POST refused", (200, page), (405, page), "mine", .failed("The server answered 405. Check its address.")),
+        ("a wrong key", (404, no), (401, ""), "mine", .failed("The server refused the key.")),
+        ("still loading", (503, ""), nil, "", .failed("The server is still loading its model. Wait a moment, then connect again.")),
+    ] as [(String, Reply, Reply?, String, OwnServer.Answer)] {
+        var asked: [String] = []
+        let answer = await OwnServer.models(at: url, key: "k", named: name) { request in
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            asked.append(request.url!.lastPathComponent + (body.map { " \($0["model"] ?? "") \($0["max_tokens"] ?? "")" } ?? ""))
+            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer k", let reply = body == nil ? listed : chat else {
+                throw URLError(.badServerResponse)
+            }
+            return (Data(reply.body.utf8), HTTPURLResponse(url: request.url!, statusCode: reply.code, httpVersion: nil, headerFields: nil)!)
+        }
+        check(answer == expected && asked == ["models"] + (chat == nil ? [] : ["completions mine 16"]), "\(what): \(answer), \(asked)")
+    }
 }
 
 /// Which key a server gets, from what the Vault, the environment and `.env.holo` hold.
