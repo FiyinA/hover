@@ -59,14 +59,18 @@ final class SimulatedServer: URLProtocol {
             let line = String(decoding: try! JSONSerialization.data(withJSONObject: chunk), as: UTF8.self)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             // Answered later, without holding the thread every other simulated call is loaded on.
-            let late = Timer(timeInterval: call.seconds, repeats: false) { [weak self] _ in
+            let answer = { [weak self] in
                 guard let self, !self.stopped else { return }
                 self.answered = true
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: Data("data: \(line)\n\ndata: [DONE]\n\n".utf8))
                 client?.urlProtocolDidFinishLoading(self)
             }
-            RunLoop.current.add(late, forMode: .common)
+            #if os(Windows)
+                DispatchQueue.global().asyncAfter(deadline: .now() + call.seconds) { answer() }  // calls are loaded on a queue there: no timer fires
+            #else
+                RunLoop.current.add(Timer(timeInterval: call.seconds, repeats: false) { _ in answer() }, forMode: .common)
+            #endif
             return
         }
         if Self.strictTurns {

@@ -177,6 +177,9 @@ import Foundation
                 && merged.contains("“request 30”"), "a second compaction extends the same record")
         var plain: [Message] = [.system("s")]
         for i in 0..<30 { plain += request(i) }
+        var spoken = plain
+        let before = spoken.count, gate = Agent.gate(for: "And Friday?", after: &spoken)
+        check(spoken.count < before && gate.mark == spoken.count, "a spoken request shortens the history too, before it marks its place")
         Agent.compact(&plain, record: false)
         check(plain[1].text?.hasPrefix("The user says:") == true, "no record unless asked")
     }
