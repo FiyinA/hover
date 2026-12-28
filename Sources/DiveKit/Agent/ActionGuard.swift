@@ -20,6 +20,8 @@ import ApplicationServices
         var unjudged = false
         /// Where it lands, on the 0–1000 grid.
         var point: (x: Double, y: Double)?
+        /// Where a drag takes what it drops at `point`.
+        var from: (x: Double, y: Double)?
         var focus: ActionGate.Focus?
         /// The call clicks that field first.
         var clicksFocus = false
@@ -87,10 +89,10 @@ import ApplicationServices
             switch command {
             case .url(let address):
                 action = Action(tool: tool, deed: .open(address), reading: ActionGate.address(address))
-            case .drag(_, _, let x, let y):
+            case .drag(let x0, let y0, let x, let y):
                 let written = await ClickGuard.words { [jpeg = frame.jpeg] in ClickGuard.text(at: x, y, in: jpeg) }
                 let trash = (labels(frame.point(x, y)) + [written]).contains(where: ActionGate.isTrash)
-                action = Action(tool: tool, deed: .drop, reading: trash ? .asks(.delete) : .free, point: (x, y))
+                action = Action(tool: tool, deed: .drop, reading: trash ? .asks(.delete) : .free, point: (x, y), from: (x0, y0))
             case .click(let x?, let y?, .left, _, _):
                 action = await click(tool, x: x, y: y, element: element, witness: witness, frame: frame, app: app, window: window)
             case .press, .type, .typeReplacing, .typeAppending:
@@ -225,7 +227,10 @@ import ApplicationServices
         }
         guard let point = action.point, asks.standIn == nil || now != nil else { return true }  // a self-test has no screen to look at again
         guard let now, now.displayID == seen.displayID else { return false }
-        return [seen, before].contains { !ClickGuard.moved(seen: $0, now: now, x: point.x, y: point.y) }
+        // What a drag takes must be the same too: a list may have moved by one line meanwhile.
+        return [point, action.from].compactMap { $0 }.allSatisfy { at in
+            [seen, before].contains { !ClickGuard.moved(seen: $0, now: now, x: at.x, y: at.y) }
+        }
     }
 
     /// The same app and window. Counters in a title change by themselves: "(3) Inbox".
