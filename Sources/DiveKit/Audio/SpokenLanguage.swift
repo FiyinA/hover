@@ -98,7 +98,7 @@ public enum SpokenLanguage {
         return [words, bare].contains { stops.contains($0) || turns.contains($0) } || chosen.map { ownStops[$0] == words } ?? false
     }
     /// "No, stop, please", "stop stop stop": what people say around the word when it is urgent.
-    private static func withoutManners(_ words: String) -> String {
+    static func withoutManners(_ words: String) -> String {
         var said = words.split(separator: " ").map(String.init)
         while let first = said.first, ["no", "non", "ok", "okay", "please", "hey", "wait"].contains(first) { said.removeFirst() }
         for end in ["please", "now", "s il te plaît", "s il te plait", "s il vous plaît", "s il vous plait", "stp", "maintenant"] {

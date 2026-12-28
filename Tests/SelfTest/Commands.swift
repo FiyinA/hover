@@ -139,6 +139,25 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     }
     if case .aborted = stopped {} else { check(false, "a typed stop is a stop: \(stopped)") }
     check(pressed.isEmpty, "nothing is done after it: \(pressed)")
+    // While a question holds an action, "cancel" is a no to it and Holo goes on. "Stop" ends the task.
+    for spoken in [false, true] {
+        for (words, goesOn) in [
+            ("Cancel", true), ("Cancel, please.", true), ("Annule", true), ("Annule, s'il te plaît", true), ("No, stop", true),
+            ("Stop", false), ("Stop, please", false), ("Arrête", false), ("Arrête tout", false),
+        ] {
+            let agent = Agent(), how = "“\(words)”, \(spoken ? "spoken" : "typed")"
+            agent.asks.onChange = { _ in }
+            (agent.running, agent.busy) = (true, true)
+            agent.task = Task {}
+            let held = Task { await agent.asks.ask(.init(text: "Send this email?", detail: "", point: nil, french: false, effect: .send)) }
+            for _ in 0..<200 where agent.asks.question == nil { await Task.yield() }
+            check(!agent.stops(words, soFar: true) || !goesOn, "nothing stops before the end of \(how)")
+            if spoken { agent.turn(words, gen: 0) } else { agent.steer(words) }
+            let answer = await held.value
+            check(answer == .no && agent.busy == goesOn, "\(how): \(answer), the task goes on: \(agent.busy)")
+            check(agent.stops(words), "\(how) ends the task when nothing is asked")
+        }
+    }
     check(keys("turn on dark mode") == nil && keys("open the bottom of the page") == nil, "sentences go to the model")
     check(keys("don't go down there") == nil, "down inside a sentence")
     check(InstantCommand.parse("left up")?.caption == "← ↑", "caption")

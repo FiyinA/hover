@@ -67,7 +67,7 @@ import Foundation
         let words = withoutName(words)
         let said = ActionGate.fold(words).trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         let line = said.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
-        if no.contains(line) { return false }
+        if no.contains(line) || no.contains(SpokenLanguage.withoutManners(line)) { return false }
         guard !PlainYes.marked(words).contains("?") else { return nil }
         if !PlainYes.languages(words).isEmpty { return PlainYes.answers(words, to: question) ? true : nil }
         if effect == .buy { return OrderGate.approves(words) ? true : nil }
