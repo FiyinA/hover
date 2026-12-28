@@ -56,6 +56,8 @@ import SwiftUI
     var onFinish: (() -> Void)?
     var onTermsAccepted: (() -> Void)?
     var onKeysChanged: (() -> Void)?
+    /// H accepted the key that was just saved.
+    var onKeyWorks: (() -> Void)?
     var onServerChanged: (() -> Void)?
     var onSpeechChanged: (() -> Void)?
     /// The voice model is ready, or will not be: the download failed or was cancelled.
@@ -215,7 +217,7 @@ import SwiftUI
                 signIn = .idle
                 refreshKeys()
                 onKeysChanged?()
-                check(id)
+                check(id, isNew: true)
             } catch {
                 guard !Task.isCancelled else { return }
                 if error as? HSignIn.Failure == .denied { NSApplication.shared.activate(ignoringOtherApps: true) }
@@ -396,7 +398,7 @@ import SwiftUI
         checks[id] = verified
         if id == Vault.hModels.id {
             onKeysChanged?()
-            check(id)
+            check(id, isNew: true)
         } else {
             speechConnected(id)
         }
@@ -407,7 +409,8 @@ import SwiftUI
         if mode == .onboarding && id == Vault.elevenLabs.id { setElevenLabs(true) } else { onSpeechChanged?() }
     }
 
-    func check(_ id: String) {
+    /// `isNew`: it was just saved, and Hover is ready if it works.
+    func check(_ id: String, isNew: Bool = false) {
         if id == Vault.elevenLabs.id && elevenConnected {
             checking.insert(id)
             Task {
@@ -424,6 +427,7 @@ import SwiftUI
             guard key == currentKey(id) else { return }
             checking.remove(id)
             withAnimation(SetupTheme.ease) { checks[id] = result }
+            if isNew, case .ok = result { onKeyWorks?() }
         }
     }
 

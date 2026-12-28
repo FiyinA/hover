@@ -160,6 +160,10 @@ import DiveKit
         // First launch, or a key or permission missing: the setup window (Granola-style permissions, the Vault).
         let setup = SetupWindowController.shared
         setup.model.onKeysChanged = { [weak self] in self?.prepare() }
+        setup.model.onKeyWorks = { [weak self] in
+            guard let self, !self.agent.running else { return }
+            self.orb.say("Hover is ready", detail: "⌃H to talk", quiet: true, hold: 3)
+        }
         setup.model.onServerChanged = { [weak self] in self?.serverChanged() }
         setup.model.onTermsAccepted = { [weak self] in
             self?.prepare(); self?.chooseServer(); self?.updates.refresh()
@@ -194,13 +198,6 @@ import DiveKit
         // The widget says what is missing until it is set.
         if Credentials.modelKey() == nil {
             orb.say("Sign in with H", detail: "click to connect", hold: 8)
-        }
-        NotificationCenter.default.addObserver(forName: Vault.didChange, object: nil, queue: .main) { [weak self] notification in
-            guard notification.object as? String == Vault.hModels.id else { return }
-            MainActor.assumeIsolated {
-                guard let self, Credentials.holoKey() != nil, !self.agent.running else { return }
-                self.orb.say("Hover is ready", detail: "⌃H to talk", quiet: true, hold: 3)
-            }
         }
         runDevelopmentTask()
     }
