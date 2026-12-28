@@ -56,6 +56,7 @@ KEY = server_key(API_URL)
 SHOT_W = int(os.environ.get("HP_WIDTH", "1920"))  # largest screenshot width sent (Hover: 1920)
 KEEP = int(os.environ.get("HP_KEEP", "2"))  # earlier screenshots kept, downscaled
 COMPACT = int(os.environ.get("HP_COMPACT", "0"))  # keep this many recent steps verbatim, summarise older (0: off)
+THINK = os.environ.get("HP_THINK", "auto")  # task: reason at every step but the first, like Hover; auto: when stuck
 RTWEB = "http://localhost:5091"
 
 TRAPS = [
@@ -617,7 +618,9 @@ def call(messages, think, stuck, tools=None):
         "chat_template_kwargs": {"enable_thinking": think},
     }
     if think:
-        body["reasoning_effort"] = "low"
+        body["reasoning_effort"] = "medium" if THINK == "task" else "low"
+        if THINK == "task":
+            body["temperature"] = 0.8
     for attempt in range(5):
         req = urllib.request.Request(
             API_URL,
@@ -876,7 +879,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
         where = (
             "\n- The user's browser is Google Chrome; its window is open and empty. Use go_to_url to open websites."
             if task["kind"] == "site"
-            else "\n- The user's browser is Google Chrome. This page is already open in it."
+            else f"\n- The user's browser is Google Chrome. This page, titled “{page.title()}”, is already open in it."
         )
         # Like Hover: "…and keep scrolling until the end" → Holo gets to the page, the harness scrolls after.
         instruction, scroll_after = task["instruction"], False
@@ -1126,8 +1129,14 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
             rec["decision_ms"].append(int(lat * 1000))
             msg = resp["choices"][0]["message"]
             calls = msg.get("tool_calls") or []
+            past = (msg.get("reasoning") or msg.get("reasoning_content") or "") if THINK == "task" else ""
             messages.append(
-                {"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": calls} if calls else {})}
+                {
+                    "role": "assistant",
+                    "content": msg.get("content") or "",
+                    **({"tool_calls": calls} if calls else {}),
+                    **({"reasoning": past, "reasoning_content": past} if past else {}),
+                }
             )
             if not calls:
                 nudges += 1
@@ -1479,7 +1488,7 @@ def run(pw, task, port_traps, game_ports, run_id, counter):
             stuck = stuck + 1 if (ineffective or failed) else 0
             if same_spot:
                 stuck = max(stuck, 2)
-            think = think_task or failed or ineffective or same_spot
+            think = THINK == "task" or think_task or failed or ineffective or same_spot
             if answered:
                 break
         if picture and answered:
