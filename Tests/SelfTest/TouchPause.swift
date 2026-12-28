@@ -76,7 +76,7 @@ import Foundation
 
     // The user lets go: the task goes on after the quiet time, not before, and not while a button is down.
     do {
-        let agent = working(), touch = agent.executor.pause
+        let agent = working(quiet: 1), touch = agent.executor.pause  // long next to the 0.2 s between two touches, even on a slow Mac
         var told: [Bool] = []
         agent.onPause = { told.append($0) }
         let start = now()
@@ -85,7 +85,8 @@ import Foundation
         touch.touched()
         await touch.over()
         let waited = now() - start
-        check(waited >= 0.5 && waited < 1.5 && told == [true, false], "it goes on 0.3 s after the last touch, told once: \(waited) s, \(told)")
+        check(waited >= 1.2 && waited < 2.2 && told == [true, false], "it goes on 1 s after the last touch, told once: \(waited) s, \(told)")
+        touch.quiet = 0.3
         touch.holdsButton = { true }
         touch.touched()
         await pause(0.6)
