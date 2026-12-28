@@ -129,13 +129,16 @@ struct Watch: Equatable {
 
         /// Whether the picture is worth reading again, for a text.
         var changed = true
+        private var readAt: TimeInterval?
+        /// Read again after this long, even if nothing seems to have moved: a small word on a whole screen is too few points to tell.
+        static let reread = 5.0
 
         mutating func saw(_ pixels: Pixels, at time: TimeInterval) -> Bool {
             defer { last = pixels; seenAt = time }
             // Out of sight for a while: nothing tells that it was still.
             if let seenAt, time - seenAt > 2 { (changedAt, differs, missed) = (time, nil, true) }
             let moved = last.map { Watch.difference($0, pixels) > 0.001 } ?? true
-            changed = changed || moved
+            changed = changed || moved || readAt.map { time - $0 >= Self.reread } ?? false
             if moved || changedAt == nil {
                 moves += missed ? 4 : 1
                 missed = false
@@ -171,6 +174,7 @@ struct Watch: Equatable {
 
         /// Twice in a row: a text can be misread once, or be hidden for a moment.
         mutating func read(_ lines: [String]) -> Bool {
+            readAt = seenAt
             let now = Set(lines.joined(separator: " ").lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 2 })
             if words == nil, !now.isEmpty { words = now }
             // More than a few words are a page or a log, where new ones always come.

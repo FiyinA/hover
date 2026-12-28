@@ -139,6 +139,19 @@ struct Scene {
     _ = eye.read(["Export complete"])
     _ = pass(picture(1), 1.8)
     check(eye.ended, "another label once all is still is the end, whatever words were expected")
+    // "Done" on a whole screen is a few points of the picture.
+    func page(_ done: Bool) -> Pixels {
+        let scene = Scene(1500, 1000, ground: 0xFFFFFF)
+        if done { scene.box(700, 500, 32, 10, 0) }
+        return scene.pixels(sharp: true)
+    }
+    eye = Watch.Eye(text)
+    _ = pass(page(false), 1)
+    _ = eye.read(["Uploading"])
+    _ = pass(page(true), 2)
+    check(!eye.changed, "the text is not read all the time")
+    _ = pass(page(true), 4)
+    check(eye.changed && eye.read(["Done"]), "a word too small to be seen as a change is still read")
     eye = Watch.Eye(gone)
     check(!eye.read(["Loading 3 of 5"]) && !eye.read([]) && eye.read(["Ready"]), "a text that is gone is looked for twice")
 }
