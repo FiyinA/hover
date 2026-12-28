@@ -74,6 +74,25 @@ import Foundation
         check(
             try route(search, #"{"target":"document","app":"","report":false,"then":""}"#) == .init(destination: .place(.document), report: false),
             "an empty list written as an empty text")
+        var searching = false
+        for (lines, looks) in [
+            (["move 220,480", "scroll 800"], true), (["press return"], false), (["press cmd+f"], true), (["type Dalia", "press return"], true),
+            (["press escape"], true), (["type Dalia"], false), (["click 220,598"], false), (["press cmd+a"], false),
+        ] {
+            check(Agent.onlyLooks(lines, notes: [], searching: &searching) == looks, "\(looks ? "only looks" : "does something"): \(lines)")
+        }
+        check(Agent.onlyLooks(["click 500,470"], notes: [Executor.noControl + "; a click was sent"], searching: &searching), "a click on nothing")
+        // Letters typed after a shortcut carry no modifier. The shortcut goes to this process alone.
+        for down in [true, false] {
+            let shortcut = CGEvent(keyboardEventSource: ProcessInput.source, virtualKey: 3, keyDown: down)
+            shortcut?.flags = .maskCommand
+            shortcut?.postToPid(getpid())
+        }
+        let letters = [true, false].compactMap { ProcessInput.letter("D", down: $0) }
+        check(
+            letters.count == 2 && letters.allSatisfy { $0.flags.isDisjoint(with: [.maskCommand, .maskShift, .maskAlternate, .maskControl]) },
+            "a letter typed after a shortcut is no shortcut")
+        check(NearName.missed("Dahlia Iversen conversation entry in the Messages list", by: "open Dalia Ivers") == "Dalia Ivers", "in Holo's own words")
         // A name close to the user's is not theirs.
         let person = "In the background, in Safari, open the conversation with Dalia Ivers on the open page"
         check(NearName.missed("Dahlia Iversen", by: person) == "Dalia Ivers", "a close name")

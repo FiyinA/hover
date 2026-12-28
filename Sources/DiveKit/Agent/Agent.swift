@@ -1665,6 +1665,8 @@ import ImageIO
         var pointers = PointerGuard()
         /// The last scroll in the background left more to see.
         var goesOn = false
+        /// Something other than looking was done: scrolling, a search in the page and a click on nothing change nothing.
+        var acted = false, searching = false
         var listChecks = 0  // times an answer was held back because a list went on
         /// The names close to the user's that a click was held back for.
         var nearNames: Set<String> = []
@@ -3583,6 +3585,22 @@ import ImageIO
         return "Not finished: nothing was done yet, and the last scroll said that there is more. What you look for can be further on, in any "
             + "order: scroll to the end before you say that it is not there. If the user only asked to scroll, answer again."
     }
+    /// Whether these lines only look: a scroll, a search in the page (cmd+f, its words, return, escape), or a click that met no control.
+    nonisolated static func onlyLooks(_ lines: [String], notes: [String], searching: inout Bool) -> Bool {
+        if notes.contains(where: { $0.hasPrefix(Executor.noControl) }) { return true }
+        var looks = true
+        for line in lines {
+            switch line {
+            case "press cmd+f": searching = true
+            case "press escape": searching = false
+            case "press return", "press cmd+g": looks = looks && searching
+            default:
+                if line.hasPrefix("move ") || line.hasPrefix("scroll ") || line.hasPrefix("wait ") { continue }
+                looks = looks && searching && line.hasPrefix("type ")
+            }
+        }
+        return looks
+    }
     /// What a background scroll says of the rest. Nil when it says nothing of it.
     nonisolated static func goesOn(_ notes: [String]) -> Bool? {
         guard let last = notes.last(where: { $0.hasPrefix("scrolled ") }) else { return nil }
@@ -3597,7 +3615,7 @@ import ImageIO
             turn.failed = true
             return .next
         }
-        if let note = Self.listGoesOn(goesOn: run.goesOn, changed: run.changed, reports: replyPolicy.showsReply, times: run.listChecks) {
+        if let note = Self.listGoesOn(goesOn: run.goesOn, changed: run.acted, reports: replyPolicy.showsReply, times: run.listChecks) {
             run.listChecks += 1
             run.goesOn = false  // held back again only after another scroll
             turn.outputs.append("✗ " + note)
@@ -3756,8 +3774,11 @@ import ImageIO
             turn.needsFreshFrame = true
             return .next
         }
-        if executor.background != nil, RiskJudge.verbs.contains(call.name), let label = click.witness?.identity.label, !run.nearNames.contains(label),
-            let name = NearName.missed(label, by: request + steerLog)
+        if executor.background != nil, RiskJudge.verbs.contains(call.name),
+            // A row of a page has its name in its text, not in its label. Else what Holo says it clicks.
+            let label = [click.witness?.identity.label, click.resolution?.element?.name, click.target?.element].compactMap({ $0 }).first(where: { !$0.isEmpty }
+            ),
+            !run.nearNames.contains(label), let name = NearName.missed(label, by: request + steerLog)
         {
             run.nearNames.insert(label)
             log?.event("nearName", metrics: .init(step: step), debug: ["shown": label, "said": name])
@@ -4198,6 +4219,7 @@ import ImageIO
             run.clickedField = click.witness.flatMap { AXTarget.textRoles.contains($0.identity.role) ? ($0.ref, element) : nil }
         }
         if executor.background != nil, let more = Self.goesOn(batch.results.compactMap(\.note)) { run.goesOn = more }
+        if batch.touchedDesktop, !Self.onlyLooks(lines, notes: batch.results.compactMap(\.note), searching: &run.searching) { run.acted = true }
         if ordering, batch.touchedDesktop { wait.pressed() }
         if batch.touchedDesktop { run.sendKeys.record(call.name, args: call.args) }
         if batch.touchedDesktop, !lines.allSatisfy({ $0.hasPrefix("move ") || $0.hasPrefix("scroll ") }) { changed = true }

@@ -168,6 +168,14 @@ public struct BackgroundTarget: Sendable, Equatable {
         try? await Task.sleep(nanoseconds: 40_000_000)
     }
 
+    /// One letter, without a modifier: a new event takes those of the last one sent, and after cmd+f "Dalia" was cmd+d, cmd+a, cmd+l…
+    static func letter(_ scalar: UnicodeScalar, down: Bool) -> CGEvent? {
+        let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+        e?.flags = []
+        e?.type(String(scalar))
+        return e
+    }
+
     /// `halted`: the user has just taken the app, so the rest is not typed among their own keys.
     static func type(_ text: String, lineBreak: LineBreak, to target: BackgroundTarget, halted: () -> Bool) async throws {
         let window = target.windowNumber()
@@ -179,11 +187,7 @@ public struct BackgroundTarget: Sendable, Equatable {
             for scalar in line.unicodeScalars {
                 if Task.isCancelled { throw CancellationError() }
                 if halted() { throw InputError(InputDriver.interrupted) }
-                for down in [true, false] {
-                    let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-                    e?.type(String(scalar))
-                    post(e, to: target, window: window)
-                }
+                for down in [true, false] { post(letter(scalar, down: down), to: target, window: window) }
                 try? await Task.sleep(nanoseconds: 6_000_000)
             }
         }
@@ -205,6 +209,7 @@ public struct BackgroundTarget: Sendable, Equatable {
 
     static func wheel(at p: CGPoint, dy: Int32, dx: Int32, to target: BackgroundTarget) {
         let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)
+        e?.flags = []
         e?.location = p
         post(e, to: target, window: target.windowNumber())
     }
