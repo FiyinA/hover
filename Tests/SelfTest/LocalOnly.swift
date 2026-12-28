@@ -103,6 +103,7 @@ import Foundation
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
     await slowServerChecks(waits: true)
     await refusedRequestChecks(own: true)
+    await effortChecks(client)
     check(LocalOnly.on && !LocalOnly.allows(URL(string: "https://api.elevenlabs.io")) && !LocalOnly.allows(nil), "a server on this Mac closes the rest")
     _ = SimulatedServer.asked()
     for item in Vault.items { if case .unreachable = await Vault.check(item.id, value: "k") {} else { check(false, "\(item.title) is not asked") } }
@@ -160,6 +161,29 @@ import Foundation
         case .failed(let said): check(refusals >= expected.count && said.contains("33012 tokens"), "its own words: \(said)")
         default: check(false, "\(outcome)")
         }
+    }
+}
+
+/// The user's own server is told how long to think, or not to. One that refuses the level is asked again without it, once.
+private func effortChecks(_ client: HoloClient) async {
+    defer { (SimulatedServer.effortRefusal, SimulatedServer.efforts) = (nil, []); _ = SimulatedServer.asked() }
+    for (model, level, words, expected) in [
+        ("gemma", "medium", "reasoning_effort \"medium\" is not supported by the chat template, supported levels: high", ["none", "medium", "-", "none", "-"]),
+        (
+            "old-vllm", "none", "[{'loc': ('body', 'reasoning_effort'), 'msg': \"Input should be 'low', 'medium' or 'high'\"}]",
+            ["none", "-", "medium", "-", "medium"]
+        ),
+        ("ollama-plain", "medium", "\"ollama-plain\" does not support thinking", ["none", "medium", "-", "none", "-"]),
+        ("no-Thinking", "medium", "model no-Thinking is not loaded", ["none", "medium", "none", "medium"]),
+    ] {
+        (SimulatedServer.effortRefusal, SimulatedServer.efforts) = ((level, words), [])
+        for thinking in [false, true, false, true] {
+            let options = (thinking ? ThinkingDecision.forced : .routine).options(model: model)
+            do { for try await _ in client.stream(messages: [.user("Hello")], tools: [], options: options) {} } catch {
+                check(model == "no-Thinking" && thinking, "\(model) answers without the level: \(error)")
+            }
+        }
+        check(SimulatedServer.efforts == expected, "\(model) was sent \(SimulatedServer.efforts)")
     }
 }
 

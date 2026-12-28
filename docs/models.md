@@ -33,6 +33,9 @@ drops the oldest messages without a word.
 At two steps in three, a request extends the one before, so a server that keeps the prompt it has read only reads what is new. It
 holds up to five screenshots, instead of three with H.
 
+Hover also sends `reasoning_effort`: `medium` when the model should reason, `none` when it should not. A server that refuses one is asked
+without it.
+
 ### Where your data goes
 
 | Address | What Hover sends |

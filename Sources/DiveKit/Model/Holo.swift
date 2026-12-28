@@ -269,12 +269,36 @@ public final class HoloClient: @unchecked Sendable {
             "temperature": options.temperature ?? (options.thinking ? 0.8 : 0.0),
             "chat_template_kwargs": ["enable_thinking": options.thinking],
         ]
-        if options.thinking, let effort = options.reasoningEffort, HoloModels.dense.contains(options.model) { body["reasoning_effort"] = effort }
+        body["reasoning_effort"] = Self.effort(options, profile)
         if !tools.isEmpty {
             body["tools"] = tools
             body["tool_choice"] = options.onlyTool.map { ["type": "function", "function": ["name": $0]] as Any } ?? profile.toolChoice
         }
         return body
+    }
+
+    /// How long to think. On the user's own server it goes to any model: left out, the template of Holo 4 asks for its longest
+    /// reasoning, and at the top of the prompt, so the whole prompt is read again after a step that does not reason. "none" says what
+    /// `enable_thinking` says, for the servers that do not pass it on (Ollama).
+    private static func effort(_ options: Options, _ profile: ModelProfile) -> String? {
+        guard profile.selfHosted else { return options.thinking && HoloModels.dense.contains(options.model) ? options.reasoningEffort : nil }
+        let effort = options.thinking ? options.reasoningEffort ?? "medium" : "none"
+        return effortLock.withLock { refusedEfforts.contains(refusal(effort, options.model, profile.baseURL)) } ? nil : effort
+    }
+    /// Some servers refuse a level that the model does not have. They are not sent it again.
+    private static let effortLock = NSLock()
+    nonisolated(unsafe) private static var refusedEfforts: Set<String> = []
+    private static func refusal(_ effort: String, _ model: String, _ server: URL) -> String { "\(effort) \(model) \(server)" }
+    /// The same request without its effort, when `error` is about that.
+    private static func withoutEffort(_ payload: [String: Any], after error: String) -> [String: Any]? {
+        guard let effort = payload["reasoning_effort"] as? String, let model = payload["model"] as? String,
+            let server = modelServer(model),
+            error.replacingOccurrences(of: model, with: "").range(of: "reasoning|think", options: [.regularExpression, .caseInsensitive]) != nil
+        else { return nil }
+        effortLock.withLock { _ = refusedEfforts.insert(refusal(effort, model, server)) }
+        var plain = payload
+        plain["reasoning_effort"] = nil
+        return plain
     }
 
     /// Streams one completion. Cancelling the consuming task cancels the HTTP request, unless
@@ -305,7 +329,10 @@ public final class HoloClient: @unchecked Sendable {
                     ?? (own ? Self.endpoint : nil)
                 func open(onH: Bool) async throws -> (URLSession.AsyncBytes, URLResponse) {
                     var body = payload
-                    if onH && alt != nil { body["model"] = Self.hFallbackModel }
+                    if onH && alt != nil {
+                        body["model"] = Self.hFallbackModel
+                        if body["reasoning_effort"] as? String == "none" { body["reasoning_effort"] = nil }
+                    }
                     let isH = onH || alt == nil
                     let url = isH ? Self.hEndpoint : alt!
                     try LocalOnly.require(url)
@@ -364,7 +391,12 @@ public final class HoloClient: @unchecked Sendable {
                         let after = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
                         throw HoloError.rateLimited(retryAfter: after, Self.errorMessage(text))
                     }
-                    throw HoloError.http(status, Self.errorMessage(text))
+                    let message = Self.errorMessage(text)
+                    if let plain = Self.withoutEffort(payload, after: message) {
+                        for try await event in self.stream(plain, options: options) { continuation.yield(event) }
+                        return continuation.finish()
+                    }
+                    throw HoloError.http(status, message)
                 }
                 continuation.yield(.firstByte)
                 var parser = HoloStreamParser()

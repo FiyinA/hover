@@ -12,11 +12,15 @@ final class SimulatedServer: URLProtocol {
     /// A streamed tool call, sent only after some seconds.
     nonisolated(unsafe) static var slowCall: (seconds: Double, name: String, arguments: String)?
     private static let lock = NSLock()
-    private static func model(_ request: URLRequest) -> String {
-        guard let stream = request.httpBodyStream else { return "" }
+    /// What this server says to a reasoning effort it does not know, and the efforts it was sent ("-": none given).
+    nonisolated(unsafe) static var effortRefusal: (level: String, words: String)?
+    nonisolated(unsafe) static var efforts: [String] = []
+    private static func model(_ request: URLRequest) -> String { field("model", of: request) ?? "" }
+    private static func field(_ name: String, of request: URLRequest) -> String? {
+        guard let stream = request.httpBodyStream else { return nil }
         stream.open()
         defer { stream.close() }
-        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?["model"] as? String ?? ""
+        return ((try? JSONSerialization.jsonObject(with: stream)) as? [String: Any])?[name] as? String
     }
     /// The servers asked since the last call.
     static func asked() -> [String] {
@@ -60,6 +64,15 @@ final class SimulatedServer: URLProtocol {
                 client?.urlProtocolDidFinishLoading(self)
             }
             RunLoop.current.add(late, forMode: .common)
+            return
+        }
+        if let refusal = Self.effortRefusal {
+            let effort = Self.field("reasoning_effort", of: request) ?? "-", refused = effort == refusal.level
+            Self.lock.withLock { Self.efforts.append(effort) }
+            let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["error": ["message": refused ? refusal.words : ""]]))
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
         let special = request.url!.host! == "api.eu.hcompany.ai" ? Self.europe : nil
