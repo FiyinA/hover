@@ -11,6 +11,10 @@ enum OutcomeVerifier {
         /// over the user.
         var stopsOnInput: Bool { self == .condition }
 
+        /// Seconds to wait for the verdict. Without one the action is refused, and proposing it again costs a whole step: waiting
+        /// longer is cheaper. A report is looked at again on a fresh screen.
+        var patience: Double { self == .condition ? 8 : 3.5 }
+
         /// Whether a verdict given on `checked` still holds on the screen `now`. A result is only reported: a caret
         /// that blinked or a clock that ticked meanwhile does not undo it. A condition lets an action run: any change counts.
         /// `everyDigit`: see `countsEveryDigit`.
@@ -221,7 +225,7 @@ enum OutcomeVerifier {
             return messages
         }
 
-        func evaluate(client: HoloClient, model: String, timeout: Double = 3.5) async throws -> Assessment {
+        func evaluate(client: HoloClient, model: String, timeout: Double? = nil) async throws -> Assessment {
             guard !current.isEmpty, !claim.isEmpty, !request.isEmpty else { return .unavailable }
             return try await withThrowingTaskGroup(of: Assessment.self) { group in
                 group.addTask {
@@ -239,7 +243,7 @@ enum OutcomeVerifier {
                     return .unavailable
                 }
                 group.addTask {
-                    try await Task.sleep(nanoseconds: UInt64(timeout * 1e9))
+                    try await Task.sleep(nanoseconds: UInt64((timeout ?? kind.patience) * 1e9))
                     return .unavailable
                 }
                 defer { group.cancelAll() }
