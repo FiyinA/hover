@@ -27,8 +27,6 @@ public final class HoloClient: @unchecked Sendable {
     public static var isSelfHosted: Bool { saved.flatMap(HoloModels.url) != nil }
     public static var endpoint: URL { baseURL.appendingPathComponent("chat/completions") }
     static var hEndpoint: URL { URL(string: defaultBaseURL + "/chat/completions")! }
-    /// The key for a self-hosted server (HOLO_BASE_KEY), never the H key: that one goes to H only.
-    static var selfHostedKey: String { Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? "none" }
     /// While the server of one model (`endpoints`) is unreachable (a dropped tunnel), its calls go to the H Models API for a
     /// minute. Never when the user runs Hover on their own server (`isSelfHosted`).
     public static let hFallbackModel = Preferences.hFallbackModel
@@ -42,12 +40,10 @@ public final class HoloClient: @unchecked Sendable {
     nonisolated(unsafe) private static var downUntil: [String: Date] = [:]
     public static func isDown(_ url: URL) -> Bool { downLock.withLock { Date() < (downUntil[url.host ?? ""] ?? .distantPast) } }
     static func markDown(_ url: URL) { downLock.withLock { downUntil[url.host ?? ""] = Date().addingTimeInterval(60) } }
-    /// The H key goes to H's own servers only; another server gets HOLO_BASE_KEY.
+    /// The H key goes to H's own servers only; another server gets the key that is for it (`OwnServer.key`).
     static func key(for url: URL, hKey: String) -> String {
-        if let host = url.host, host == "hcompany.ai" || host.hasSuffix(".hcompany.ai") {
-            return Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? hKey
-        }
-        return selfHostedKey
+        let onH = url.host.map { $0 == "hcompany.ai" || $0.hasSuffix(".hcompany.ai") } == true
+        return OwnServer.key(for: url) ?? (onH ? hKey : "none")
     }
     /// Calls that went to the H Models API instead (for benches and logs).
     nonisolated(unsafe) private static var fallbacks = 0
@@ -66,6 +62,11 @@ public final class HoloClient: @unchecked Sendable {
 
     /// Seconds without a byte before a call to the user's own server is given up.
     static let ownServerPatience: TimeInterval = 300
+
+    /// How long a question asked beside a decision may take: the judge, a check of the result, the reading of the request. A model on a
+    /// laptop needs as long for it as for a decision. Given up on after `seconds`, it would leave every check without a verdict, and
+    /// the server would still work on it.
+    static func patience(_ seconds: TimeInterval) -> TimeInterval { isSelfHosted ? ownServerPatience : seconds }
 
     public struct Options: Sendable {
         public var model = "holo4-35b-a3b"
@@ -142,6 +143,9 @@ public final class HoloClient: @unchecked Sendable {
         public var args: [String: Any] {
             (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
         }
+
+        /// False when the response ended inside the call (its token limit): what is there is only the start of it.
+        var isWhole: Bool { HoloStreamParser.isCompleteObject(arguments) }
     }
 
     public struct Usage: Sendable, Equatable {
@@ -213,7 +217,7 @@ public final class HoloClient: @unchecked Sendable {
     /// is still streaming (a speculation left to finish, a hedge) does not pay a handshake; then ramps one up (`ramp`).
     public func warmUp(connections: Int = 2) async {
         var request = URLRequest(url: Self.baseURL.appendingPathComponent("models"))
-        request.setValue("Bearer \(Self.isSelfHosted ? Self.selfHostedKey : key)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(Self.isSelfHosted ? Self.key(for: Self.baseURL, hKey: key) : key)", forHTTPHeaderField: "Authorization")
         guard LocalOnly.allows(request.url) else { return }
         let session = session(for: Self.baseURL)
         await withTaskGroup(of: Void.self) { group in
@@ -258,19 +262,84 @@ public final class HoloClient: @unchecked Sendable {
         let profile = HoloModels.profile(options.model)
         var body: [String: Any] = [
             "model": options.model,
-            "messages": messages.map(\.json),
+            "messages": Self.takesTurns(options.model, profile) ? Self.inTurns(messages.map(\.json)) : messages.map(\.json),
             "stream": true,
             "stream_options": ["include_usage": true],
             "max_tokens": options.maxTokens,
             "temperature": options.temperature ?? (options.thinking ? 0.8 : 0.0),
             "chat_template_kwargs": ["enable_thinking": options.thinking],
         ]
-        if options.thinking, let effort = options.reasoningEffort, HoloModels.dense.contains(options.model) { body["reasoning_effort"] = effort }
+        body["reasoning_effort"] = Self.effort(options, profile)
         if !tools.isEmpty {
             body["tools"] = tools
             body["tool_choice"] = options.onlyTool.map { ["type": "function", "function": ["name": $0]] as Any } ?? profile.toolChoice
         }
         return body
+    }
+
+    /// How long to think. On the user's own server it goes to any model: left out, the template of Holo 4 asks for its longest
+    /// reasoning, and at the top of the prompt, so the whole prompt is read again after a step that does not reason. "none" says what
+    /// `enable_thinking` says, for the servers that do not pass it on (Ollama).
+    private static func effort(_ options: Options, _ profile: ModelProfile) -> String? {
+        guard profile.selfHosted else { return options.thinking && HoloModels.dense.contains(options.model) ? options.reasoningEffort : nil }
+        let effort = options.thinking ? options.reasoningEffort ?? "medium" : "none"
+        return refusalLock.withLock { refusedEfforts.contains(refusal(effort, options.model, profile.baseURL)) } ? nil : effort
+    }
+    /// Some servers refuse a level that the model does not have. They are not sent it again.
+    private static let refusalLock = NSLock()
+    nonisolated(unsafe) private static var refusedEfforts: Set<String> = []
+    private static func refusal(_ effort: String, _ model: String, _ server: URL) -> String { "\(effort) \(model) \(server)" }
+    /// The same request without its effort, when `error` is about that.
+    private static func withoutEffort(_ payload: [String: Any], after error: String) -> [String: Any]? {
+        guard let effort = payload["reasoning_effort"] as? String, let model = payload["model"] as? String,
+            let server = modelServer(model),
+            error.replacingOccurrences(of: model, with: "").range(of: "reasoning|think", options: [.regularExpression, .caseInsensitive]) != nil
+        else { return nil }
+        refusalLock.withLock { _ = refusedEfforts.insert(refusal(effort, model, server)) }
+        var plain = payload
+        plain["reasoning_effort"] = nil
+        return plain
+    }
+
+    /// Some templates (Mistral) refuse two messages of the user in a row, even with a call and its result between them. Holo is
+    /// trained on them, so only a server that refused them gets the other form.
+    nonisolated(unsafe) private static var turnTakers: Set<String> = []
+    private static func takesTurns(_ model: String, _ profile: ModelProfile) -> Bool {
+        profile.selfHosted && refusalLock.withLock { turnTakers.contains("\(model) \(profile.baseURL)") }
+    }
+    /// The same request in turns, when `error` is about that.
+    private static func withTurns(_ payload: [String: Any], after error: String) -> [String: Any]? {
+        guard error.range(of: "roles must alternate", options: .caseInsensitive) != nil, let model = payload["model"] as? String,
+            let server = modelServer(model), let messages = payload["messages"] as? [[String: Any]]
+        else { return nil }
+        let turns = inTurns(messages)
+        guard !(turns as NSArray).isEqual(to: messages) else { return nil }
+        refusalLock.withLock { _ = turnTakers.insert("\(model) \(server)") }
+        var taken = payload
+        taken["messages"] = turns
+        return taken
+    }
+    /// The user and the assistant one after the other, calls and results aside: two messages of one in a row become one, and after a
+    /// result the assistant says a word before the next screen.
+    static func inTurns(_ messages: [[String: Any]]) -> [[String: Any]] {
+        func parts(_ content: Any?) -> [[String: Any]] {
+            content as? [[String: Any]] ?? (content as? String).map { [["type": "text", "text": $0]] } ?? []
+        }
+        var out: [[String: Any]] = [], next = "user"
+        for message in messages {
+            let role = message["role"] as? String ?? ""
+            guard role == "user" || (role == "assistant" && message["tool_calls"] == nil) else { out.append(message); continue }
+            if role == next {
+                next = role == "user" ? "assistant" : "user"
+            } else if let last = out.last, last["role"] as? String == role, last["tool_calls"] == nil {
+                out[out.count - 1]["content"] = parts(last["content"]) + parts(message["content"])
+                continue
+            } else {
+                out.append(["role": next, "content": next == "user" ? "Go on." : "I look at the screen."])
+            }
+            out.append(message)
+        }
+        return out
     }
 
     /// Streams one completion. Cancelling the consuming task cancels the HTTP request, unless
@@ -301,7 +370,10 @@ public final class HoloClient: @unchecked Sendable {
                     ?? (own ? Self.endpoint : nil)
                 func open(onH: Bool) async throws -> (URLSession.AsyncBytes, URLResponse) {
                     var body = payload
-                    if onH && alt != nil { body["model"] = Self.hFallbackModel }
+                    if onH && alt != nil {
+                        body["model"] = Self.hFallbackModel
+                        if body["reasoning_effort"] as? String == "none" { body["reasoning_effort"] = nil }
+                    }
                     let isH = onH || alt == nil
                     let url = isH ? Self.hEndpoint : alt!
                     try LocalOnly.require(url)
@@ -360,7 +432,12 @@ public final class HoloClient: @unchecked Sendable {
                         let after = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
                         throw HoloError.rateLimited(retryAfter: after, Self.errorMessage(text))
                     }
-                    throw HoloError.http(status, Self.errorMessage(text))
+                    let message = Self.errorMessage(text)
+                    if let accepted = Self.withoutEffort(payload, after: message) ?? Self.withTurns(payload, after: message) {
+                        for try await event in self.stream(accepted, options: options) { continuation.yield(event) }
+                        return continuation.finish()
+                    }
+                    throw HoloError.http(status, message)
                 }
                 continuation.yield(.firstByte)
                 var parser = HoloStreamParser()
@@ -373,6 +450,12 @@ public final class HoloClient: @unchecked Sendable {
                         HServer.leaveEurope()  // from the next request on: this answer has begun
                     }
                     for event in parser.feed(line) { continuation.yield(event) }
+                    if let failure = parser.failure, !parser.handedOut {
+                        // As if the server had answered with it. On H's servers, only a rate limit: after another error the reply is empty,
+                        // and Hover asks again.
+                        if own { throw failure }
+                        if case .rateLimited = failure { throw failure }
+                    }
                     if parser.finished { break }
                 }
                 for event in parser.finish() { continuation.yield(event) }
@@ -381,7 +464,9 @@ public final class HoloClient: @unchecked Sendable {
                 continuation.finish(throwing: error)
             }
         }
-        let letFinish = options.letFinish
+        // Left to finish, a call keeps the connection for the next one. The user's own server would work on a stopped task for minutes,
+        // and make the next request wait behind it.
+        let letFinish = options.letFinish && !Self.isSelfHosted
         continuation.onTermination = { _ in if !letFinish { task.cancel() } }
         return stream
     }
@@ -401,11 +486,16 @@ public final class HoloClient: @unchecked Sendable {
 /// Server-sent chat-completion chunks → events. A tool call is emitted as soon as its
 /// arguments parse as a complete JSON object, not at the end of the response.
 public struct HoloStreamParser {
-    private struct Partial { var id = "", name = "", arguments = "", emitted = false }
+    /// A server that gives its calls no id gets one that no other step has.
+    private struct Partial { var id = "call_" + UUID().uuidString.prefix(8), name = "", arguments = "", emitted = false }
     private var calls: [Int: Partial] = [:]
     private var usage: HoloClient.Usage?
     private var finishReason: String?
     public private(set) var finished = false
+    /// The server failed after it had begun to answer (out of memory, a prompt too long): it says so in the stream.
+    private(set) var failure: HoloClient.HoloError?
+    /// A whole call is out: the task goes on with it, whatever happens to the rest of the response.
+    var handedOut: Bool { calls.values.contains(where: \.emitted) }
 
     public init() {}
 
@@ -417,6 +507,10 @@ public struct HoloStreamParser {
         guard let data = payload.data(using: .utf8),
             let chunk = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
+        if let error = chunk["error"], !Self.isNothing(error) {
+            failure = Self.failure(error, message: (error as? String) ?? HoloClient.errorMessage(payload))
+            return []
+        }
         var out: [HoloClient.Event] = []
         if let u = chunk["usage"] as? [String: Any] {
             var usage = HoloClient.Usage()
@@ -440,7 +534,7 @@ public struct HoloStreamParser {
                 }
                 if !p.emitted, !p.name.isEmpty, Self.isCompleteObject(p.arguments) {
                     p.emitted = true
-                    out.append(.toolCall(.init(id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name, arguments: p.arguments)))
+                    out.append(.toolCall(.init(id: p.id, name: p.name, arguments: p.arguments)))
                 } else if !p.emitted, index == 0, calls.count <= 1, p.name == "answer",
                     let preview = Self.answerPrefix(p.arguments)
                 {
@@ -452,17 +546,41 @@ public struct HoloStreamParser {
         return out
     }
 
+    /// The error an HTTP answer would have been. Without a code, or when the prompt is too long, which servers also call their own fault
+    /// (500), it is about the request: asking again changes nothing, and the user reads what the server says.
+    private static func failure(_ error: Any, message: String) -> HoloClient.HoloError {
+        let fields = error as? [String: Any] ?? [:]
+        let code = fields["code"] as? Int ?? (fields["code"] as? String).flatMap(Int.init)
+        func says(_ pattern: String, _ texts: [String]) -> Bool {
+            texts.contains { $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        if code == 429 || says("rate.?limit", ["code", "type"].compactMap { fields[$0] as? String }) { return .rateLimited(retryAfter: nil, message) }
+        guard let code, (400..<600).contains(code), !(code >= 500 && says(#"context (?:size|length|window)|too long|too many tokens"#, [message])) else {
+            return .http(400, message)
+        }
+        return .http(code, message)
+    }
+
+    /// `{}`, `""`, `false`: some servers send the field with nothing in it.
+    private static func isNothing(_ value: Any) -> Bool {
+        switch value {
+        case let text as String: return text.allSatisfy(\.isWhitespace)
+        case let number as NSNumber: return number.intValue == 0
+        case let fields as [String: Any]: return fields.values.allSatisfy(isNothing)
+        case let list as [Any]: return list.allSatisfy(isNothing)
+        default: return value is NSNull
+        }
+    }
+
     /// End of stream: hand out calls whose arguments never closed cleanly, then `done`.
     public mutating func finish() -> [HoloClient.Event] {
         var out: [HoloClient.Event] = []
         for index in calls.keys.sorted() {
             guard var p = calls[index], !p.emitted, !p.name.isEmpty else { continue }
             p.emitted = true; calls[index] = p
-            out.append(
-                .toolCall(
-                    .init(
-                        id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name,
-                        arguments: p.arguments.isEmpty ? "{}" : p.arguments)))
+            // A tool without arguments: some servers write nothing there, or "null".
+            let none = ["", "null"].contains(p.arguments.trimmingCharacters(in: .whitespacesAndNewlines))
+            out.append(.toolCall(.init(id: p.id, name: p.name, arguments: none ? "{}" : p.arguments)))
         }
         out.append(.done(finish: finishReason, usage: usage))
         return out

@@ -94,6 +94,8 @@ import Foundation
         "Screen capture unavailable.": "La capture de l’écran n’est pas disponible.",
         "I kept scrolling through the same views without making progress.": "Je faisais défiler les mêmes pages sans avancer.",
         "I was going round in circles: the same action kept doing nothing on screen.": "Je tournais en rond : la même action ne changeait rien à l’écran.",
+        "Holo’s answer was too long, and was cut each time. Ask for a part of it.":
+            "La réponse de Holo était trop longue, et a été coupée à chaque fois. Demandez-en une partie.",
         "Holo lost the thread and kept talking instead of acting. Try asking again in other words.":
             "Holo a perdu le fil et parlait au lieu d’agir. Redemandez avec d’autres mots.",
         "I couldn't verify the result on screen. Check the current state before repeating the action.":

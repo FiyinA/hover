@@ -42,6 +42,32 @@ public enum OwnServer {
         case failed(String)
     }
 
+    /// The key of a server, and of no other (HOLO_BASE_KEY). One in the Vault is for the address chosen there. One in the environment or in
+    /// `.env.holo` is for the HOLO_BASE_URL named with it; with no address there, it is for the server Hover was told to use otherwise.
+    public static func key(for url: URL) -> String? {
+        key(for: url, chosen: Preferences.baseURL, inVault: Vault.get(keyName), places: Credentials.places())
+    }
+
+    static func key(for url: URL, chosen: String?, inVault: String?, places: [[String: String]]) -> String? {
+        func isFor(_ address: String) -> Bool { HoloModels.url(address).map { same($0, url) } ?? false }
+        if let inVault, let chosen, isFor(chosen) { return inVault }
+        func address(_ place: [String: String]) -> String? { place["HOLO_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 } }
+        let elsewhere = places.lazy.compactMap(address).first
+        return places.first { place in
+            guard place[keyName]?.isEmpty == false else { return false }
+            return (address(place) ?? elsewhere).map(isFor) ?? true
+        }?[keyName]
+    }
+
+    /// The same server, whatever the path: scheme, host and port.
+    private static func same(_ a: URL, _ b: URL) -> Bool {
+        func server(_ url: URL) -> [String] {
+            let scheme = url.scheme?.lowercased() ?? ""
+            return [scheme, LocalOnly.isLoopback(url) ? "localhost" : url.host?.lowercased() ?? "", String(url.port ?? (scheme == "https" ? 443 : 80))]
+        }
+        return server(a) == server(b)
+    }
+
     /// macOS refuses http to a domain name. An IP address, localhost and a `.local` name pass.
     static let blockedHTTP = "macOS blocks http to a domain name. Use https, or the server’s IP address."
     static func isBlockedHTTP(_ error: Error) -> Bool { (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection }

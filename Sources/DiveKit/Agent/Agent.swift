@@ -162,7 +162,7 @@ import ImageIO
     public var profile: ModelProfile { HoloModels.profile(settings.model) }
 
     private var rateRetries = 0
-    private var messages: [Message] = []
+    var messages: [Message] = []
     /// Sent with every step as `x-session-id`, so the H Models API serves the whole conversation from one replica
     /// and its prefix cache: renewed when the history starts over.
     private var conversation = UUID().uuidString
@@ -283,9 +283,9 @@ import ImageIO
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
-    func connect(_ key: String) -> HoloClient {
+    func connect(_ key: String, protocols: [AnyClass] = []) -> HoloClient {
         if let client, client.key == key { return client }
-        let fresh = HoloClient(apiKey: key)
+        let fresh = HoloClient(apiKey: key, protocols: protocols)
         client = fresh
         return fresh
     }
@@ -498,7 +498,7 @@ import ImageIO
         log?.event("forgotten", [:])
         messages = Array(messages.prefix(1))
         conversation = UUID().uuidString
-        corrections = []; screenTexts = []
+        corrections = []; screenTexts = []; steady = SteadyPrompt()
         requestText = nil; lastTask = nil; endedAt = nil
         Phrases.follow(asked)
         let reply = Phrases.shown(Self.forgotten)
@@ -730,10 +730,11 @@ import ImageIO
         let gen = generation, epoch = taskEpoch
         asideTask?.cancel()
         log?.event("aside", ["text": question])
-        let history = outgoingMessages(
+        var history = outgoingMessages(
             Interjection.messages(
                 after: messages, prior: asides, question: question,
                 screen: screen?.frame()?.jpeg))
+        if ownServer { history = steady.aside(history) }
         let tools = actingTools.isEmpty ? stepTools(currentRequest ?? "") : actingTools
         let session = conversation  // the acting loop's replica, which holds this history
         let started = ProcessInfo.processInfo.systemUptime
@@ -949,7 +950,7 @@ import ImageIO
     private let mouth = Mouth()
     public internal(set) var busy = false
     private var current: Task<Void, Never>?
-    private var gate: Gate?
+    var gate: Gate?
     // Invalidate an asynchronous hands-free verdict as soon as the user takes another turn.
     private var speechRevision: UInt64 = 0
 
@@ -1114,7 +1115,7 @@ import ImageIO
             abortSpeculation()
         }
         guard !busy else { return }
-        let gate = Gate(text: text, mark: messages.count)
+        let gate = Self.gate(for: text, after: &messages)
         self.gate = gate
         speculations += 1
         log?.event("speculate", ["text": text])
@@ -1229,7 +1230,7 @@ import ImageIO
         turnEnd = ProcessInfo.processInfo.systemUptime
         // The call starts now; its first action waits for the verdict (it comes first: ~0.14 s against ~0.6 s)
         // and for the turn to settle.
-        let held = Gate(text: text, mark: messages.count)
+        let held = Self.gate(for: text, after: &messages)
         gate = held
         request(text, gate: held, saidAt: saidAt)
         release(held, for: text, spoken: spoken, gen: gen, after: verdict)
@@ -1384,7 +1385,7 @@ import ImageIO
     }
 
     /// Drops a speculative request that has not acted yet, and its trace in the conversation.
-    private func abortSpeculation() {
+    func abortSpeculation() {
         guard let gate, gate.open == nil else { return }
         log?.event("speculationDropped", [:])
         takenWords = nil
@@ -1607,7 +1608,7 @@ import ImageIO
         pool.noteCall(model)
         var assessment: OutcomeVerifier.Assessment
         do {
-            assessment = try await check.evaluate(client: client, model: model)
+            assessment = try await waiting(gen, step: step) { try await check.evaluate(client: client, model: model) }
         } catch HoloClient.HoloError.rateLimited(let retry, let message) {
             pool.markLimited(model, retryAfter: retry, message: message)
             assessment = .unavailable
@@ -1636,7 +1637,7 @@ import ImageIO
         let request: String
         let gen: Int
         /// The request's message in the history.
-        let taskIndex: Int
+        var taskIndex: Int
         /// What Holo read in the request: `unread` until the first tool call or reply, which waits for it.
         var reading = RequestReading.unread {
             didSet { if reading.has(.everyItem) || reading.has(.ongoing) || reading.has(.gathers) { maxSteps = max(maxSteps, 400) } }
@@ -1651,6 +1652,12 @@ import ImageIO
         var maxSteps: Int
         var thinking: ThinkingDecision
         var stuckSteps = 0
+        /// Calls cut before their end since the last whole one.
+        var cuts = 0
+        /// The user's own server refused the history: a quarter of it from here on, and earlier requests in a line each.
+        var short = false
+        /// The whole history, until the server takes that one.
+        var whole: [Message]?
         /// The last thing that was watched for, whether it happened, and the window it was in.
         var watched: (watch: Watch, met: Bool, window: WatchedWindow?, step: Int)?
         /// The screen changed by itself while Holo was looking at it (`movesOn`).
@@ -1791,6 +1798,7 @@ import ImageIO
 
         guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
         corrections = []
+        steady = SteadyPrompt()
         found = nil
         guardrail.begin()
         madeTools = settings.makesTools ? ToolBox.tools : []
@@ -1846,7 +1854,10 @@ import ImageIO
         run.readsRest = goesOn
         run.asksAgain = asksAgain
         defer {
-            if isCurrent(gen), !Task.isCancelled { taskMessage = nil }
+            if isCurrent(gen), !Task.isCancelled {
+                taskMessage = nil
+                if let whole = run.whole { messages = whole }  // refused all the same: its length was not the reason
+            }
             // A newer task may be using it: it gives it back at its own end.
             if isCurrent(gen) { FullPages.close() }
         }
@@ -1891,7 +1902,7 @@ import ImageIO
             }
             run.step += 1
             if run.gate == nil {
-                WorkingMemory.boundHistory(&messages, after: run.taskIndex)
+                WorkingMemory.boundHistory(&messages, after: run.taskIndex, size: run.short ? Self.shortHistory : 40_000, whole: ownServer)
             }
             let frontAtLook = observationPID
             let revisionAtLook = inputRevision
@@ -1902,6 +1913,7 @@ import ImageIO
             var options = run.thinking.options(model: activeModel)
             // A comparison of many facts is long to think through, and thinking cut short is lost.
             if takesNotes, options.thinking { options.maxTokens = 8192 }
+            if run.cuts > 0 { options.maxTokens = max(options.maxTokens, 4096) }
             options.letFinish = true
             options.tag = run.gate == nil ? "step" : "spec"
             let t0 = ProcessInfo.processInfo.systemUptime
@@ -1953,6 +1965,7 @@ import ImageIO
                         }
                     case .toolCall(let call):
                         slow?.cancel()
+                        run.whole = nil
                         let receivedMs = ms(since: t0)
                         if let g = run.gate {
                             // Speculative call: nothing runs before the user has really finished.
@@ -1964,7 +1977,7 @@ import ImageIO
                         await sorting.settled()
                         guard !Task.isCancelled, isCurrent(gen) else { restartable = false; return .aborted }
                         if restartRequested && !turn.ran { break streamLoop }
-                        run.reading = await currentReading()
+                        run.reading = await waiting(gen, step: run.step) { await currentReading() }
                         // The user may have spoken while it was read.
                         await sorting.settled()
                         guard !Task.isCancelled, isCurrent(gen) else { restartable = false; return .aborted }
@@ -2011,6 +2024,24 @@ import ImageIO
                     if !steering.isEmpty { notes.append(takeSteering(&run)) }
                     continue
                 }
+                if ownServer, turn.calls.isEmpty, case HoloClient.HoloError.http(400, _) = error {
+                    // Longer than its context, or more screenshots than it takes: each server says it in its own words, and at once.
+                    // Asked again without the extra screenshots, then with less history.
+                    if let g = run.gate {
+                        // The user may still take their words back: until their turn is over, the history before them stays as it is.
+                        let allowed = await g.wait()
+                        run.gate = nil
+                        guard allowed, !Task.isCancelled, isCurrent(gen) else { return .aborted }
+                        if let t = turnEnd { run.latencyStart = t }
+                    }
+                    if steady.extends || shorten(&run) {
+                        if steady.extends { steady.pictures = 0 }
+                        run.step -= 1
+                        messages.removeLast()
+                        log?.event("refused", metrics: .init(step: run.step + 1), debug: ["short": run.short])
+                        continue
+                    }
+                }
                 return .failed(Self.describe(error))
             }
             rateRetries = 0
@@ -2045,7 +2076,7 @@ import ImageIO
                 continue
             }
             if turn.calls.isEmpty {
-                run.reading = await currentReading()
+                run.reading = await waiting(gen, step: run.step) { await currentReading() }
                 guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
             }
             if turn.calls.isEmpty, turn.finishReason == "length", options.thinking {
@@ -2058,6 +2089,7 @@ import ImageIO
             }
             // A retry rebuilds the observation. Consume its notes only once the turn is accepted.
             notes.removeAll()
+            run.whole = nil
             // History: the parsed calls, then one result per call. Reasoning is kept only if Holo reasons all along.
             if turn.calls.isEmpty {
                 messages.append(.assistant(turn.content))
@@ -2497,8 +2529,10 @@ import ImageIO
                 guard let self else { return nil }
                 let start = ProcessInfo.processInfo.systemUptime
                 do {
-                    let (verdict, model) = try await RiskJudge.judge(
-                        client: client, pool: self.pool, model: self.settings.model, request: words, action: action, crop: crop)
+                    let (verdict, model) = try await self.waiting(gen, step: step) {
+                        try await RiskJudge.judge(
+                            client: client, pool: self.pool, model: self.settings.model, request: words, action: action, crop: crop)
+                    }
                     self.log?.event(
                         "judge", metrics: .init(step: step, ms: self.ms(since: start)),
                         debug: ["model": model, "effect": verdict.effect.rawValue, "action": action])
@@ -2680,10 +2714,21 @@ import ImageIO
         return nil
     }
 
+    /// The response ran out of tokens inside this call: half an answer is not the answer, and half a text is not written.
+    private func cut(_ call: HoloClient.ToolCall, _ run: inout TaskRun, _ turn: inout StepTurn) -> CallResult {
+        log?.event("cutCall", metrics: .init(step: run.step), debug: ["tool": call.name, "arguments": call.arguments])
+        run.cuts += 1
+        guard run.cuts < 4 else { return .end(.failed("Holo’s answer was too long, and was cut each time. Ask for a part of it.")) }
+        turn.outputs.append("✗ Not done: this call was too long and was cut before its end. Make it again, shorter, or do it in several parts.")
+        turn.failed = true
+        return .next
+    }
+
     /// One tool call of a response, as it arrives: held back with a result for Holo, or run.
     private func dispatch(_ call: HoloClient.ToolCall, _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         let frame = c.frame
         if !steering.isEmpty { turn.outputs.append("Not done: the user just spoke. Read their words first."); return .next }
+        guard call.isWhole else { return cut(call, &run, &turn) }
         if call.name != "answer", pausedSinceLook(&turn) { return .next }
         let conditional = OutcomeVerifier.checksCondition(run.request + steerLog, run.reading)
         if turn.touched && (conditional || call.name == "answer") {
@@ -2695,6 +2740,7 @@ import ImageIO
             return .next
         }
         if turn.failed || turn.answer != nil { turn.outputs.append("skipped: an earlier call in this turn failed or answered"); return .next }
+        run.cuts = 0
         // Ask about the concrete proposal, never classify a business
         // decision by the wording on a control. The ordinary safety
         // gates still apply even if the conditions are supported.
@@ -3837,7 +3883,7 @@ import ImageIO
         if needsJudge {
             do {
                 guard let check else { throw RiskJudge.JudgeError.noImage }
-                let (verdict, model) = try await check.value
+                let (verdict, model) = try await waiting(gen, step: step) { try await check.value }
                 click.verdict = verdict
                 click.judged = true
                 click.irreversible = verdict.final(on: click.witness?.identity)
@@ -4220,14 +4266,20 @@ import ImageIO
         }
     }
 
+    /// The model runs on a server of the user's own.
+    private var ownServer: Bool { HoloModels.profile(activeModel).selfHosted }
+    private var steady = SteadyPrompt()
+
     private func streamStep(
         _ client: HoloClient, history: [Message], request: String, options: HoloClient.Options,
         step: Int, notice: String?
     ) -> AsyncThrowingStream<HoloClient.Event, Error> {
         var tools = stepTools(request)
         if settings.taskEvidence { tools = TaskEvidence.tools(tools) }
+        if ownServer, backgroundTurn == nil { tools = steady.tools(tools) }
         actingTools = tools
-        let outgoing = TaskEvidence.applying(notice, to: outgoingMessages(history))
+        var outgoing = TaskEvidence.applying(notice, to: outgoingMessages(history))
+        if ownServer { outgoing = steady.next(outgoing) }
         var options = options
         options.session = conversation
         if let log, log.level == .debug {
@@ -4312,10 +4364,17 @@ import ImageIO
         .user([.text("<observation>\n"), .jpeg(jpeg), .text("\n" + context + "\n</observation>")])
     }
 
+    /// The gate of a spoken request. The history is shortened first, when nothing runs: the gate marks where to roll back to.
+    static func gate(for text: String, after messages: inout [Message]) -> Gate {
+        compact(&messages)
+        return Gate(text: text, mark: messages.count)
+    }
+
     /// Long voice sessions: past `limit` messages, drop the oldest whole requests (a request
     /// starts with the user's words), keeping the system prompt. With `record`, one message
-    /// right after it lists the dropped requests and their answers.
-    nonisolated static func compact(_ messages: inout [Message], limit: Int = 80, keep: Int = 60, record: Bool = WorkingMemory.records) {
+    /// right after it lists the dropped requests and their answers. The user's own server may have a short context: half of that.
+    nonisolated static func compact(_ messages: inout [Message], record: Bool = WorkingMemory.records) {
+        let (limit, keep) = HoloModels.profile(Preferences.model ?? HoloModels.main).selfHosted ? (40, 30) : (80, 60)
         guard messages.count > limit else { return }
         let earliest = messages.count - keep
         guard
@@ -4327,6 +4386,24 @@ import ImageIO
         messages.removeSubrange(1..<cut)
         if let note { messages.insert(note, at: 1) }
     }
+
+    /// The user's own server refused the history: what comes before the last screen gets shorter, earlier requests in a line each and a
+    /// quarter of this one. False when nothing can go.
+    private func shorten(_ run: inout TaskRun) -> Bool {
+        guard !run.short else { return false }
+        var shorter = Array(messages.dropLast()), request = run.taskIndex
+        if request > 1 {
+            let earlier = [HistoryRecord.requests(replacing: shorter[1..<request])].compactMap { $0 }
+            shorter.replaceSubrange(1..<request, with: earlier)
+            request = 1 + earlier.count
+        }
+        WorkingMemory.boundHistory(&shorter, after: request, size: Self.shortHistory, whole: true)
+        guard shorter.count < messages.count - 1 else { return false }
+        (run.whole, run.short, run.taskIndex) = (messages, true, request)
+        messages = shorter + messages.suffix(1)
+        return true
+    }
+    private static let shortHistory = 10_000
 
     /// A request stopped for repeating itself: the steps that only did the actions of `loop` leave the history, and one
     /// line says what was tried. Left there, they were copied by the next request, whatever it asked for.
@@ -4698,16 +4775,24 @@ import ImageIO
     nonisolated static let busyModel = "Holo is busy, trying again…"
     /// Seconds without an action or an answer before the user is told that the server is slow (of 830 steps measured
     /// 22-23 Dec, half took under 1 s and 3 took over 10 s).
-    nonisolated static let slowAfter = 10.0
+    var slowAfter = 10.0
 
     /// Tells the user that the server is slow, unless the step gets an action or an answer first (it then cancels this).
     private func tellIfSlow(_ gen: Int, step: Int) -> Task<Void, Never> {
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.slowAfter * 1e9))
+            guard let seconds = self?.slowAfter else { return }
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
             guard !Task.isCancelled, let self else { return }
             log?.event("slowModel", metrics: .init(step: step))
             emit(gen, .delayed(HoloClient.isSelfHosted ? Self.slowOwnModel : Self.slowModel))
         }
+    }
+
+    /// The same for a question asked beside a step (a judge, a check, the reading of the request): on one's own server it can take minutes too.
+    private func waiting<T>(_ gen: Int, step: Int, for answer: () async throws -> T) async rethrows -> T {
+        let slow = tellIfSlow(gen, step: step)
+        defer { slow.cancel() }
+        return try await answer()
     }
 
     static func describe(_ error: Error) -> String {
