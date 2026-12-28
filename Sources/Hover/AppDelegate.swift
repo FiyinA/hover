@@ -401,6 +401,10 @@ import DiveKit
         "Stopped from the Dock": "Stopped from the Dock.",
         "Stopped from the menu": "Stopped from the menu.", "Stopped with the button": "You pressed Stop.", "Stopped": "You said stop.",
         "Blocked or interrupted by user input.": "You took the mouse or the keyboard.",
+        "Spoken input changed": "You changed the spoken language.",
+        "Background mode changed": "You turned work in the background on or off.",
+        "The model server changed": "You changed the model server.",
+        "Background task stopped because you switched to the selected app.": "You switched to the app of the background task.",
     ]
 
     /// A question asked by keyboard is answered by keyboard: the field opens again, under the question itself.

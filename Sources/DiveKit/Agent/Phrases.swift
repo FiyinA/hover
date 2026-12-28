@@ -88,6 +88,10 @@ import Foundation
         "Stopped from the menu.": "Arrêté depuis le menu.",
         "You pressed Stop.": "Vous avez appuyé sur Stop.", "Stop the task": "Arrêter la tâche", "You said stop.": "Vous avez dit stop.",
         "You took the mouse or the keyboard.": "Vous avez repris la souris ou le clavier.",
+        "You changed the spoken language.": "Vous avez changé la langue parlée.",
+        "You turned work in the background on or off.": "Vous avez activé ou désactivé le travail en arrière-plan.",
+        "You changed the model server.": "Vous avez changé de serveur de modèle.",
+        "You switched to the app of the background task.": "Vous êtes passé à l’app de la tâche en arrière-plan.",
         "I could not see the screen (Screen Recording may be off for Hover).":
             "Je n’ai pas pu voir l’écran (l’enregistrement de l’écran est peut-être désactivé pour Hover).",
         "The Mac is locked, so I stopped. Unlock it and ask again.": "Le Mac est verrouillé, je me suis arrêté. Déverrouillez-le et redemandez.",
