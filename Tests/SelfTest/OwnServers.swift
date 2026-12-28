@@ -50,6 +50,7 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
     await streamErrorChecks(own: false)
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
     await streamErrorChecks(own: true)
+    await slowReadingChecks()
     await sentKeyChecks()
 }
 
@@ -167,4 +168,24 @@ private func keyChecks() {
     case .failed(let why): check(own && why.contains("Context size has been exceeded."), "\(place) says what is wrong: \(why)")
     default: check(false, "\(place), an error then an answer: \(outcome)")
     }
+}
+
+/// One's own server also takes its time for the questions asked beside a step: the user is told that it is still working.
+@MainActor private func slowReadingChecks() async {
+    defer { SimulatedServer.slowCall = nil; _ = SimulatedServer.asked() }
+    SimulatedServer.slowCall = (0.4, "reading", #"{"traits":[]}"#)
+    let agent = Agent()
+    _ = agent.connect("hk-test", protocols: [SimulatedServer.self])
+    agent.slowAfter = 0.1
+    var told: [String] = []
+    agent.onPhase = { if case .delayed(let text) = $0 { told.append(text) } }
+    let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0)
+    let outcome = await agent.workLoop("Which folder is 7?", gen: 0, start: 0, gate: nil, initialFrame: frame) { _ in
+        AsyncThrowingStream {
+            $0.yield(.toolCall(.init(id: "a", name: "answer", arguments: #"{"content":"Page 7."}"#)))
+            $0.finish()
+        }
+    }
+    if case .answered("Page 7.") = outcome {} else { check(false, "the answer waits for the reading: \(outcome)") }
+    check(told == [Agent.slowOwnModel], "a long reading of the request says that the server is working: \(told)")
 }

@@ -1607,7 +1607,7 @@ import ImageIO
         pool.noteCall(model)
         var assessment: OutcomeVerifier.Assessment
         do {
-            assessment = try await check.evaluate(client: client, model: model)
+            assessment = try await waiting(gen, step: step) { try await check.evaluate(client: client, model: model) }
         } catch HoloClient.HoloError.rateLimited(let retry, let message) {
             pool.markLimited(model, retryAfter: retry, message: message)
             assessment = .unavailable
@@ -1967,7 +1967,7 @@ import ImageIO
                         await sorting.settled()
                         guard !Task.isCancelled, isCurrent(gen) else { restartable = false; return .aborted }
                         if restartRequested && !turn.ran { break streamLoop }
-                        run.reading = await currentReading()
+                        run.reading = await waiting(gen, step: run.step) { await currentReading() }
                         // The user may have spoken while it was read.
                         await sorting.settled()
                         guard !Task.isCancelled, isCurrent(gen) else { restartable = false; return .aborted }
@@ -2048,7 +2048,7 @@ import ImageIO
                 continue
             }
             if turn.calls.isEmpty {
-                run.reading = await currentReading()
+                run.reading = await waiting(gen, step: run.step) { await currentReading() }
                 guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
             }
             if turn.calls.isEmpty, turn.finishReason == "length", options.thinking {
@@ -2500,8 +2500,10 @@ import ImageIO
                 guard let self else { return nil }
                 let start = ProcessInfo.processInfo.systemUptime
                 do {
-                    let (verdict, model) = try await RiskJudge.judge(
-                        client: client, pool: self.pool, model: self.settings.model, request: words, action: action, crop: crop)
+                    let (verdict, model) = try await self.waiting(gen, step: step) {
+                        try await RiskJudge.judge(
+                            client: client, pool: self.pool, model: self.settings.model, request: words, action: action, crop: crop)
+                    }
                     self.log?.event(
                         "judge", metrics: .init(step: step, ms: self.ms(since: start)),
                         debug: ["model": model, "effect": verdict.effect.rawValue, "action": action])
@@ -3852,7 +3854,7 @@ import ImageIO
         if needsJudge {
             do {
                 guard let check else { throw RiskJudge.JudgeError.noImage }
-                let (verdict, model) = try await check.value
+                let (verdict, model) = try await waiting(gen, step: step) { try await check.value }
                 click.verdict = verdict
                 click.judged = true
                 click.irreversible = verdict.final(on: click.witness?.identity)
@@ -4713,16 +4715,24 @@ import ImageIO
     nonisolated static let busyModel = "Holo is busy, trying again…"
     /// Seconds without an action or an answer before the user is told that the server is slow (of 830 steps measured
     /// 22-23 Dec, half took under 1 s and 3 took over 10 s).
-    nonisolated static let slowAfter = 10.0
+    var slowAfter = 10.0
 
     /// Tells the user that the server is slow, unless the step gets an action or an answer first (it then cancels this).
     private func tellIfSlow(_ gen: Int, step: Int) -> Task<Void, Never> {
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.slowAfter * 1e9))
+            guard let seconds = self?.slowAfter else { return }
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
             guard !Task.isCancelled, let self else { return }
             log?.event("slowModel", metrics: .init(step: step))
             emit(gen, .delayed(HoloClient.isSelfHosted ? Self.slowOwnModel : Self.slowModel))
         }
+    }
+
+    /// The same for a question asked beside a step (a judge, a check, the reading of the request): on one's own server it can take minutes too.
+    private func waiting<T>(_ gen: Int, step: Int, for answer: () async throws -> T) async rethrows -> T {
+        let slow = tellIfSlow(gen, step: step)
+        defer { slow.cancel() }
+        return try await answer()
     }
 
     static func describe(_ error: Error) -> String {
