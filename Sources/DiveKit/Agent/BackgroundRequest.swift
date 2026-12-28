@@ -32,7 +32,11 @@ struct BackgroundRequest {
             !matches(
                 #"^(?:what s|what is|who is|what is running|what s running|qu est ce qui (?:est|tourne)) (?:in (?:the )?background|en (?:arriere plan|fond))\b"#
             ),
-            !matches(#"^(?:play|put on|keep playing|joue|mets (?:du|de la)) .*\b(?:in (?:the )?background|en fond)$"#),
+            !matches(#"^(?:play|put on|keep playing|joue|mets (?:du|de la)) .*\b(?:in (?:the )?background|en (?:fond|arriere ?plan))$"#),
+            // "Put this picture in the background": behind the rest of a page, unless it says where else to put it.
+            !matches(
+                #"^(?:put|place|mets|place|passe) (?!.*\b(?:on|into|onto|to|under|inside|dans|sur|sous|a|au|aux|chez)\b)(?:\w+ )+(?:in (?:the )?background|en (?:fond|arriere ?plan))$"#
+            ),
             plain != current
                 || !matches(
                     #"^(?:type|write|dictate|say|translate|ecris|tape|traduis) (?:the words |the phrase |les mots )?(?:in (?:the )?background|en (?:arriere plan|fond))$"#

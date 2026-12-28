@@ -16,7 +16,8 @@ import Foundation
             "Check the selected file while I keep working", "Open Notes without moving my mouse",
             "Background task: check the current window", "Check my inbox as a background task",
             "Open Notes in background", "Research this without taking over my screen",
-            "Mets ce fichier dans la fenêtre actuelle en fond", "Write “a title” in the background",
+            "Mets ce fichier dans la fenêtre actuelle en fond", "Put the report on my desktop in the background",
+            "Mets à jour Notes en arrière-plan", "Write “a title” in the background",
         ] {
             check(BackgroundRequest(words)?.text == words, "background request retained for resume: \(words)")
         }
@@ -25,6 +26,7 @@ import Foundation
             "Type “in the background”", "Search for 'in the background'", "Tape « en fond » ici", "Type the words in the background",
             "What is in the background of this picture?", "What's running in the background?",
             "Play some music in the background", "Mets du jazz en fond", "Mets cette photo en fond d’écran",
+            "Put this image in the background", "Mets la photo de la plage en arrière-plan", "Joue du jazz en arrière-plan",
             "Do not run in the background", "Don't look this up in the background", "Pas en arrière-plan",
             "Ouvre Notes mais pas en fond", "Open Notes\n(Before this, the user had asked: \"\(search)\")",
         ] {
