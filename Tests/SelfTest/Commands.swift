@@ -94,6 +94,11 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     check(keys("enter") == ["press return"], "enter")
     check(keys("lefft") == ["press left"], "a letter twice")
     for word in ["center", "light", "night", "eight", "list", "spare", "white"] { check(keys(word) == nil, "\(word) is a word, not a key") }
+    for text in ["Enter 5", "Entrée 2", "enter x", "right x", "En bas à droite.", "en haut, à gauche"] {
+        check(keys(text) == nil, "“\(text)” is no order for keys")
+    }
+    check(keys("enter 3 times")?.count == 3 && keys("entrée trois fois")?.count == 3 && keys("right 5")?.count == 5, "a key several times")
+    check(keys("en bas") == ["press down"] && keys("à droite") == ["press right"] && keys("bas droite")?.count == 2, "French directions")
     let agent = Agent()
     check(agent.instantCommand("right")?.lines == ["press right"], "a direction")
     agent.wait.told("Which side should the picture go on?", after: "", changed: false, at: 0)

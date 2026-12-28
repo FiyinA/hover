@@ -59,12 +59,22 @@ public enum InstantCommand {
         "2": 2, "3": 3, "4": 4, "5": 5, "two": 2, "three": 3, "four": 4, "five": 5, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5,
     ]
 
+    /// "Enter 5" is a number to type, "enter x" a letter, and "en bas à droite" a corner. "Enter 5 times" is a key.
+    private static func meansMore(_ tokens: [String]) -> Bool {
+        let counted = tokens.contains { counts[$0] != nil }, times = tokens.contains { ["x", "times", "fois"].contains($0) }
+        if times, !counted { return true }
+        if counted, !times, tokens.contains(where: { lookup($0)?.line == "press return" }) { return true }
+        return zip(tokens, zip(tokens.dropFirst(), tokens.dropFirst(2))).contains {
+            ["haut", "bas"].contains($0) && $1.0 == "a" && ["gauche", "droite"].contains($1.1)
+        }
+    }
+
     /// `lenient` (a game is on: a direction ran moments ago): a lone short word that matches
     /// nothing goes to the direction whose word starts like it ("lef" → left, "rye" → right).
     public static func parse(_ text: String, last: Match? = nil, lenient: Bool = false) -> Match? {
         let tokens = normalize(text)
         guard let end = tokens.last, tokens.count <= 10 else { return nil }
-        if tokens.count > 1, fillers.contains(end), !endings.contains(end) { return nil }
+        if tokens.count > 1, fillers.contains(end) && !endings.contains(end) || meansMore(tokens) { return nil }
         let core = tokens.filter { !fillers.contains($0) }.joined(separator: " ")
         if let p = phrases[core] { return Match(lines: [p.line], caption: p.glyph) }
         if lenient, tokens.count == 1, let t = tokens.first, lookup(t) == nil, t.count <= 6, let key = guess(t) {
