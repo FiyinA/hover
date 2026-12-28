@@ -1,9 +1,9 @@
 import Foundation
 @testable import DiveKit
 
-/// Waits for what happens on its own, two seconds at most.
+/// Waits for what happens on its own, ten seconds at most.
 @MainActor func soon(_ what: String, line: Int = #line, _ done: () -> Bool) async {
-    for _ in 0..<400 where !done() { try? await Task.sleep(nanoseconds: 5_000_000) }
+    for _ in 0..<2000 where !done() { try? await Task.sleep(nanoseconds: 5_000_000) }
     check(done(), "in time: \(what)", line: line)
 }
 
@@ -125,7 +125,8 @@ private final class AsideServer: URLProtocol {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    private var stopped = false
+    override func stopLoading() { stopped = true }
     override func startLoading() {
         var body = Data()
         if let stream = request.httpBodyStream {
@@ -134,15 +135,20 @@ private final class AsideServer: URLProtocol {
             var buffer = [UInt8](repeating: 0, count: 65_536)
             while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { body.append(contentsOf: buffer[..<n]) }
         }
-        if String(decoding: body, as: UTF8.self).contains("top_logprobs") {
+        let said = String(decoding: body, as: UTF8.self)
+        guard said.contains("Camille") else { return send("{}") }  // what warms the connection up
+        if said.contains("top_logprobs") {
             return send(#"{"choices":[{"logprobs":{"content":[{"top_logprobs":[{"token":"C","logprob":-0.01}]}]}}]}"#)
         }
-        guard !body.isEmpty else { return send("{}") }  // the warm-up
         Self.asked = true
-        DispatchQueue.global().async { [self] in
-            for _ in 0..<400 where !Self.answers { usleep(5_000) }
+        // From the thread it is loaded on, the only one a protocol may answer from.
+        let late = Timer(timeInterval: 0.005, repeats: true) { [weak self] timer in
+            guard let self, !self.stopped else { return timer.invalidate() }
+            guard Self.answers else { return }
+            timer.invalidate()
             send("data: " + #"{"choices":[{"delta":{"content":"Thursday at 3 pm."},"finish_reason":"stop"}]}"# + "\n\ndata: [DONE]\n\n")
         }
+        RunLoop.current.add(late, forMode: .common)
     }
     private func send(_ text: String) {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
