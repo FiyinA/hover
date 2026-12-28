@@ -247,7 +247,7 @@ enum OrderGate {
 struct OrderWait {
     /// What the user was told last, or the question about an order that is still open.
     var reply = ""
-    private var askedAt: TimeInterval = 0
+    private var askedAt = -TimeInterval.infinity
     /// A question about the order was answered since: "okay" may be for that answer.
     private var explained = false
     /// The button has been pressed. A yes covers one order: the next one needs a new question and a new yes.
@@ -266,8 +266,11 @@ struct OrderWait {
         answersUntil = time + Self.answerWindow
     }
 
+    /// Words begun at `time` came after the reply. At the same reading of the clock, which moves by 15 ms on Windows, nobody has read it yet.
+    private func heard(at time: TimeInterval) -> Bool { time > askedAt }
+
     /// The reply that words begun at `time` can answer: empty when they came before it.
-    func reply(to time: TimeInterval) -> String { time >= askedAt ? reply : "" }
+    func reply(to time: TimeInterval) -> String { heard(at: time) ? reply : "" }
 
     /// How long the words heard after a question may be the answer to it (s). Later, they are more likely talk in the room.
     static let answerWindow: TimeInterval = 60
@@ -280,7 +283,7 @@ struct OrderWait {
     /// The question Hover asked just before the words begun at `time`, or nil. Never the one a "yes" to somebody else could
     /// answer by placing an order.
     func question(at time: TimeInterval) -> String? {
-        guard time >= askedAt, time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
+        guard heard(at: time), time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
         let line = reply.split(whereSeparator: \.isNewline).last { $0.contains("?") }.map(String.init) ?? ""
         if asks, !Self.asksWhich(line) { return nil }
         // In a long reply, the question can come before a list of choices.
@@ -290,7 +293,7 @@ struct OrderWait {
     /// The question about the total of an order, while the words begun at `time` may answer it. Only for a plain yes, with its own check
     /// (UserAsk.isMeant).
     func order(at time: TimeInterval) -> String? {
-        guard asks, !sent, time >= askedAt, time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
+        guard asks, !sent, heard(at: time), time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
         let line = reply.split(whereSeparator: \.isNewline).last { $0.contains("?") }.map(String.init) ?? ""
         return Self.asksWhich(line) ? nil : String(reply.suffix(400))
     }
@@ -311,7 +314,7 @@ struct OrderWait {
     /// Why the order must wait, or nil: `said` is a yes, begun after the question, and the screen shows the total they heard.
     func refusal(_ said: String, at time: TimeInterval, shown: String, else held: String) -> String? {
         if sent { return OrderGate.sentOnce }
-        guard asks, time >= askedAt, OrderGate.approves(said, plainly: explained), OrderGate.sameLanguage(said, as: reply) else { return held }
+        guard asks, heard(at: time), OrderGate.approves(said, plainly: explained), OrderGate.sameLanguage(said, as: reply) else { return held }
         return OrderGate.approved(reply: reply, request: said, shown: shown) ? nil : OrderGate.totalUnseen
     }
 }

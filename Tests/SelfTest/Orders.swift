@@ -367,6 +367,7 @@ import Foundation
         await say(order, to: agent, spoken: spoken)
         if !early {
             await soon("Hover asks") { !agent.busy && agent.wait.reply == ask }
+            try? await Task.sleep(nanoseconds: 40_000_000)  // the clock of Windows moves by 15 ms
             agent.steer(yes)
         }
         await soon("the yes") { placed != nil }
