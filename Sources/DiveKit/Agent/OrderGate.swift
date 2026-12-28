@@ -116,6 +116,12 @@ enum OrderGate {
         }
     }
 
+    /// Two columns read as one number, or a page that wants Hover to stop, have more digits than a price. It is still an amount, so
+    /// the user is asked, but one that no yes covers (`approved`).
+    private static let tooMuch = 1_000_000_000_000
+    /// The number these digits make, `tooMuch` at most.
+    private static func number(_ digits: String) -> Int { digits.reduce(0) { min($0 * 10 + ($1.wholeNumberValue ?? 0), tooMuch) } }
+
     /// The prices in a text, in cents.
     static func amounts(_ text: String) -> Set<Int> {
         guard let price else { return [] }
@@ -126,8 +132,7 @@ enum OrderGate {
                 let parts = t[r].split(whereSeparator: { !$0.isNumber })
                 guard let last = parts.last else { return nil }
                 let cents = parts.count > 1 && last.count < 3
-                let units = Int((cents ? parts.dropLast() : parts[...]).joined()) ?? 0
-                return units * 100 + (cents ? (Int(last) ?? 0) * (last.count == 1 ? 10 : 1) : 0)
+                return number((cents ? parts.dropLast() : parts[...]).joined()) * 100 + (cents ? number(String(last)) * (last.count == 1 ? 10 : 1) : 0)
             })
     }
 
@@ -213,7 +218,7 @@ enum OrderGate {
     /// old total still stands on the page as the subtotal: what the page calls the total decides.
     static func approved(reply: String, request: String, shown: String) -> Bool {
         let said = amounts(reply)
-        guard reply.contains("?"), let total = said.max(), approves(request) else { return false }
+        guard reply.contains("?"), let total = said.max(), total < tooMuch * 100, approves(request) else { return false }
         let named = totals(shown, counted: true)
         if let due = named.max(), due > total { return false }
         // The largest price in the reply can be another one: "€10.98 with delivery, which is free from €60".

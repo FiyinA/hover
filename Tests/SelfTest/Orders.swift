@@ -4,6 +4,23 @@ import Foundation
 
 // OrderGate: nothing is ordered or paid without the user's yes to the total.
 @MainActor func orderChecks() async {
+    // Two columns read as one number, or a page made to stop Hover: the order still waits, and no yes covers that total.
+    let nineteen = "It comes to €19.04. Shall I place the order?"
+    for digits in Array(1...40) + [400, 4000] {
+        for number in [String(repeating: "9", count: digits), (["9"] + Array(repeating: "999", count: digits)).joined(separator: " ")] {
+            let page = "Total €\(number) Visa ending 4242"
+            check(OrderGate.pays("Confirm", shown: page) && OrderGate.pays("Order", shown: page), "a total of \(digits) digits or groups is a total")
+            check(!OrderGate.approved(reply: nineteen, request: "Yes", shown: page), "and a yes to €19.04 does not cover \(digits) digits or groups")
+            check(
+                digits < 13 || !OrderGate.approved(reply: "It comes to €\(number). Shall I place the order?", request: "Yes", shown: page),
+                "nor a yes to those \(digits) digits or groups")
+        }
+    }
+    check(OrderGate.approved(reply: nineteen, request: "Yes", shown: "Total €19.04 Visa ending 4242"), "it covers €19.04")
+    check(
+        OrderGate.amounts("¥1,234,567,890 then ₩999 999 999 999 then €99999999999999999.50 then €19.04") == [
+            123_456_789_000, 99_999_999_999_900, 100_000_000_000_050, 1904,
+        ], "large prices are read as they are, and what is longer as a very large one")
     for label in [
         "Place order and pay", "Commander et payer", "Place your order", "Buy now", "Pay now", "Pay €19.04", "PAY", "Pay button",
         "Payer 19,04 €", "Payer", "Confirm order", "Confirm and pay", "Passer la commande", "Valider ma commande", "Complete purchase",

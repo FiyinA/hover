@@ -42,6 +42,7 @@ import Foundation
         agent.executor.pause.mode = mode
         agent.executor.pause.quiet = quiet
         agent.executor.pause.holdsButton = { false }
+        agent.executor.pause.typesPassword = { false }  // a password field open on this Mac would hold every pause
         return agent
     }
     /// Whether these events, `gap` seconds apart, pause a task.
