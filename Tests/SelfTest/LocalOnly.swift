@@ -20,6 +20,16 @@ import Foundation
     SimulatedServer.slowCall = (late, "reading", #"{"traits":["answer"]}"#)
     let reading = try? await RequestReading.read("What time is it?", client: client, pool: pool, timeout: limit)
     check(reading == (waits ? RequestReading(traits: [.answer]) : nil), "a slow reading on \(place): \(String(describing: reading))")
+    // A stopped task: H's servers may finish the call, the user's own machine has better to do.
+    SimulatedServer.slowCall = (late, "answer", "{}")
+    SimulatedServer.dropped = 0
+    var options = HoloClient.Options()
+    (options.model, options.letFinish) = ("my-model", true)
+    let stopped = Task { for try await _ in client.stream(messages: [.user("Hello")], tools: [], options: options) {} }
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    stopped.cancel()
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    check(SimulatedServer.dropped == (waits ? 1 : 0), "a call of a stopped task on \(place): dropped \(SimulatedServer.dropped)")
 }
 
 /// The user's own server: Hover never calls H, and with a server on this Mac nothing Hover sends leaves it.

@@ -386,7 +386,9 @@ public final class HoloClient: @unchecked Sendable {
                 continuation.finish(throwing: error)
             }
         }
-        let letFinish = options.letFinish
+        // Left to finish, a call keeps the connection for the next one. The user's own server would work on a stopped task for minutes,
+        // and make the next request wait behind it.
+        let letFinish = options.letFinish && !Self.isSelfHosted
         continuation.onTermination = { _ in if !letFinish { task.cancel() } }
         return stream
     }
