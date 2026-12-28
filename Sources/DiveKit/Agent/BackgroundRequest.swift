@@ -107,6 +107,12 @@ struct BackgroundRequest {
             return bundleIDs.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
         }
         var app: String? { url?.deletingPathExtension().lastPathComponent }
+        /// Of several apps for one place, the one whose name is no common word: "in Excel" is not any spreadsheet. "Numbers" and
+        /// "Music" can be. Nil when it is not here and another one is.
+        var brand: String? {
+            guard let name = self == .spreadsheet ? "Excel" : self == .music ? "Spotify" : nil else { return nil }
+            return AppLauncher.resolveExact(name) != nil || url == nil ? name : nil
+        }
         func isApp(_ name: String) -> Bool { app.map { AppLauncher.names(of: name).contains(Agent.normalize($0)) } ?? false }
         /// The app and the tools it has, for Holo.
         var told: String? {
@@ -134,7 +140,8 @@ struct BackgroundRequest {
                 "report": ["type": "boolean", "description": "True for research or a requested answer, false for a simple action."],
                 "then": [
                     "type": "array", "items": ["type": "string", "enum": Place.allCases.map(\.rawValue)],
-                    "description": "The other places the task goes on in, in order. Empty when one is enough.",
+                    "description":
+                        "The other places where you must work now, in order. Empty when one is enough, and for what a reminder, an event or a note is about.",
                 ],
             ], ["target", "app", "report", "then"])
     ]
@@ -152,6 +159,9 @@ struct BackgroundRequest {
             When the task goes through several places, choose the one to start in, and list the others in then. \
             "Check flights and write a summary document" starts in web, then document. An answer to give the user needs no place. \
             Only list what the request needs, and leave out applications that the user names. \
+            Never list what the user will do later: in "Remind me to pay the rent online" or "Add an event to fix the slides", the \
+            words after "to" are the text of the reminder or the event, so then is empty. \
+            A text to write is only document, unless the user asks to send it. \
             Use unclear for ambiguous or unsupported tasks, and for mere discussion of background work. \
             Set report for information the user wants back, including research. Never infer app names from topics.
             """
@@ -199,7 +209,9 @@ struct BackgroundRequest {
         case let kind?:
             guard let place = Place(rawValue: kind) else { throw Self.unclear }
             // A place with an app's name too: the app if the user named it, unless it is the app of another place.
-            if name.isEmpty || place.app == name && !Self.names(name, in: unquoted) {
+            if name.isEmpty, let brand = place.brand, Self.names(brand, in: unquoted) {
+                destination = .app(brand)
+            } else if name.isEmpty || place.app == name && !Self.names(name, in: unquoted) {
                 destination = .place(place)
             } else if Self.names(name, in: unquoted), !Place.allCases.contains(where: { $0 != place && $0.isApp(name) }) {
                 destination = .app(name)

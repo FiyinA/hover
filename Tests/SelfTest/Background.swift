@@ -62,6 +62,15 @@ import Foundation
         check(
             try route("Remind me to call Camille, in the background", #"{"target":"reminders","app":"","report":false,"then":[]}"#).destination
                 == .place(.reminders), "a place without its app's name")
+        // "Excel" is one app, unless another spreadsheet app is here and it is not. "Numbers" is a word.
+        let sheet = #"{"target":"spreadsheet","app":"","report":false,"then":[]}"#
+        check(
+            try route("In the background, add a line to my budget in Excel", sheet).destination
+                == (BackgroundRequest.Place.spreadsheet.brand == nil ? .place(.spreadsheet) : .app("Excel")), "the spreadsheet app the user named")
+        check(
+            try route("In the background, put these numbers in a spreadsheet", sheet).destination == .place(.spreadsheet)
+                && route("In the background, put “Excel” in a new spreadsheet", sheet).destination == .place(.spreadsheet),
+            "any spreadsheet app when none is named")
         check(BackgroundRequest.Place.web.app == "Safari" && BackgroundRequest.Place.document.app == "TextEdit", "the app of a place")
         let order = BackgroundRequest(flights), known = ["Safari"] + planned.then.compactMap(\.app)
         check(

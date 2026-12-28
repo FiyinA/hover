@@ -271,7 +271,7 @@ app the user did not name.
 | `single` | 15 | a request that names no app starts in the right kind of place |
 | `named` | 6 | the app the user names is the one used |
 | `several` | 10 | the places come in the order of the task, and none is missing |
-| `one-is-enough` | 5 | no place is added for an answer, nor for a word such as "document" in a title |
+| `one-is-enough` | 15 | no place is added for an answer, nor for what a reminder, an event or a note is about |
 | `quoted-app` | 4 | an app named inside quotes is not chosen |
 | `unclear` | 4 | nothing starts on a vague or impossible request, or on a remark |
 | `current` | 2 | "this window" is the window in front |
