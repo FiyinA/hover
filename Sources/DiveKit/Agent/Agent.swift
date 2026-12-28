@@ -1261,6 +1261,7 @@ import ImageIO
             guard self.isCurrent(gen), self.gate === held, held.accepts(decision) else { return }
             self.requestText = text
             self.takenWords = nil
+            self.lastInstant = nil
             self.replyPolicy = ReplyPolicy(text, requestedReport: self.restAsked && SpokenAnswer.saysGoOn(text))
             self.gate = nil
             held.resolve(true)
@@ -1775,6 +1776,7 @@ import ImageIO
             recordLatency(from: start)
             return batch.failed ? .failed(batch.report) : .answered(command.caption)
         }
+        if gate == nil { lastInstant = nil }  // "again" is now about this request
         // Local intent: no model call.
         if executor.background == nil, gate == nil, let intent = LocalIntent.match(request) {
             log?.event("intent", metrics: .init(), debug: ["line": intent.line], command: .open(intent.app))

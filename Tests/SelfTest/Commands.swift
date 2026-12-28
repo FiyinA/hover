@@ -106,6 +106,23 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     let previous = InstantCommand.parse("left down")
     check(keys("again", last: previous) == ["press left", "press down"], "again repeats the last command")
     check(keys("again") == nil, "again with nothing before")
+    // "Close tab", then a task: "again" is for Holo, which knows what was done since.
+    let typist = Agent(), blank = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0)
+    _ = typist.connect("offline")
+    var pressed: [String] = []
+    typist.executor.standIn = { pressed.append($0) }
+    func ask(_ request: String) async {
+        _ = await typist.workLoop(request, gen: 0, start: 0, gate: nil, initialFrame: blank, reading: .init(traits: [])) { _ in
+            AsyncThrowingStream {
+                $0.yield(.toolCall(.init(id: "1", name: "answer", arguments: #"{"content": "It is sent."}"#)))
+                $0.finish()
+            }
+        }
+    }
+    await ask("close tab")
+    check(pressed == ["press cmd+w"] && typist.instantCommand("again")?.lines == pressed, "again repeats what was just typed: \(pressed)")
+    await ask("Send the report to Camille")
+    check(typist.instantCommand("again") == nil && pressed.count == 1, "not a key from before the last request: \(pressed)")
     check(keys("turn on dark mode") == nil && keys("open the bottom of the page") == nil, "sentences go to the model")
     check(keys("don't go down there") == nil, "down inside a sentence")
     check(InstantCommand.parse("left up")?.caption == "← ↑", "caption")
