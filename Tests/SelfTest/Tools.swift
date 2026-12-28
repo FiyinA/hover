@@ -42,6 +42,13 @@ import Foundation
             check(false, "an error inside the stream: \(String(describing: failing.failure))")
         }
         check(p.failure == nil, "and none when there is none")
+        for (arguments, sent) in [("", "{}"), (" ", "{}"), ("null", "{}"), ("\n null ", "{}"), (#"{"x": 1"#, #"{"x": 1"#), ("nul", "nul")] {
+            var parser = HoloStreamParser()
+            let function = String(decoding: try! JSONSerialization.data(withJSONObject: ["name": "wait", "arguments": arguments]), as: UTF8.self)
+            let events = parser.feed(chunk(#"{"tool_calls":[{"index":0,"function":\#(function)}]}"#)) + parser.finish()
+            let call = events.compactMap { if case .toolCall(let c) = $0 { return c } else { return nil } }.first
+            check(call?.arguments == sent && call?.isWhole == (sent == "{}"), "a tool without arguments is a whole call, half of them is not: “\(arguments)”")
+        }
         for _ in 0..<2 {
             var step = HoloStreamParser()
             for case .toolCall(let call) in step.feed(chunk(#"{"tool_calls":[{"index":0,"function":{"name":"wait","arguments":"{}"}}]}"#)) {

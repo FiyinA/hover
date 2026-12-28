@@ -195,6 +195,14 @@ import Foundation
     check(!resent.isEmpty && resent.allSatisfy(HoloStreamParser.isCompleteObject), "every past call is sent as whole JSON: \(resent)")
     let never = await ask("What does the eighth page say, word for word?", [[half], [half], [half], [half], [answer("Page 8.")]])
     if case .failed(let why) = never, why.contains("too long") {} else { check(false, "cut again and again: Hover says so: \(never)") }
+    let short = HoloClient.Event.toolCall(HoloClient.ToolCall(id: "w", name: "wait", arguments: #"{"seconds": 0.1}"#))
+    agent.settings.maxSteps = 30
+    let apart = await ask("What does the ninth page say?", [[half], [short], [half], [short], [half], [short], [half], [answer("Page 9.")]])
+    if case .answered("Page 9.") = apart {} else { check(false, "four cuts with whole calls between them do not end the task: \(apart)") }
+    let beside = await ask("What does the tenth page say?", Array(repeating: [half, short], count: 4) + [[answer("Page 10.")]])
+    if case .failed(let why) = beside, why.contains("too long") {} else { check(false, "a call that is skipped after a cut one is no progress: \(beside)") }
+    agent.settings.maxSteps = 4
+    ran = []
     agent.pictures = nil
 
     // From a real run: the second request, on the home page again, was answered with what the first one had found.

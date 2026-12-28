@@ -1651,7 +1651,7 @@ import ImageIO
         var maxSteps: Int
         var thinking: ThinkingDecision
         var stuckSteps = 0
-        /// Calls that ended before their end.
+        /// Calls cut before their end since the last whole one.
         var cuts = 0
         /// The last thing that was watched for, whether it happened, and the window it was in.
         var watched: (watch: Watch, met: Bool, window: WatchedWindow?, step: Int)?
@@ -2709,6 +2709,7 @@ import ImageIO
             return .next
         }
         if turn.failed || turn.answer != nil { turn.outputs.append("skipped: an earlier call in this turn failed or answered"); return .next }
+        run.cuts = 0
         // Ask about the concrete proposal, never classify a business
         // decision by the wording on a control. The ordinary safety
         // gates still apply even if the conditions are supported.

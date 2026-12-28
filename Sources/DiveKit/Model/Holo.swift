@@ -505,11 +505,9 @@ public struct HoloStreamParser {
         for index in calls.keys.sorted() {
             guard var p = calls[index], !p.emitted, !p.name.isEmpty else { continue }
             p.emitted = true; calls[index] = p
-            out.append(
-                .toolCall(
-                    .init(
-                        id: p.id, name: p.name,
-                        arguments: p.arguments.isEmpty ? "{}" : p.arguments)))
+            // A tool without arguments: some servers write nothing there, or "null".
+            let none = ["", "null"].contains(p.arguments.trimmingCharacters(in: .whitespacesAndNewlines))
+            out.append(.toolCall(.init(id: p.id, name: p.name, arguments: none ? "{}" : p.arguments)))
         }
         out.append(.done(finish: finishReason, usage: usage))
         return out
