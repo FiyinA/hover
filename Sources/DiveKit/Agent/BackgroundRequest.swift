@@ -100,7 +100,7 @@ struct BackgroundRequest {
         /// The first one installed. Mail only for those who use it: another mail app has no account there.
         var url: URL? {
             if self == .mail, let used = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "mailto:")!),
-                Bundle(url: used)?.bundleIdentifier != bundleIDs[0]
+                AppLauncher.identifier(used) != bundleIDs[0]
             {
                 return nil
             }
@@ -111,7 +111,7 @@ struct BackgroundRequest {
         /// The app and the tools it has, for Holo.
         var told: String? {
             guard let url, let app else { return nil }
-            let tools = AppScript.hiddenTools(of: Bundle(url: url)?.bundleIdentifier).sorted()
+            let tools = AppScript.hiddenTools(of: AppLauncher.identifier(url)).sorted()
             return "\(app) for the \(rawValue)" + (tools.isEmpty ? "" : " (there you get \(tools.joined(separator: ", ")))")
         }
     }
@@ -258,7 +258,7 @@ struct BackgroundRequest {
             if url == nil { throw InputError("I have no app for \(place.rawValue) that works in the background. Name the one to use.") }
         case .app(let name): url = AppLauncher.resolveExact(name)
         }
-        guard let url, let id = Bundle(url: url)?.bundleIdentifier,
+        guard let url, let id = AppLauncher.identifier(url),
             id != Bundle.main.bundleIdentifier, !BackgroundTarget.chromium.contains(id)
         else {
             throw InputError("That app is unavailable in the background. For web tasks, try Safari.")

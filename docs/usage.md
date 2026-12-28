@@ -81,7 +81,8 @@ screen.
 The orb says one thing at a time: nothing when Hover is off, “Listening”, “Working”, “Paused” while you use
 the trackpad, the mouse or the keys, or “Waiting for you” when Hover has asked something; the question stays until you
 answer. With the microphone off, the text field opens again once the question is written: type your answer and press Return. If you have typed or clicked in another app since your request,
-the field leaves the keyboard there: click it or press ⌃⌘H to answer. **Hover → Show Live Captions** shows each word heard and each step instead.
+the field leaves the keyboard there: click it or press ⌃⌘H to answer. After a typed request, that field is under the question
+itself. **Hover → Show Live Captions** shows each word heard and each step instead.
 
 Click the orb to see the request in progress and the ones before it, or to quit Hover; click elsewhere or press Esc to fold it. Right-click it for the menu of the menu bar icon. Correct a running task by saying “No, the other window”
 or say “Stop” to cancel. Ask a question such as “Where are you at?” and the answer shows under the orb while the task
@@ -110,6 +111,31 @@ on the device, Hover tells you so.
 Hover replies in the language of your request and can draft or translate text in another one. Go from French to
 English and back as you like: there is nothing to set. See [Languages](speech.md#languages) for what each
 speech engine hears, and [Speech options](speech.md) for the engines and hands-free checks.
+
+## Taking over, questions and replies
+
+- **Taking over.** Move the pointer, scroll, click or type, and the task pauses at once. Two seconds after you let go, Hover
+  looks at the screen again and goes on. What you say or type meanwhile corrects the task.
+- **It asks first.** Before anything that cannot be undone or that reaches other people (send, delete, buy, publish, share, install,
+  accept, call, account settings), Hover stops, says what it is about to do and waits for your yes, however long it takes, even
+  if you asked for it. No countdown, no setting. See [what asks and what does not](guardrails.md). Just before any click, Hover also
+  checks that the target still looks as it did in Holo's screenshot; if something moved, Holo looks again instead of clicking.
+- **Your bank, your passwords.** On a bank, tax or health record site, or in a password manager, Hover does nothing: it asks you to do the next
+  steps and goes on by itself once you have left.
+- **Orders and payments.** Hover never clicks a button that places an order or pays, nor presses return near one, until
+  it has told you the total and asked, you have said yes and nothing else, and the screen still shows that total. You
+  can ask something first ("how much is delivery?"): the order waits. One yes covers one order. This comes on top of
+  the check above and has no setting.
+
+- **Human checks.** A CAPTCHA, an “I'm not a robot” box or a “verify you are human” page is for you: Hover never clicks one.
+  It asks you to pass it, shows “Waiting for you”, and goes on by itself once the page has moved on. It recognises these
+  checks in English and in French.
+
+- **Links.** A `hover://run?task=…` link never starts a task by itself: Hover shows everything the link wrote,
+  says it does not come from you, and runs it only if you click Run.
+
+- **Language.** Hover replies in the language of your request, whatever the language of the screen,
+  and can draft or translate text in the language you ask for. What it says by itself during a task is in English or French.
 
 ## Working in the background
 
@@ -188,8 +214,12 @@ has no name, for instance, and each button can be pressed once.
 also shows an answer next to the orb: it drops from it, and folds back into it once there was time to read. This works in the
 background too.
 
-A long answer shows its last lines. Titles, lists, bold and code are formatted. Rest the pointer on it to read the whole answer
+A long answer shows its last lines. Titles, lists, tables, bold and code are formatted. Rest the pointer on it to read the whole answer
 (scroll a very long one); it stays until you move away. Its cross closes it.
+After a typed request, a small bead sits in the answer. Its edge swells under the pointer, and a click lets a text field fall from it;
+⌃⌘H does the same. What you
+send goes up into the orb with the answer before it, and the next answer comes down alone. The field comes back under it, unless
+you went on to another app or Hover had to click or type meanwhile; type nothing and it folds away with the answer. Esc closes it.
 Direct answers can appear as Holo writes them. Verified answers appear after the check.
 Click the orb to revisit an answer after it fades: the last request is on top, and the two answers before it are
 one click away. Hover keeps them in memory only, until it quits. Turn on **Reduce Motion** in macOS to disable
@@ -197,7 +227,7 @@ the typing effect and the animations. Progress, errors and confirmation prompts 
 
 A request made within five minutes of the last reply continues the conversation, typed or spoken:
 ask “When is my next meeting with Camille?”, then say “Move it to Friday”.
-Later, or after you stop a task, Hover starts afresh, unless you are answering a question it asked.
+Later, or after you stop a task, Hover starts afresh, unless you are answering a question it asked or typing under its answer.
 
 Opening a second copy brings the running app to the front.
 
@@ -283,7 +313,7 @@ when a corner shows again. The same goes for a window that is minimized or on an
 **Reacting.** When something moves by itself and must be followed, lined up with or avoided, Holo is too slow to choose each
 key: about a second per look. It points at the things that matter and writes a few lines of code once, then
 your Mac follows them and presses the keys many times a second. This needs *Holo may make tools*
-([`makesTools`](../README.md), off by default), since that code runs in the same sandbox as the tools Holo makes.
+([`makesTools`](configuration.md#preferences), off by default), since that code runs in the same sandbox as the tools Holo makes.
 
 It follows what glides, not what jumps from one square of a board to the next: there, Holo goes on at its own pace.
 
