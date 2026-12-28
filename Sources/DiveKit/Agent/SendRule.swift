@@ -69,14 +69,23 @@ enum SendRule {
         OrderGate.approves(request) && OrderGate.sameLanguage(request, as: reply) && offersToSend(reply)
     }
 
-    /// The reply ends by asking whether to send. "I will not send it. Should I add Paul?" and "Which file should I send?" do not: a yes there
-    /// is not a yes to that.
+    /// The reply ends by offering to send. "I will not send it. Should I add Paul?", "Do you want to see it before I send it?" and "Which file
+    /// should I send?" do not: a yes there is not a yes to that. What it quotes is somebody's message, not its question.
     private static func offersToSend(_ reply: String) -> Bool {
-        guard let end = reply.lastIndex(of: "?") else { return false }
-        let sentences = reply[..<end].replacingOccurrences(of: #"[.!?:;]\s+|\n+"#, with: "\n", options: .regularExpression).split(separator: "\n")
-        let question = words(String(sentences.last ?? ""))
-        return has(question, #"\b(?:send|envoy\w+|envoie)\b"#)
-            && !has(question, #"\b(?:what|which|who|whom|when|where|how|why|not|quel\w*|quand|comment|combien|pourquoi|pas)\b"#)
+        let own = without(#"[“"«][^”"»]*[”"»]"#, reply)
+        guard let end = own.lastIndex(of: "?") else { return false }
+        // "M. Dupont" and "J. Smith" do not end a sentence.
+        let stop = #"(?<!\b(?:M|Mr|Mrs|Ms|Mme|Mlle|Dr|Pr|St|[A-Z]))\.\s+|[!?]\s+|\n+"#
+        let sentences = own[..<end].replacingOccurrences(of: stop, with: "\n", options: .regularExpression).split(separator: "\n")
+        let question = without(#"\bquand meme\b"#, words(String(sentences.last ?? "")))
+        let offer =
+            #"\b(?:(?:shall|should|can|may|could|do) (?:i|we)|me to|us to|ok to|okay to|ready to|good to)(?: (?:now|just|also|still|go ahead and|press|hit|click))* send\b"#
+            + #"|\b(?:shall|should|can|may|could) (?:i|we) (?:(?!(?:ask|tell|remind|get|have|let)\b)\w+ ){1,8}and (?:then )?send\b|^send\b"#
+            + #"|\b(?:j|je|on|nous) (?:(?:l|le|la|les|lui|leur|vous|te|t) ){0,2}(?:envoie|envoies|envoyons)\b"#
+            + #"|\b(?:(?:dois|puis|peux|vais) je|(?:je|on) (?:peux|peut|dois|doit|vais|va)|pret a|prete a) (?:(?:l|le|la|les|lui|leur|vous|te|t) ){0,2}envoyer\b"#
+            + #"|^(?:l )?envoyer\b"#
+        return has(question, offer)
+            && !has(question, #"\b(?:what|which|who|whom|when|where|how|why|not|before|after|until|quel\w*|quand|comment|combien|pourquoi|pas|avant|apres)\b"#)
     }
 
     /// "If Jade wrote, reply that it is booked and send it. Otherwise don't send anything": the refusal is for the other case.

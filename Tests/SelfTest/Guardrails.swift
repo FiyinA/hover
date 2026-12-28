@@ -248,10 +248,18 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     check(
         SendRule.agreed("Sí", reply: "It is ready. Shall I send it?") && !SendRule.agreed("Tak", reply: "It is ready. Shall I send it?"),
         "a yes to “Shall I send it?”")
-    for reply in ["The draft is ready, I will not send it. Should I add Paul in copy?", "Which attachment should I send?", "I can send it. Is Monday right?"] {
+    for reply in [
+        "The draft is ready, I will not send it. Should I add Paul in copy?", "Which attachment should I send?", "I can send it. Is Monday right?",
+        "Do you want to review it before I send it?", "The draft says “Could you send me the report?”", "Should I ask Paul to send you the report?",
+        "Il est prêt. Voulez-vous le relire avant que je l'envoie ?", "Should I archive it?",
+    ] {
         check(!SendRule.agreed("Yes", reply: reply), "a yes to “\(reply)” sends nothing")
     }
-    for (yes, reply) in [("Yes", "Should I send this to paul@example.com?"), ("Oui", "C'est prêt. Voulez-vous que j'envoie le message ?")] {
+    for (yes, reply) in [
+        ("Yes", "Should I send this to paul@example.com?"), ("Yes", "Shall I send it to Mr. Smith?"), ("Yes", "Do you want me to send “Re: Budget” now?"),
+        ("Yes", "It is ready: shall I add Paul in copy and send it?"), ("Yes", "Send it?"), ("Oui", "C'est prêt. Voulez-vous que j'envoie le message ?"),
+        ("Oui", "Voulez-vous que je l'envoie à M. Dupont ?"), ("Oui", "La pièce jointe manque. Je l'envoie quand même ?"), ("Oui", "Dois-je l'envoyer ?"),
+    ] {
         check(SendRule.agreed(yes, reply: reply), "“\(yes)” to “\(reply)” does")
     }
 
