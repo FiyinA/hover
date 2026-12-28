@@ -37,12 +37,19 @@ import Foundation
         ("scan.pdf", "Backup 2024.12.03", "Backup 2024.12.03.pdf"),
         ("Backup 2024.12.03", "Old backup", "Old backup"), ("Lettre M. Dupont", "Lettre", "Lettre"), ("Makefile", "Makefile.old", "Makefile.old"),
         ("plan.excalidraw", "Kitchen", "Kitchen.excalidraw"), ("plan.excalidraw", "Kitchen.excalidraw", "Kitchen.excalidraw"),
-        ("b.txt", "notes.md", "notes.md"), ("export.txt", "export.sql", "export.sql"),
+        ("b.txt", "notes.md", "notes.md"), ("export.txt", "export.sql", "export.sql"), ("notes.txt", "Report 2.5", "Report 2.5.txt"),
+        ("notes.txt", "v1.2 final", "v1.2 final.txt"), ("report.pdf", "report.pdf.bak", "report.pdf.bak"), ("report.pdf", "report.old", "report.old"),
     ]
+    // One that macOS does not know, for a file that holds text.
+    for name in ["server.toml", "config.ini", "App.vue", "prod.env", "main.rs", "main.go", "yarn.lock", "notes 2.bak"] {
+        renames += [("notes.txt", name, name), ("settings.conf", name, name)]
+    }
     #if !os(Windows)
         renames += [
             ("scan.pdf", "Facture M.Dupont", "Facture M.Dupont.pdf"), ("scan.pdf", "Invoice Amazon.fr", "Invoice Amazon.fr.pdf"),
-            ("scan.pdf", "Contract J.R", "Contract J.R.pdf"),
+            ("scan.pdf", "Contract J.R", "Contract J.R.pdf"), ("notes.txt", "Facture M.Dupont", "Facture M.Dupont.txt"),
+            ("notes.txt", "app.properties", "app.properties"),
+            ("clip.ts", "App.vue", "App.vue.ts"), ("App.vue.ts", "App.vue", "App.vue"),
         ]
     #endif
     for (old, new, whole) in renames { check(F.renamed(old, to: new) == whole, "\(old) renamed \(new): \(F.renamed(old, to: new))") }
@@ -93,6 +100,10 @@ import Foundation
     check(long.count < F.maxText + 200 && long.contains("more: use match") && long.contains("\n1 xxx"), "a long list is cut between two files, and says so")
     let partly = F.told("trash_files", ["at": "/tmp/", "gone": ["a"], "failed": ["b: locked"]])
     check(partly.contains("Moved 1 item") && partly.contains("Not done: b: locked"), "what failed is told")
+    let renamed = [["from": "clip.ts", "to": "App.vue.ts"], ["from": "a.pdf", "to": "M.Dupont.pdf"], ["from": "b.gz", "to": "b.tar.gz"]]
+    let told = F.told("rename_files", ["at": "/tmp/", "renamed": renamed], asked: ["App.vue", "M.Dupont", "b.tar.gz"])
+    check(told.contains("clip.ts → App.vue.ts") && told.contains("kept after App.vue."), "Holo is told the name really written: \(told)")
+    check(!F.told("rename_files", ["at": "/tmp/", "renamed": renamed], asked: ["App.vue.ts", "M.Dupont", "b.tar.gz"]).contains("kept"), "and no more")
     check(F.explain("taken:a.txt").contains("a.txt") && F.explain("odd").contains("refused"), "refusals in words")
 
     func tools(_ finder: Bool) -> Set<String> {

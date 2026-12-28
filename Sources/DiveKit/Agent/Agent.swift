@@ -3421,11 +3421,12 @@ import ImageIO
                 query["at"] = look["at"]
                 // Holo may not see the extensions: the files found tell which ones to keep.
                 if let to = query["to"] as? [String] {
+                    query["asked"] = to
                     query["to"] = FinderFiles.completed(to, for: look["names"] as? [String] ?? [], files: Set(look["files"] as? [String] ?? []))
                 }
                 return (query, question)
             },
-            run: { query, target in FinderFiles.told(call.name, try await FinderFiles.run(query, in: target)) })
+            run: { query, target in FinderFiles.told(call.name, try await FinderFiles.run(query, in: target), asked: query["asked"] as? [String] ?? []) })
     }
 
     private func scriptedTool(
