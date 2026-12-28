@@ -99,7 +99,10 @@ import ApplicationServices
                 let text =
                     lines.contains { $0.hasPrefix("type ") || $0.hasPrefix("replacetext ") || $0.hasPrefix("appendtext ") } ? args["text"] as? String : nil
                 let breaks = LineBreak.kind(app: app, window: window, field: [there.label]) == .full
-                let reading = ActionGate.keys(rest, in: there, mail: mail, breaksLines: breaks)
+                let keys = ActionGate.keys(rest, in: there, mail: mail, breaksLines: breaks)
+                // Nothing to say of the keys: what the click does is the question.
+                if keys == .free, action.reading != .free { return action }
+                let reading = action.reading.and(keys)
                 let pressed = rest.compactMap { $0.hasPrefix("press ") ? String($0.dropFirst(6)) : nil }.joined(separator: ", ")
                 let centre = there.frame.flatMap { frame.grid(CGPoint(x: $0.midX, y: $0.midY)) }.map { (x: Double($0.x), y: Double($0.y)) }
                 return Action(
@@ -108,7 +111,7 @@ import ApplicationServices
                     inDialog: { there.inDialog })
             default: continue
             }
-            if action.reading != .free { return action }
+            if case .asks = action.reading { return action }
         }
         return action
     }

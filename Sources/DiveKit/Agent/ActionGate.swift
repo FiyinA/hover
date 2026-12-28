@@ -19,6 +19,15 @@ public enum ActionGate {
         case asks(Effect)
         /// Holo judges it. `action`: what is about to happen, in the judge's words.
         case unsure(action: String)
+
+        /// Two things that one call does: a known effect first, else everything there is to judge.
+        func and(_ next: Reading) -> Reading {
+            switch (self, next) {
+            case (.asks, _), (_, .free): return self
+            case (.free, _), (_, .asks): return next
+            case (.unsure(let one), .unsure(let other)): return .unsure(action: one + ", then " + other)
+            }
+        }
     }
 
     // MARK: labels
@@ -141,6 +150,8 @@ public enum ActionGate {
         var inDialog = false
         /// Every line break is return there, with shift or not.
         var oneLine = false
+        /// A tab has just moved it to something that nobody has read.
+        var moved = false
         var frame: CGRect?
         static let unknown = Focus()
 
@@ -185,7 +196,7 @@ public enum ActionGate {
         let unsure = Reading.unsure(action: action + focus.described)
         let writes = [.search, .line, .text, .chat].contains(focus.kind)
         switch last {
-        case "return" where held.isEmpty:
+        case "return" where held.isEmpty || held == ["shift"] && (focus.kind == .button || focus.oneLine):
             switch focus.kind {
             case .search, .text: return .free
             case .chat: return .asks(.send)
@@ -197,7 +208,7 @@ public enum ActionGate {
             }
         case "return" where !held.isDisjoint(with: ["cmd", "ctrl"]): return mail ? .asks(.send) : unsure
         case "space" where held.isEmpty:
-            guard focus.kind == .button else { return .free }
+            guard focus.kind == .button else { return focus.moved ? unsure : .free }
             return focus.label.isEmpty || mayMatter(focus.label) ? unsure : .free
         case "delete" where held.contains("cmd"):
             // In a text it deletes to the start of the line; with shift, Finder empties the Trash.
@@ -217,23 +228,24 @@ public enum ActionGate {
     /// What the lines of a call do with its keys, in order. Once a key has moved the focus, nobody knows where the next one goes.
     /// `breaksLines`: a line break in a typed text is return there (LineBreak).
     static func keys(_ lines: [String], in focus: Focus, mail: Bool, breaksLines: Bool) -> Reading {
-        var focus = focus
+        var focus = focus, all = Reading.free
         for line in lines {
             if case .success(let command)? = CommandParser.parse(line) {
                 switch command {
                 case .type(let text), .typeReplacing(let text), .typeAppending(let text):
+                    // The command that return will run is the one typed here.
+                    if focus.kind == .terminal { focus.line += text.replacingOccurrences(of: "\n", with: " ⏎ ") }
                     guard text.contains(where: \.isNewline), focus.oneLine || breaksLines else { continue }
-                    let reading = key("press return", in: focus, mail: mail)
-                    if reading != .free { return reading }
+                    all = all.and(key("press return", in: focus, mail: mail))
                 case .press(let keys, _):
-                    let reading = key(line, in: focus, mail: mail)
-                    if reading != .free { return reading }
-                    if keys.last?.lowercased() == "tab" { focus = Focus(inDialog: focus.inDialog) }
+                    all = all.and(key(line, in: focus, mail: mail))
+                    if keys.last?.lowercased() == "tab" { focus = Focus(inDialog: focus.inDialog, moved: true) }
                 default: continue
                 }
+                if case .asks = all { return all }
             }
         }
-        return .free
+        return all
     }
 
     // MARK: addresses

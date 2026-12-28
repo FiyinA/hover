@@ -106,6 +106,23 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
         "after tab, return goes somewhere else")
     check(ActionGate.keys(["press down", "press return"], in: focus(.search), mail: false, breaksLines: false) == .free, "a suggestion of a search")
 
+    // Every key of the call counts, not only the first doubtful one.
+    let recipient = focus(.line, "To recipients"), shell = focus(.terminal, oneLine: false)
+    check(ActionGate.keys(["press return", "press cmd+return"], in: recipient, mail: true, breaksLines: false) == .asks(.send), "the second key sends")
+    if case .unsure(let both) = ActionGate.keys(["press return", "press delete"], in: focus(.unknown, oneLine: false), mail: false, breaksLines: false) {
+        check(both.contains("return") && both.contains("delete"), "both keys are judged: \(both)")
+    } else {
+        check(false, "two doubtful keys are judged")
+    }
+    if case .unsure(let command) = ActionGate.keys(["type rm -rf build", "press return"], in: shell, mail: false, breaksLines: true) {
+        check(command.contains("rm -rf build"), "the command being typed is judged: \(command)")
+    } else {
+        check(false, "a command typed in a terminal is judged")
+    }
+    check(ActionGate.keys(["press tab", "press space"], in: chat, mail: false, breaksLines: false) != .free, "after tab, space may press a button")
+    check(ActionGate.keys(["press space"], in: .unknown, mail: false, breaksLines: false) == .free, "elsewhere it scrolls or plays")
+    check(ActionGate.key("press shift+return", in: focus(.button, "Send"), mail: false) != .free, "shift-return presses a button too")
+
     typealias F = ActionGate.Focus
     func kind(_ role: String, _ names: [String], window: String = "Page", app: String? = "com.apple.Safari", page: Bool = true) -> F.Kind {
         F.field(role: role, subrole: "", names: names, window: window, app: app, page: page, browser: app == "com.apple.Safari")
