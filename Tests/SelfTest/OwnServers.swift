@@ -153,20 +153,21 @@ private func keyChecks() {
         check(got == "answer", "\(place): an empty error is none: \(nothing) → “\(got)”")
     }
 
-    // A whole request. On H, Hover asks again; one's own server says what is wrong.
+    // A whole request. Hover asks again: on H the same, on one's own server with less history. Refused again, that one says what is wrong.
     let agent = Agent()
     _ = agent.connect("hk-test", protocols: [StreamingServer.self])
     agent.settings.thinking = "task"
     agent.settings.hedge = false
     let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0)
-    StreamingServer.replies = [
-        stream(thought, error(#"{"code":500,"message":"Context size has been exceeded."}"#)), stream(called("answer", "Page 7.")),
-    ]
-    let outcome = await agent.workLoop("Which folder is 7?", gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: []))
-    switch outcome {
-    case .answered("Page 7."): check(!own, "one's own server does not answer after that")
-    case .failed(let why): check(own && why.contains("Context size has been exceeded."), "\(place) says what is wrong: \(why)")
-    default: check(false, "\(place), an error then an answer: \(outcome)")
+    let refused = stream(thought, error(#"{"code":500,"message":"Context size has been exceeded."}"#))
+    for times in own ? [1, 2] : [1] {
+        StreamingServer.replies = Array(repeating: refused, count: times) + [stream(called("answer", "Page 7."))]
+        let outcome = await agent.workLoop("Which folder is 7?", gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: []))
+        switch outcome {
+        case .answered("Page 7."): check(times == 1, "\(place) answers when it is asked again")
+        case .failed(let why): check(times == 2 && why.contains("Context size has been exceeded."), "\(place) says what is wrong: \(why)")
+        default: check(false, "\(place), \(times) errors then an answer: \(outcome)")
+        }
     }
 }
 

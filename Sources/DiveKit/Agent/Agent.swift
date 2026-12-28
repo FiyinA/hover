@@ -2027,9 +2027,11 @@ import ImageIO
                         steady.pictures = 0
                     } else {
                         run.short = true
-                        let earlier = [HistoryRecord.requests(replacing: messages[1..<run.taskIndex])].compactMap { $0 }
-                        messages.replaceSubrange(1..<run.taskIndex, with: earlier)
-                        run.taskIndex = 1 + earlier.count
+                        if run.taskIndex > 1 {
+                            let earlier = [HistoryRecord.requests(replacing: messages[1..<run.taskIndex])].compactMap { $0 }
+                            messages.replaceSubrange(1..<run.taskIndex, with: earlier)
+                            run.taskIndex = 1 + earlier.count
+                        }
                     }
                     log?.event("refused", metrics: .init(step: run.step + 1), debug: ["short": run.short])
                     continue
