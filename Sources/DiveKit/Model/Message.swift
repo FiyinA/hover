@@ -67,6 +67,13 @@ public struct Message: Sendable, Equatable {
         set { if let newValue { content = .parts(newValue) } }
     }
 
+    /// Bytes of text it sends, pictures aside: what a server reads grows with it.
+    var written: Int {
+        var texts = [reasoning] + toolCalls.flatMap { [$0.name, $0.arguments] } + [text ?? ""]
+        for case .text(let s) in parts ?? [] { texts.append(s) }
+        return texts.reduce(0) { $0 + $1.utf8.count }
+    }
+
     var pictures: Int {
         (parts ?? []).reduce(0) {
             if case .image = $1 { return $0 + 1 }

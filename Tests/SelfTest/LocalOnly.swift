@@ -53,6 +53,7 @@ import Foundation
 
     guard !HoloClient.isSelfHosted else { return }
     await slowServerChecks(waits: false)
+    await refusedRequestChecks(own: false)
     check(!LocalOnly.on && LocalOnly.allows(URL(string: HoloClient.defaultBaseURL)), "with H, everything works as before")
     let saved = (Preferences.model, Preferences.speechEngine)
     URLProtocol.registerClass(SimulatedServer.self)  // for the calls of the shared session
@@ -101,6 +102,7 @@ import Foundation
 
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
     await slowServerChecks(waits: true)
+    await refusedRequestChecks(own: true)
     check(LocalOnly.on && !LocalOnly.allows(URL(string: "https://api.elevenlabs.io")) && !LocalOnly.allows(nil), "a server on this Mac closes the rest")
     _ = SimulatedServer.asked()
     for item in Vault.items { if case .unreachable = await Vault.check(item.id, value: "k") {} else { check(false, "\(item.title) is not asked") } }
@@ -127,6 +129,38 @@ import Foundation
         }
     #endif
     check(SimulatedServer.asked().isEmpty, "nothing was asked")
+}
+
+/// The user's own server refuses a request that is too long for it: asked once more with less, then said. H's servers have room.
+@MainActor private func refusedRequestChecks(own: Bool) async {
+    let long = "request (33012 tokens) exceeds the available context size (32768 tokens), try increasing it"
+    let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0)
+    for refusals in 0...2 {
+        let agent = Agent()
+        _ = agent.connect("offline")
+        /// How many observations each call held, and whether earlier requests were cut to a line each.
+        var asked: [(screens: Int, cut: Bool)] = []
+        func ask(_ request: String, refusals: Int, _ answer: String) async -> Agent.Outcome {
+            asked = []
+            return await agent.workLoop(request, gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: [])) { history in
+                asked.append((history.filter { $0.parts != nil }.count, history.contains { $0.text?.hasPrefix(HistoryRecord.requestsHeader) == true }))
+                let refused = asked.count <= refusals
+                return AsyncThrowingStream { stream in
+                    if !refused { stream.yield(.toolCall(.init(id: "a", name: "answer", arguments: #"{"content": "\#(answer)"}"#))) }
+                    stream.finish(throwing: refused ? HoloClient.HoloError.http(400, long) : nil)
+                }
+            }
+        }
+        for i in 1...2 { _ = await ask("Which page is \(i)?", refusals: 0, "Page \(i).") }
+        let outcome = await ask("Which folder is this?", refusals: refusals, "Invoices.")
+        let expected = own && refusals > 0 ? [3, 1] : [3], place = own ? "one's own server" : "H"
+        check(asked.map(\.screens) == expected && asked.map(\.cut) == expected.map { $0 == 1 }, "refused \(refusals) times by \(place): \(asked)")
+        switch outcome {
+        case .answered("Invoices."): check(refusals < expected.count, "answered after \(refusals)")
+        case .failed(let said): check(refusals >= expected.count && said.contains("33012 tokens"), "its own words: \(said)")
+        default: check(false, "\(outcome)")
+        }
+    }
 }
 
 /// Any file that can open a connection asks `LocalOnly`, or is listed here with why it need not.

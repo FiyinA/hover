@@ -320,7 +320,8 @@ screen content and server load.
   each earlier screenshot, read on this Mac, is written beside it: whole for a new page, only what came and went for a
   screen seen before. It stays when the screenshot goes. Past 40 steps (or 40,000 characters of screen text) the older
   half becomes one line per action and per screen. Up to 12,000 characters of screen text stay there: the first pages,
-  where the rules of a task are read, and the most recent ones.
+  where the rules of a task are read, and the most recent ones. On the user's own server, whose context may be short, the
+  40,000 characters count everything written, reasoning and results of tools included.
 - **Warm connection.** A ping every 20 s while Hover is in use; a cold connection cost 0.7–2 s.
 - **Several models.** Each [Holo 4 model](models.md) has its own rate limit. When one has no room left in the minute,
   the call goes to the next.

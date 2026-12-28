@@ -20,6 +20,9 @@ struct SteadyPrompt {
         return sent
     }
 
+    /// The last request held more than the history as it stood.
+    var extends: Bool { pictures > 0 && sent != history }
+
     /// The same for a question asked beside the task: the next step still follows the last one.
     func aside(_ messages: [Message]) -> [Message] { following(messages, asides: 1) }
 

@@ -1637,7 +1637,7 @@ import ImageIO
         let request: String
         let gen: Int
         /// The request's message in the history.
-        let taskIndex: Int
+        var taskIndex: Int
         /// What Holo read in the request: `unread` until the first tool call or reply, which waits for it.
         var reading = RequestReading.unread {
             didSet { if reading.has(.everyItem) || reading.has(.ongoing) || reading.has(.gathers) { maxSteps = max(maxSteps, 400) } }
@@ -1654,6 +1654,8 @@ import ImageIO
         var stuckSteps = 0
         /// Calls cut before their end since the last whole one.
         var cuts = 0
+        /// The user's own server refused the history: a quarter of it from here on, and earlier requests in a line each.
+        var short = false
         /// The last thing that was watched for, whether it happened, and the window it was in.
         var watched: (watch: Watch, met: Bool, window: WatchedWindow?, step: Int)?
         /// The screen changed by itself while Holo was looking at it (`movesOn`).
@@ -1804,7 +1806,7 @@ import ImageIO
         let first: Frame? = if let initialFrame { initialFrame } else { await capture(gen) }
         guard var frame = first else { return .failed(Self.unseen()) }
         if Task.isCancelled || !isCurrent(gen) { return .aborted }
-        if gate == nil { Self.compact(&messages) }
+        if gate == nil { Self.compact(&messages, limit: ownServer ? 40 : 80, keep: ownServer ? 30 : 60) }
         WorkingMemory.forgetScreens(&messages)
         var pointerHint: String?
         if executor.background == nil, settings.hybridControls, ControlHints.referencesPointer(request), executor.unseen(at: executor.input.pointer) == nil {
@@ -1895,7 +1897,7 @@ import ImageIO
             }
             run.step += 1
             if run.gate == nil {
-                WorkingMemory.boundHistory(&messages, after: run.taskIndex)
+                WorkingMemory.boundHistory(&messages, after: run.taskIndex, size: run.short ? 10_000 : 40_000, whole: ownServer)
             }
             let frontAtLook = observationPID
             let revisionAtLook = inputRevision
@@ -2014,6 +2016,22 @@ import ImageIO
                     try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
                     guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
                     if !steering.isEmpty { notes.append(takeSteering(&run)) }
+                    continue
+                }
+                if ownServer, turn.calls.isEmpty, steady.extends || !run.short, case HoloClient.HoloError.http(400, _) = error {
+                    // Longer than its context, or more screenshots than it takes: each server says it in its own words, and at once.
+                    // Asked again without the extra screenshots, then with less history.
+                    run.step -= 1
+                    messages.removeLast()
+                    if steady.extends {
+                        steady.pictures = 0
+                    } else {
+                        run.short = true
+                        let earlier = [HistoryRecord.requests(replacing: messages[1..<run.taskIndex])].compactMap { $0 }
+                        messages.replaceSubrange(1..<run.taskIndex, with: earlier)
+                        run.taskIndex = 1 + earlier.count
+                    }
+                    log?.event("refused", metrics: .init(step: run.step + 1), debug: ["short": run.short])
                     continue
                 }
                 return .failed(Self.describe(error))

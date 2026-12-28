@@ -23,6 +23,13 @@ the Vault. **Use H instead** or **Disconnect** goes back to H.
 Hover then uses that one model, with no per-minute limit and no race between models. It never calls H, even when your server
 is down: it says so and stops.
 
+### Its context
+
+Give the server a context of **32,768 tokens or more** (`-c 32768` in llama.cpp, `--max-model-len` in vLLM, the context length in
+LM Studio and Ollama). The instructions and tools of Hover take about 6,300 tokens, and a request late in a long task about 26,000
+with them. If your server refuses a request, Hover asks again with fewer screenshots, then with a shorter history. Ollama does not refuse: it
+drops the oldest messages without a word.
+
 At two steps in three, a request extends the one before, so a server that keeps the prompt it has read only reads what is new. It
 holds up to five screenshots, instead of three with H.
 

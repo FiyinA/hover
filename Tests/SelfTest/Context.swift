@@ -225,6 +225,31 @@ import Foundation
     }
 }
 
+/// A server with a short context: what Holo thought and what its tools gave back count too, not only the text of the screens.
+@MainActor func wholeHistoryChecks() {
+    /// What stays of `steps` steps, bounded at each one as in a task.
+    func kept(_ steps: Int, thought: Int, result: Int, size: Int = 40_000, whole: Bool = true) -> (rounds: Int, written: Int, most: Int) {
+        var history: [Message] = [.system("s"), .user("The user says: compare the files")], most = 0
+        func written() -> Int { history.dropFirst(2).reduce(0) { $0 + $1.written } }
+        for i in 1...steps {
+            WorkingMemory.boundHistory(&history, after: 1, limit: 40, size: size, whole: whole, record: true)
+            history.append(Agent.observation(Data(), context: "step \(i)"))
+            Agent.appendRound(
+                to: &history, content: "", calls: [.init(id: "\(i)", name: "read", arguments: #"{"file":\#(i)}"#)],
+                outputs: [String(repeating: "r", count: result)], reasoning: String(repeating: "t", count: thought))
+            most = max(most, written())
+        }
+        return (history.filter { $0.parts != nil }.count, written(), most)
+    }
+    let before = kept(39, thought: 1_000, result: 12_000, whole: false), after = kept(39, thought: 1_000, result: 12_000)
+    check(before.most > 500_000, "counted by its screens alone, a history grows with what is read: \(before.most)")
+    check(after.most < 40_000 + 13_100 + 3_000 && after.rounds >= 1, "all counted, it stays bounded: \(after)")
+    let short = kept(39, thought: 1_000, result: 1_000, size: 10_000)
+    check(short.most < 10_000 + 2_100 + 3_000 && short.rounds >= 2, "and four times shorter once a server refused it: \(short)")
+    check(kept(20, thought: 800, result: 100).rounds == 20, "an ordinary task keeps every step")
+    check(kept(6, thought: 0, result: 60_000).rounds == 2, "the last step always stays, with the new one")
+}
+
 /// On the user's own server a request extends the one before, so that only what is new is read.
 @MainActor func steadyPromptChecks() {
     let task = "The user says: approve the invoices"
@@ -271,6 +296,7 @@ import Foundation
     _ = steady.next(history)
     WorkingMemory.forgetScreens(&history)
     check(steady.next(history) == history, "another task: what the screens said is forgotten")
+    check(!steady.extends, "a refused request has nothing more to leave out there")
     var plain = SteadyPrompt()
     plain.pictures = 0
     _ = plain.next(before.h)
