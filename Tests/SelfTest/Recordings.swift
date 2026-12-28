@@ -46,4 +46,31 @@ func recordingChecks() async {
     check(!names(log).isEmpty, "a recording is kept for 3 days")
     TaskLog.eraseOldRecordings(in: root, now: Date().addingTimeInterval(4 * 86_400))
     check(names(log).isEmpty && !names(quiet).isEmpty, "then it is erased, and the default log stays")
+
+    // What tells a recording from a default log, each alone. `holds`: the files beside the log.
+    func kept(_ first: String, holds: [String] = [], days: Double = 4) -> Bool {
+        let folder = root.appendingPathComponent(UUID().uuidString)
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in holds { files.createFile(atPath: folder.appendingPathComponent(name).path, contents: nil) }
+        try? Data((first + "\n" + #"{"t":1,"type":"stop"}"# + "\n").utf8).write(to: folder.appendingPathComponent("log.jsonl"))
+        TaskLog.eraseOldRecordings(in: root, now: Date().addingTimeInterval(days * 86_400))
+        return files.fileExists(atPath: folder.path)
+    }
+    func first(_ words: String, _ level: TaskLog.Level) -> String {
+        let line = try? TaskLog.encode("task", elapsed: 0, level: level, metrics: .init(), debug: ["text": words], command: nil)
+        return String(decoding: line ?? Data(), as: UTF8.self)
+    }
+    let words = "call my doctor", counted = first(words, .metrics), said = first(words, .debug)
+    check(counted.contains("(14 chars)") && said.contains(words), "a default log counts the words, a recording holds them: \(counted) \(said)")
+    check(!kept(counted, holds: ["recording"]), "a recording with its mark only is erased")
+    check(!kept(counted, holds: ["step-1.jpg"]), "one with a screenshot only")
+    check(!kept(said), "one from before the mark, with its words only")
+    check(!kept(first("line one\nsaid (14 chars)", .debug)) && !kept(first("", .debug)), "whatever its words")
+    check(kept(said, days: 2) && kept(counted, holds: ["recording"], days: 2), "none of them before 3 days")
+    for plain in [counted, first("", .metrics), first(String(repeating: "a\n", count: 9_000), .metrics)] {
+        check(kept(plain, days: 400), "a default log stays: \(plain)")
+    }
+    for unknown in ["", "not a log", #"{"type":"task"}"#, #"{"text":"call my doctor","type":"stop"}"#] {
+        check(kept(unknown, days: 400), "in doubt it stays: \(unknown)")
+    }
 }
