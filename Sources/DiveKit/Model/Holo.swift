@@ -378,6 +378,7 @@ public final class HoloClient: @unchecked Sendable {
                         HServer.leaveEurope()  // from the next request on: this answer has begun
                     }
                     for event in parser.feed(line) { continuation.yield(event) }
+                    if let failure = parser.failure { throw failure }
                     if parser.finished { break }
                 }
                 for event in parser.finish() { continuation.yield(event) }
@@ -408,11 +409,14 @@ public final class HoloClient: @unchecked Sendable {
 /// Server-sent chat-completion chunks → events. A tool call is emitted as soon as its
 /// arguments parse as a complete JSON object, not at the end of the response.
 public struct HoloStreamParser {
-    private struct Partial { var id = "", name = "", arguments = "", emitted = false }
+    /// A server that gives its calls no id gets one that no other step has.
+    private struct Partial { var id = "call_" + UUID().uuidString.prefix(8), name = "", arguments = "", emitted = false }
     private var calls: [Int: Partial] = [:]
     private var usage: HoloClient.Usage?
     private var finishReason: String?
     public private(set) var finished = false
+    /// The server failed after it had begun to answer (out of memory, a prompt too long): it says so in the stream.
+    private(set) var failure: HoloClient.HoloError?
 
     public init() {}
 
@@ -424,6 +428,11 @@ public struct HoloStreamParser {
         guard let data = payload.data(using: .utf8),
             let chunk = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
+        if let error = chunk["error"], !(error is NSNull) {
+            let code = (error as? [String: Any])?["code"] as? Int
+            failure = .http(code.flatMap { (400..<500).contains($0) ? $0 : nil } ?? 400, (error as? String) ?? HoloClient.errorMessage(payload))
+            return []
+        }
         var out: [HoloClient.Event] = []
         if let u = chunk["usage"] as? [String: Any] {
             var usage = HoloClient.Usage()
@@ -447,7 +456,7 @@ public struct HoloStreamParser {
                 }
                 if !p.emitted, !p.name.isEmpty, Self.isCompleteObject(p.arguments) {
                     p.emitted = true
-                    out.append(.toolCall(.init(id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name, arguments: p.arguments)))
+                    out.append(.toolCall(.init(id: p.id, name: p.name, arguments: p.arguments)))
                 } else if !p.emitted, index == 0, calls.count <= 1, p.name == "answer",
                     let preview = Self.answerPrefix(p.arguments)
                 {
@@ -468,7 +477,7 @@ public struct HoloStreamParser {
             out.append(
                 .toolCall(
                     .init(
-                        id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name,
+                        id: p.id, name: p.name,
                         arguments: p.arguments.isEmpty ? "{}" : p.arguments)))
         }
         out.append(.done(finish: finishReason, usage: usage))
