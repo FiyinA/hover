@@ -140,6 +140,7 @@ public struct PixelArt: Sendable, Equatable {
         for (i, line) in lines.prefix(40).enumerated() {
             guard let m = line.firstMatch(of: #/^\s*(.*?)\s*(#[0-9a-fA-F]{6})\s+(rect|oval|triangle)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s*(mirror)?/#),
                 let color = rgb(String(m.2)), let x = Int(m.4), let y = Int(m.5), let w = Int(m.6), let h = Int(m.7), w > 0, h > 0, w <= n, h <= n,
+                (-n...n).contains(x), (-n...n).contains(y),
                 let key = UnicodeScalar(UInt32(0x100 + i)).map(Character.init)
             else { continue }
             inks.append(Ink(key: key, color: color, part: String(m.1)))
