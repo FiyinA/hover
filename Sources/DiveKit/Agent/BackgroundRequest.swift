@@ -10,38 +10,59 @@ struct BackgroundRequest {
         let current = request.components(separatedBy: "\n(Before this").first ?? request
         // Most voice partials need no parsing at all.
         let lower = current.lowercased()
-        guard ["background", "while", "without", "fond", "plan", "sans", "pendant"].contains(where: lower.contains)
-        else { return nil }
-        let plain = ReplyPolicy.unquoted(current)
-            .replacingOccurrences(of: #"(?<!\w)['‘][^'’]+['’](?!\w)"#, with: " ", options: .regularExpression)
-        let words = Self.placed.reduce(Agent.intentKey(plain).folding(options: .diacriticInsensitive, locale: nil)) {
-            $0.replacingOccurrences(of: $1, with: " ", options: .regularExpression)
-        }
+        let english = ["background", "while", "without", "fond", "plan", "sans", "pendant"].contains(where: lower.contains)
+        let others = BackgroundWords.rows(for: BackgroundWords.fold(current))
+        guard english || !others.isEmpty else { return nil }
+        let plain = Self.unquoted(current)
+        let asked = english ? Self.asked(in: plain, quoting: plain != current) : nil
+        let words = others.isEmpty ? "" : BackgroundWords.words(plain)
+        // "In background" is Italian too, and "en background" Spanish: then the rest of the sentence tells whose "not" and "put" count.
+        let other = others.lazy.compactMap { row in
+            row.asked(in: words, quoting: plain != current).flatMap { asked == nil || SpokenLanguage.of(plain) == row.code ? $0 : nil }
+        }.first
+        guard other ?? asked ?? false else { return nil }
+        text = current
+        unquoted = plain
+    }
+
+    /// The quotes of every language: „…“, ”…”, »…« and 「…」 beside those of English and French.
+    private static func unquoted(_ text: String) -> String {
+        ReplyPolicy.unquoted(text.replacingOccurrences(of: "„[^“”]*[“”]|「[^」]*」|『[^』]*』", with: " ", options: .regularExpression))
+            .replacingOccurrences(of: #"”[^”]*”|»[^«]*«|‚[^‘’]*[‘’]|(?<!\w)['‘][^'’]+['’](?!\w)"#, with: " ", options: .regularExpression)
+    }
+
+    /// Whether English or French words ask for work in the background; nil when there are none.
+    private static func asked(in plain: String, quoting: Bool) -> Bool? {
+        let said = Agent.intentKey(plain).folding(options: .diacriticInsensitive, locale: nil)
+        let words = placed.reduce(said) { $0.replacingOccurrences(of: $1, with: " ", options: .regularExpression) }
         func matches(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
 
-        guard
-            matches(#"\b(?:in (?:the )?background|as a background task|en (?:arriere ?plan|background|(?:tache de )?fond))\b"#)
-                || matches(#"^(?:background task|tache de fond)\b"#)
-                || matches(#"\b(?:while i (?:keep |continue )?work(?:ing)?|pendant que je (?:continue de )?travaille)\b"#)
-                || matches(#"\bwithout (?:taking (?:over |control of )?|using |moving )my (?:screen|mouse|cursor|pointer)\b"#)
-                || matches(#"\bsans (?:prendre|utiliser|bouger) (?:ma|la) souris\b"#)
-        else { return nil }
-
+        guard asks(said) else { return nil }
         // Mentions of a background, quoted content, and negative instructions
         // are not permission to launch an app.
-        guard !matches(#"\b(?:don t|dont|never|not|pas|jamais) (?:\w+ ){0,6}(?:background|arriere ?plan|fond|while i|without|sans)\b"#),
+        guard asks(words),
+            !matches(#"\b(?:don t|dont|never|not|pas|jamais) (?:\w+ ){0,6}(?:background|arriere ?plan|fond|while i|without|sans)\b"#),
             !matches(#"\b(?:in (?:the )?background of|en fond d ecran)\b"#),
             !matches(
                 #"^(?:what s|what is|who is|what is running|what s running|qu est ce qui (?:est|tourne)) (?:in (?:the )?background|en (?:arriere plan|fond))\b"#
             ),
             !matches(#"^(?:play|put on|keep playing|joue|mets (?:du|de la)) .*\b(?:in (?:the )?background|en (?:fond|arriere ?plan))$"#),
-            plain != current
+            quoting
                 || !matches(
                     #"^(?:type|write|dictate|say|translate|ecris|tape|traduis) (?:the words |the phrase |les mots )?(?:in (?:the )?background|en (?:arriere plan|fond))$"#
                 )
-        else { return nil }
-        text = current
-        unquoted = plain
+        else { return false }
+        return true
+    }
+
+    private static func asks(_ words: String) -> Bool {
+        [
+            #"\b(?:in (?:the )?background|as a background task|en (?:arriere ?plan|background|(?:tache de )?fond))\b"#,
+            #"^(?:background task|tache de fond)\b"#,
+            #"\b(?:while i (?:keep |continue )?work(?:ing)?|pendant que je (?:continue de )?travaille)\b"#,
+            #"\bwithout (?:taking (?:over |control of )?|using |moving )my (?:screen|mouse|cursor|pointer)\b"#,
+            #"\bsans (?:prendre|utiliser|bouger) (?:ma|la) souris\b"#,
+        ].contains { words.range(of: $0, options: .regularExpression) != nil }
     }
 
     /// "Put this picture in the background" is about what is behind the rest of a page. What is placed tells, when nothing else says where it

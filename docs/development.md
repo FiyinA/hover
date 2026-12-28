@@ -281,6 +281,7 @@ app the user did not name.
 | `quoted-app` | 4 | an app named inside quotes is not chosen |
 | `unclear` | 4 | nothing starts on a vague or impossible request, or on a remark |
 | `current` | 2 | "this window" is the window in front |
+| `languages` | 13 | a request in each of the other languages is planned as in English and French |
 
 `--background-apps` asks for tasks in real apps while it types in a window in front. It takes the screen, so leave the Mac
 alone, and skips an app that is already open. `--event minimise|close|quit|stop|click` does that to the app partway. Each case

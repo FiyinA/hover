@@ -60,5 +60,19 @@
   {"kind": "unclear", "lang": "fr", "say": "En arrière-plan, fais le nécessaire", "start": "unclear"},
 
   {"kind": "current", "lang": "en", "say": "In the background, sum up this window", "start": "current"},
-  {"kind": "current", "lang": "fr", "say": "En arrière-plan, corrige les fautes dans la fenêtre actuelle", "start": "current"}
+  {"kind": "current", "lang": "fr", "say": "En arrière-plan, corrige les fautes dans la fenêtre actuelle", "start": "current"},
+
+  {"kind": "languages", "lang": "de", "say": "Such im Hintergrund einen Zug von Köln nach Berlin für Freitagabend", "start": "web"},
+  {"kind": "languages", "lang": "es", "say": "En segundo plano, recuérdame llamar al dentista mañana a las 9", "start": "reminders"},
+  {"kind": "languages", "lang": "it", "say": "In background, trova gli orari del Louvre e mettili in una nota", "start": "web", "then": ["notes"]},
+  {"kind": "languages", "lang": "pt", "say": "Em segundo plano, procura três hotéis no Porto e faz uma folha de cálculo com os preços", "start": "web", "then": ["spreadsheet"]},
+  {"kind": "languages", "lang": "nl", "say": "Kijk op de achtergrond of de loodgieter mijn mail heeft beantwoord", "start": "mail"},
+  {"kind": "languages", "lang": "pl", "say": "W tle dodaj do kalendarza obiad z Anią we wtorek o 12", "start": "calendar"},
+  {"kind": "languages", "lang": "sv", "say": "Skriv ett kort brev till min hyresvärd om den läckande kranen medan jag jobbar", "start": "document"},
+  {"kind": "languages", "lang": "no", "say": "Les den siste e-posten fra skolen i bakgrunnen og legg datoene i kalenderen min", "start": "mail", "then": ["calendar"]},
+  {"kind": "languages", "lang": "fi", "say": "Etsi taustalla Karimin puhelinnumero yhteystiedoistani", "start": "contacts"},
+  {"kind": "languages", "lang": "ja", "say": "バックグラウンドで次の曲にして", "start": "music"},
+  {"kind": "languages", "lang": "ko", "say": "백그라운드에서 리스본 사진으로 앨범을 만들어 줘", "start": "photos"},
+  {"kind": "languages", "lang": "ar", "say": "في الخلفية، أنشئ ملاحظة فيها رمز المبنى 4512", "start": "notes"},
+  {"kind": "languages", "lang": "hi", "say": "बैकग्राउंड में बताओ कि मेरे डाउनलोड फ़ोल्डर में सबसे बड़ी फ़ाइलें कौन सी हैं", "start": "files"}
 ]
