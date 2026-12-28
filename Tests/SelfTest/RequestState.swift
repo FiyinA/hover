@@ -88,6 +88,7 @@ import AppKit
     }
 
     await failedCommandChecks()
+    await takenWordsChecks()
 }
 
 /// An instant command that does not go through: the user is told, and Hover listens again.
@@ -151,4 +152,60 @@ import AppKit
     typed.executor.refusal = { _ in why }
     let outcome = await typed.workLoop("page down", gen: 0, start: 0, gate: nil)
     if case .failed(why) = outcome {} else { check(false, "a typed command says the same, without the line that was run: \(outcome)") }
+}
+
+/// `onTurnTaken` takes the answer, or the question, off the screen: for words that are for Hover, not for talk in the room.
+@MainActor private func takenWordsChecks() async {
+    guard !HoloClient.isSelfHosted else { return }
+    defer { SimulatedServer.tokens = nil; _ = SimulatedServer.asked() }
+    let agent = Agent()
+    _ = agent.connect("hk-test", protocols: [SimulatedServer.self])
+    agent.settings.accessibility = false; agent.settings.asides = true; agent.settings.voiceReplies = false
+    agent.settings.addressedCheck = true; agent.settings.wakeWord = false; agent.settings.turnSettle = 0
+    agent.voiceActive = true
+    agent.backgroundApp = BackgroundTarget(pid: -5, name: "Notes", bundleID: "com.apple.Notes")  // it has quit: a request ends there
+    var events: [String] = []
+    agent.onTurnTaken = { events.append("taken") }
+    agent.onAside = { if case .leftAlone = $0 { events.append("left") } }
+    agent.onPhase = {
+        switch $0 {
+        case .thinking: events.append("thinking")
+        case .failed: events.append("failed")
+        default: break
+        }
+    }
+    /// Says it, and waits for `end`.
+    func say(_ words: String, _ p: [String: Double], until end: String?) async -> [String] {
+        events = []
+        SimulatedServer.tokens = [Decide.model: p]
+        agent.turn(words, gen: 0)
+        for _ in 0..<(end == nil ? 10 : 400) where !events.contains(end ?? "") { try? await Task.sleep(nanoseconds: 5_000_000) }
+        return events
+    }
+
+    var said = await say("put it on the table", ["Yes": 0.05, "No": 0.95], until: "left")
+    check(said == ["left"], "talk in the room leaves the answer on screen: \(said)")
+    said = await say("shall we eat outside", ["Yes": 0.25, "No": 0.75], until: "left")
+    check(said == ["left"], "in doubt, Hover asks: \(said)")
+    said = await say("no", [:], until: "taken")
+    check(said == ["taken"], "a no to that question takes it away: \(said)")
+    said = await say("write it in the note", ["Yes": 0.95, "No": 0.05], until: "failed")
+    check(said == ["taken", "thinking", "failed"], "a request takes it away: \(said)")
+
+    agent.busy = true
+    said = await say("put it on the table", ["A": 0.98, "B": 0.02], until: "left")
+    check(said == ["left"], "during a task too: \(said)")
+    said = await say("no, the second one", ["B": 0.98, "A": 0.02], until: "thinking")
+    check(said == ["taken", "thinking"], "and a correction: \(said)")
+    agent.busy = false
+
+    said = await say("stop", [:], until: "taken")
+    check(said == ["taken"], "so does stop: \(said)")
+
+    agent.settings.wakeWord = true
+    said = await say("put it on the table", [:], until: nil)
+    check(said.isEmpty, "with the wake word, only what begins with it: \(said)")
+    agent.executor.standIn = { _ in }
+    said = await say("Holo, page down", [:], until: "taken")
+    check(said == ["taken"], "a command is for Hover: \(said)")
 }

@@ -359,6 +359,7 @@ import DiveKit
             answerBubble.update(Phrases.leftAlone(left), final: true, aside: true) { [weak self] in self?.agent.takeAnyway(left.words) }
             return
         }
+        if answerBubble.isFree { answerBubble.dismiss() }  // the question about the words before
         let notice = Phrases.notice(left)
         orb.say(notice.text, detail: notice.hint, quiet: true, hold: notice.hint == nil ? 2.5 : 6)
     }

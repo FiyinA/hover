@@ -282,9 +282,9 @@ import ImageIO
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
-    func connect(_ key: String) -> HoloClient {
+    func connect(_ key: String, protocols: [AnyClass] = []) -> HoloClient {
         if let client, client.key == key { return client }
-        let fresh = HoloClient(apiKey: key)
+        let fresh = HoloClient(apiKey: key, protocols: protocols)
         client = fresh
         return fresh
     }
@@ -597,7 +597,7 @@ import ImageIO
     public var onUserPointer: (() -> Void)?
     /// The user started speaking (true), or their turn is over or was not speech (false).
     public var onUserSpeech: ((Bool) -> Void)?
-    /// The user's sentence was taken (a request, a correction or a command).
+    /// The user's sentence was for Hover (a request, a correction or a command), not talk that it leaves alone.
     public var onTurnTaken: (() -> Void)?
     /// The user's words as they are recognized.
     public var onHeard: ((String) -> Void)?
@@ -675,6 +675,7 @@ import ImageIO
             guard let self, self.isCurrent(gen) else { return }
             // Someone who speaks again holds the actions for these new words.
             if spoken, self.speechRevision == revision { self.executor.holdForVoice(false) }
+            if spoken, kind.left == nil { self.onTurnTaken?() }
             if handsFree, let reason = kind.left {
                 if self.speechRevision == revision { self.leaveAlone(text, reason) }
             } else if self.busy, self.taskEpoch == epoch {
@@ -1026,7 +1027,6 @@ import ImageIO
                 return
             }
             self.onUserSpeech?(false)
-            self.onTurnTaken?()
             self.executor.holdForVoice(false)
             let text = Self.continued(text, after: self.reopened)
             self.reopened = nil
@@ -1132,6 +1132,7 @@ import ImageIO
         if LocalIntent.isStop(text) {
             sorting.drop()
             abortSpeculation()
+            onTurnTaken?()
             if busy { cancelRequest("Stopped"); emit(gen, .listening) }
             return
         }
@@ -1147,7 +1148,7 @@ import ImageIO
         if !vouched, asks.question == nil, wait.order(at: from) == nil, let answer = doubt.answer(text, at: from) {
             switch answer {
             case .take(let words): takeAnyway(words)
-            case .leave: abortSpeculation()
+            case .leave: onTurnTaken?(); abortSpeculation()
             }
             return
         }
@@ -1212,14 +1213,16 @@ import ImageIO
     /// Acts on words once they are known to be for Hover, unless the user has spoken again meanwhile. `holding`: the task under way waits
     /// for the verdict.
     private func ifForHover(_ text: String, saidAt: TimeInterval, gen: Int, holding: Bool = false, then act: @escaping @MainActor (Agent) -> Void) {
-        guard let verdict = addressed(text, saidAt: saidAt, gen: gen) else { return act(self) }
+        guard let verdict = addressed(text, saidAt: saidAt, gen: gen) else { onTurnTaken?(); return act(self) }
         let revision = speechRevision
         if holding { executor.holdForVoice(true) }
         Task { @MainActor [weak self] in
             let left = await verdict.value
             guard let self, self.isCurrent(gen), self.speechRevision == revision else { return }
             if holding { self.executor.holdForVoice(false) }
-            if let left { self.leaveAlone(text, left) } else { act(self) }
+            if let left { return self.leaveAlone(text, left) }
+            self.onTurnTaken?()
+            act(self)
         }
     }
 
@@ -1253,6 +1256,7 @@ import ImageIO
                 self.leaveAlone(text, reason)
                 return
             }
+            self.onTurnTaken?()
             self.takenWords = text
             self.emit(gen, .thinking)
             let wait = settled - ProcessInfo.processInfo.systemUptime
