@@ -356,6 +356,7 @@ public enum CommandParser {
                 switch c {
                 case "n": out.append("\n");
                 case "t": out.append("\t");
+                case "s": out.append(" ");
                 default: out.append(c)
                 }
                 escaping = false

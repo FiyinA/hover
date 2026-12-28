@@ -424,9 +424,13 @@ public enum HoloTools {
         return words.contains { t.contains(" \($0) ") }
     }
 
-    /// `type` reads \n as Return and \\ as a backslash.
+    /// `type` reads \n as Return, \t as a tab, \s as a space and \\ as a backslash. A command line loses the spaces around it: those
+    /// of the text (" and more", an indented line) are written.
     static func escape(_ text: String) -> String {
-        text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n")
+        var out = text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: "\\t")
+        if out.first == " " { out = "\\s" + out.dropFirst() }
+        if out.last == " " { out = out.dropLast() + "\\s" }
+        return out
     }
 
     /// The keys a click holds, as one combination; nil for a plain click.

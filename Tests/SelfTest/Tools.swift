@@ -114,6 +114,17 @@ import Foundation
             }
         }
     }
+    // The text is typed as it was given, spaces around it included.
+    for text in [" and more", "Bonjour ", "    return x\n    y = 2", " ", "\ta\t", "C:\\some path\\", "a\\s b", "\n", " \n "] {
+        for (mode, kind) in [("insert", "type"), ("append", "append"), ("replace", "replace")] {
+            let line = HoloTools.translate(name: "write", args: ["text": text, "mode": mode]).lines.last ?? ""
+            switch CommandParser.parse(line) {
+            case .success(.type(let typed))?, .success(.typeAppending(let typed))?, .success(.typeReplacing(let typed))?:
+                check(typed == text, "\(kind) “\(text)” types “\(typed)”")
+            default: check(false, "\(kind) “\(text)” is lost: \(line)")
+            }
+        }
+    }
     check(HoloTools.translate(name: "zoom", args: ["x": 1, "y": 1, "steps": 1e30]).lines == ["scroll 1,1 up 10"], "a number too large for its step")
     check(HoloTools.translate(name: "zoom", args: ["x": 1, "y": 1, "steps": -1e30]).lines == ["scroll 1,1 up 1"], "or far below zero")
     check(HoloTools.translate(name: "look_at_display", args: ["display": 1e30]).error != nil, "nor a display that cannot be")
