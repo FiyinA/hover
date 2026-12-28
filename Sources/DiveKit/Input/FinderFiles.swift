@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// The files of the Finder window in front, worked through Finder's scripting interface instead of the screen: exact names,
 /// sizes and dates, also those off the screen, and many files in one call.
@@ -57,6 +58,40 @@ enum FinderFiles {
             throw InputError("“\(t.prefix(40))” cannot be a name: no / or :, no dot first, not empty.")
         }
         return t
+    }
+
+    // MARK: extensions
+
+    /// New names for the files found under the old ones, each with the extension of its file unless it brings its own.
+    static func completed(_ to: [String], for names: [String], files: Set<String>) -> [String] {
+        zip(names, to).map { files.contains($0) ? renamed($0, to: $1) : $1 }
+    }
+
+    static func renamed(_ old: String, to new: String) -> String {
+        let kept = ending(old), given = ending(new)
+        guard !kept.isEmpty, given.lowercased() != kept.lowercased(), !isType(given) else { return new }
+        // Only the ending changes, export.txt to export.sql: that is what was asked, whatever macOS knows of it.
+        if !given.isEmpty, given.allSatisfy(\.isLowercase), old.dropLast(kept.count) == new.dropLast(given.count) { return new }
+        return new + "." + kept
+    }
+
+    /// "pdf" in "scan.pdf". Nothing in "Lettre M. Dupont" or "Backup 2024.12.03": an extension has no space and is not a number.
+    private static func ending(_ name: String) -> String {
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return "" }
+        let end = String(name[name.index(after: dot)...])
+        return end.contains(where: \.isWhitespace) || end.allSatisfy(\.isNumber) ? "" : end
+    }
+
+    /// Whether a new name ends with a type of file, "md", and not with a word, "Facture M.Dupont" or "Amazon.fr".
+    private static func isType(_ ending: String) -> Bool {
+        #if os(Windows)
+            // No list of the types there: any short ending counts.
+            return ending.range(of: "^[A-Za-z][A-Za-z0-9]{0,7}$", options: .regularExpression) != nil
+        #else
+            // "J.R" are initials, though .r is a type.
+            guard ending.count > 1 || ending == ending.lowercased() else { return false }
+            return UTType(filenameExtension: ending)?.isDynamic == false
+        #endif
     }
 
     /// A folder from the one in front ("Photos/2024", "..") or from the home folder ("~/Documents").

@@ -3411,11 +3411,16 @@ import ImageIO
             missing: localWords("Finder is not in front. Open the folder first."), inFront: finderInFront,
             prepare: { target in
                 var query = try FinderFiles.query(call.name, call.args)
-                guard let question = FinderFiles.question(call.name, query) else { return (query, nil) }
+                let question = FinderFiles.question(call.name, query)
+                guard question != nil || call.name == "rename_files" else { return (query, nil) }
                 // The user is only asked about files that are there, and only that folder is touched after their yes.
                 let look = try await FinderFiles.run(["do": "check", "names": query["names"] ?? []], in: target)
                 query["names"] = look["names"]
                 query["at"] = look["at"]
+                // Holo may not see the extensions: the files found tell which ones to keep.
+                if let to = query["to"] as? [String] {
+                    query["to"] = FinderFiles.completed(to, for: look["names"] as? [String] ?? [], files: Set(look["files"] as? [String] ?? []))
+                }
                 return (query, question)
             },
             run: { query, target in FinderFiles.told(call.name, try await FinderFiles.run(query, in: target)) })

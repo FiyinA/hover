@@ -78,7 +78,8 @@ enum FinderScript {
                 },
                 check() {
                     mine(start);
-                    return { at: here, names: find(names(start), q.names) };
+                    const found = find(names(start), q.names), files = start.files.name();
+                    return { at: here, names: found, files: found.filter(n => files.includes(n)) };
                 },
                 move() {
                     mine(start);
@@ -92,11 +93,7 @@ enum FinderScript {
                 },
                 rename() {
                     mine(start);
-                    const all = names(start), found = find(all, q.names), files = start.files.name();
-                    const list = found.map((from, i) => {
-                        const old = (from.match(/\.[^.]+$/) || [''])[0], bare = !/\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(q.to[i]);
-                        return { from: from, to: q.to[i] + (bare && files.includes(from) ? old : '') };
-                    });
+                    const all = names(start), list = find(all, q.names).map((from, i) => ({ from: from, to: q.to[i] }));
                     const wanted = list.map(x => plain(x.to));
                     const clash = list.filter((x, i) => wanted.indexOf(plain(x.to)) !== i || (plain(x.to) !== plain(x.from) && all.some(n => plain(n) === plain(x.to))));
                     if (clash.length) throw new Error('taken:' + clash.map(x => x.to).join(', '));

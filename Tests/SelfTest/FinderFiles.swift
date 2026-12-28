@@ -17,6 +17,23 @@ import Foundation
     }
     check(query("rename_files", ["renames": [["to": "b"]]]) == nil, "a rename has two ends")
 
+    // A dot does not make an extension.
+    var renames = [
+        ("scan.pdf", "Invoice 2026", "Invoice 2026.pdf"), ("scan.pdf", "Invoice.PDF", "Invoice.PDF"),
+        ("scan.pdf", "Backup 2024.12.03", "Backup 2024.12.03.pdf"),
+        ("Backup 2024.12.03", "Old backup", "Old backup"), ("Lettre M. Dupont", "Lettre", "Lettre"), ("Makefile", "Makefile.old", "Makefile.old"),
+        ("plan.excalidraw", "Kitchen", "Kitchen.excalidraw"), ("plan.excalidraw", "Kitchen.excalidraw", "Kitchen.excalidraw"),
+        ("b.txt", "notes.md", "notes.md"), ("export.txt", "export.sql", "export.sql"),
+    ]
+    #if !os(Windows)
+        renames += [
+            ("scan.pdf", "Facture M.Dupont", "Facture M.Dupont.pdf"), ("scan.pdf", "Invoice Amazon.fr", "Invoice Amazon.fr.pdf"),
+            ("scan.pdf", "Contract J.R", "Contract J.R.pdf"),
+        ]
+    #endif
+    for (old, new, whole) in renames { check(F.renamed(old, to: new) == whole, "\(old) renamed \(new): \(F.renamed(old, to: new))") }
+    check(F.completed(["Trip", "Trip 2"], for: ["a.b", "a.png"], files: ["a.png"]) == ["Trip", "Trip 2.png"], "a folder has no extension")
+
     func asks(_ name: String, _ count: Int) -> String? { F.question(name, ["names": Array(repeating: "a", count: count), "to": "~/Documents/Bills"]) }
     check(asks("trash_files", 1) == "Move 1 item to the Trash", "a deletion is asked")
     check(
