@@ -91,7 +91,7 @@ import DiveKit
         orb.onOrbClick = { [weak self] in
             if let self, self.question { self.question = false; self.answerBubble.dismiss(); self.settle() }
             guard Credentials.modelKey() == nil else { return false }
-            SetupWindowController.shared.showSettings(tab: .vault)
+            self?.openWhatIsMissing()
             return true
         }
         orb.onMic = { [weak self] in self?.toggleVoice() }
@@ -145,7 +145,7 @@ import DiveKit
         orb.onSubmit = { [weak self] text in
             guard let self, self.termsAccepted() else { return }
             if Credentials.modelKey() == nil {
-                SetupWindowController.shared.showSettings(tab: .vault)
+                self.openWhatIsMissing()
                 self.orb.say("Sign in with H to start", quiet: true, hold: 3)
                 return
             }
@@ -163,6 +163,10 @@ import DiveKit
         // First launch, or a key or permission missing: the setup window (Granola-style permissions, the Vault).
         let setup = SetupWindowController.shared
         setup.model.onKeysChanged = { [weak self] in self?.prepare() }
+        setup.model.onKeyWorks = { [weak self] in
+            guard let self, !self.agent.running else { return }
+            self.orb.say("Hover is ready", detail: "⌃H to talk", quiet: true, hold: 3)
+        }
         setup.model.onServerChanged = { [weak self] in self?.serverChanged() }
         setup.model.onTermsAccepted = { [weak self] in
             self?.prepare(); self?.chooseServer(); self?.updates.refresh()
@@ -197,13 +201,6 @@ import DiveKit
         // The widget says what is missing until it is set.
         if Credentials.modelKey() == nil {
             orb.say("Sign in with H", detail: "click to connect", hold: 8)
-        }
-        NotificationCenter.default.addObserver(forName: Vault.didChange, object: nil, queue: .main) { [weak self] notification in
-            guard notification.object as? String == Vault.hModels.id else { return }
-            MainActor.assumeIsolated {
-                guard let self, Credentials.holoKey() != nil, !self.agent.running else { return }
-                self.orb.say("Hover is ready", detail: "⌃H to talk", quiet: true, hold: 3)
-            }
         }
         runDevelopmentTask()
     }
@@ -703,6 +700,12 @@ import DiveKit
         }
     }
 
+    /// A key or a voice is missing: the Vault, or the setup at the page where it is while it is not over. They share one window.
+    private func openWhatIsMissing() {
+        let setup = SetupWindowController.shared
+        if Preferences.setupDone { setup.showSettings(tab: .vault) } else { setup.showOnboarding() }
+    }
+
     /// The terms come first, then the choice of a voice.
     private func canListen() -> Bool { termsAccepted() && voiceChosen() }
 
@@ -710,7 +713,7 @@ import DiveKit
     private func voiceChosen() -> Bool {
         if SetupWindowController.shared.model.voiceComing { sayVoiceIsComing(); return false }
         if Ears.available { return true }
-        SetupWindowController.shared.showSettings(tab: .vault)
+        openWhatIsMissing()
         orb.say(
             FinalWords.knows(SpokenLanguage.chosen) ? "Choose a voice to talk to Hover" : "This language needs ElevenLabs", quiet: true, hold: 4)
         return false

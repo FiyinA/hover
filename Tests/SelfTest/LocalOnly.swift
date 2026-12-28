@@ -50,6 +50,7 @@ import Foundation
         ("http://mac.local/v1", false), ("http://128.0.0.1/v1", false), ("http://[fe80::1]/v1", false),
     ] { check(LocalOnly.isLoopback(URL(string: address)!) == here, "\(address) \(here ? "is" : "is not") this Mac") }
     everyConnectionAsks()
+    await firstConnectionChecks()
 
     guard !HoloClient.isSelfHosted else { return }
     await slowServerChecks(waits: false)
@@ -132,6 +133,37 @@ import Foundation
         }
     #endif
     check(SimulatedServer.asked().isEmpty, "nothing was asked")
+}
+
+/// What the user reads when they connect their server, from what it answered.
+private func firstConnectionChecks() async {
+    func connect(_ answer: Result<(Int, String), URLError>, key: String = "") async -> OwnServer.Answer {
+        await OwnServer.models(at: URL(string: "https://gpu.local/v1")!, key: key) { request in
+            let (status, body) = try answer.get()
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    for (code, expected) in [
+        (.cannotConnectToHost, "No server answers at this address. Is it running?"), (.appTransportSecurityRequiresSecureConnection, OwnServer.blockedHTTP),
+        (.serverCertificateUntrusted, OwnServer.untrusted), (.serverCertificateHasBadDate, OwnServer.untrusted), (.secureConnectionFailed, OwnServer.notSecure),
+    ] as [(URLError.Code, String)] {
+        let answer = await connect(.failure(URLError(code)))
+        check(answer == .failed(expected), "error \(code.rawValue): \(answer)")
+    }
+    for (key, expected) in [("", "The server asks for a key."), ("k", "The server refused the key.")] {
+        let answer = await connect(.success((401, "")), key: key)
+        check(answer == .failed(expected), "refused with the key “\(key)”: \(answer)")
+    }
+    for (models, expected) in [
+        (["text-embedding-nomic-embed-text-v1.5", "qwen3-vl-30b"], "qwen3-vl-30b"), (["qwen3-vl-30b", "Hcompany/Holo4-27B"], "Hcompany/Holo4-27B"),
+        (["nomic-embed-text:latest"], "nomic-embed-text:latest"), ([], nil),
+    ] as [([String], String?)] {
+        let first = OwnServer.preferred(among: models)
+        check(first == expected, "of \(models), Hover starts with \(first ?? "none")")
+    }
+    check(
+        [OwnServer.blockedHTTP, OwnServer.untrusted, OwnServer.notSecure].allSatisfy { Phrases.inFrench($0) != $0 },
+        "why nothing was sent is said in French too")
 }
 
 /// The user's own server refuses a request that is too long for it: asked once more with less, then said. H's servers have room.

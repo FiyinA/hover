@@ -56,7 +56,8 @@ Some checks need the probabilities of a single token within two seconds. Hover a
 | This Mac: `127.0.0.1`, `localhost` or `::1` | **Nothing leaves this Mac** |
 | Any other machine | Your words, screen images and screen text go to that machine, and nothing to H. Over `http`, they are not encrypted |
 
-macOS blocks `http` to a domain name: use `https`, or the IP address or `.local` name of the machine.
+macOS blocks `http` to a domain name: use `https`, or the IP address or `.local` name of the machine. Over `https`, this Mac must
+trust the certificate of the server.
 
 With a server on this Mac, Hover closes everything else it could send:
 
