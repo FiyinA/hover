@@ -76,6 +76,7 @@ func checkField(_ probe: Object) throws -> Object {
     var evidence = TaskEvidence()
     var correction = ""
     var step = 0
+    var steady = SteadyPrompt()
     var conversation = UUID().uuidString
 
     init() throws {
@@ -97,6 +98,7 @@ func checkField(_ probe: Object) throws -> Object {
         }
         if let text = input["request"] as? String {
             step = 0
+            steady = SteadyPrompt()
             conversation = UUID().uuidString
             evidence = TaskEvidence()
             correction = ""
@@ -130,25 +132,8 @@ func checkField(_ probe: Object) throws -> Object {
         // dropping costs.
         let mode = input["history"] as? String ?? "record"
         if mode != "full" { WorkingMemory.boundHistory(&history, after: 1, record: mode == "record") }
-        // inline: Hover's 3 screenshots, the newest full size and the earlier ones shrunk, the oldest replaced at
-        // every step, which changes the prompt from the previous round on. cache: earlier screenshots pile up to 5
-        // (the H API's limit per prompt) and are shrunk only when they go back to 3, so two steps in three only append
-        // and the server can reuse the whole previous prompt.
-        let cache = input["images"] as? String == "cache"
-        let shown = history.reduce(0) { n, m in
-            n
-                + (m.parts?.filter {
-                    if case .image = $0 { return true }
-                    return false
-                }.count ?? 0)
-        }
-        let trim = !cache || shown + 1 > 5
-        if trim {
-            history = Agent.observing(
-                jpeg, text: ScreenText(jpeg), context: screen, in: history, after: 1, keep: Agent.Settings().images)
-        } else {
-            history.append(Agent.observation(jpeg, context: screen))
-        }
+        history = Agent.observing(
+            jpeg, text: ScreenText(jpeg), context: screen, in: history, after: 1, keep: Agent.Settings().images)
         step += 1
         let enabled = input["evidence"] as? Bool == true
         let notice =
@@ -156,7 +141,9 @@ func checkField(_ probe: Object) throws -> Object {
             ? evidence.notice(
                 request: request, correction: correction, step: step,
                 limit: input["turns"] as? Int ?? 10) : nil
-        let context = TaskEvidence.applying(notice, to: history)
+        // inline: as to H's servers. cache: as to the user's own server.
+        var context = TaskEvidence.applying(notice, to: history)
+        if input["images"] as? String == "cache" { context = steady.next(context) }
         let schemas = HoloTools.schemas(for: request + inFront)
         let tools = enabled ? TaskEvidence.tools(schemas) : schemas
         // As the app does by default ("task"): no reasoning on the first step, then at every one, at the server's temperature.

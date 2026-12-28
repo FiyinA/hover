@@ -67,6 +67,13 @@ public struct Message: Sendable, Equatable {
         set { if let newValue { content = .parts(newValue) } }
     }
 
+    var pictures: Int {
+        (parts ?? []).reduce(0) {
+            if case .image = $1 { return $0 + 1 }
+            return $0
+        }
+    }
+
     /// The last part's text, when the content is parts ending with text: the text after an observation's screenshot.
     public var closingText: String? {
         get {

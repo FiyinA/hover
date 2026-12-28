@@ -23,6 +23,9 @@ the Vault. **Use H instead** or **Disconnect** goes back to H.
 Hover then uses that one model, with no per-minute limit and no race between models. It never calls H, even when your server
 is down: it says so and stops.
 
+At two steps in three, a request extends the one before, so a server that keeps the prompt it has read only reads what is new. It
+holds up to five screenshots, instead of three with H.
+
 ### Where your data goes
 
 | Address | What Hover sends |

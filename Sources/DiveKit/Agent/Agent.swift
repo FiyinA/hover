@@ -498,7 +498,7 @@ import ImageIO
         log?.event("forgotten", [:])
         messages = Array(messages.prefix(1))
         conversation = UUID().uuidString
-        corrections = []; screenTexts = []
+        corrections = []; screenTexts = []; steady = SteadyPrompt()
         requestText = nil; lastTask = nil; endedAt = nil
         Phrases.follow(asked)
         let reply = Phrases.shown(Self.forgotten)
@@ -730,10 +730,11 @@ import ImageIO
         let gen = generation, epoch = taskEpoch
         asideTask?.cancel()
         log?.event("aside", ["text": question])
-        let history = outgoingMessages(
+        var history = outgoingMessages(
             Interjection.messages(
                 after: messages, prior: asides, question: question,
                 screen: screen?.frame()?.jpeg))
+        if ownServer { history = steady.aside(history) }
         let tools = actingTools.isEmpty ? stepTools(currentRequest ?? "") : actingTools
         let session = conversation  // the acting loop's replica, which holds this history
         let started = ProcessInfo.processInfo.systemUptime
@@ -1793,6 +1794,7 @@ import ImageIO
 
         guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
         corrections = []
+        steady = SteadyPrompt()
         found = nil
         guardrail.begin()
         madeTools = settings.makesTools ? ToolBox.tools : []
@@ -4237,6 +4239,10 @@ import ImageIO
         }
     }
 
+    /// The model runs on a server of the user's own.
+    private var ownServer: Bool { HoloModels.profile(activeModel).selfHosted }
+    private var steady = SteadyPrompt()
+
     private func streamStep(
         _ client: HoloClient, history: [Message], request: String, options: HoloClient.Options,
         step: Int, notice: String?
@@ -4244,7 +4250,8 @@ import ImageIO
         var tools = stepTools(request)
         if settings.taskEvidence { tools = TaskEvidence.tools(tools) }
         actingTools = tools
-        let outgoing = TaskEvidence.applying(notice, to: outgoingMessages(history))
+        var outgoing = TaskEvidence.applying(notice, to: outgoingMessages(history))
+        if ownServer { outgoing = steady.next(outgoing) }
         var options = options
         options.session = conversation
         if let log, log.level == .debug {

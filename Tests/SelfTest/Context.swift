@@ -224,3 +224,55 @@ import Foundation
                 && HistoryRecord.outcome("✓ click 1 2\n✗ press return") != "ok", "ok only when nothing failed")
     }
 }
+
+/// On the user's own server a request extends the one before, so that only what is new is read.
+@MainActor func steadyPromptChecks() {
+    let task = "The user says: approve the invoices"
+    func image(_ i: Int, _ size: String) -> Data { Data("\(size) \(i)".utf8) }
+    var history: [Message] = [.system("s"), .user(task)], steady = SteadyPrompt()
+    /// The next step: its request on H's servers, then on one's own. Observations get lighter as `Agent.observing` makes them.
+    func step(_ i: Int) -> (h: [Message], own: [Message]) {
+        if i > 1 {
+            Agent.appendRound(to: &history, content: "", calls: [.init(id: "\(i)", name: "click", arguments: "{}")], outputs: ["ok"], reasoning: "r\(i)")
+        }
+        WorkingMemory.writeDown(&history, after: 1)
+        for j in history.indices where history[j].pictures == 1 { history[j].parts?[1] = .jpeg(image(j, "small")) }
+        history.append(Agent.observation(image(i, "whole"), context: "step \(i)"))
+        history[history.count - 1].screen = ScreenText(lines: ["Invoice \(i)"])
+        Agent.trimImages(&history, keep: 3)
+        let request = TaskEvidence.applying("Step \(i)/60.", to: history)
+        return (request, steady.next(request))
+    }
+    func kept(_ a: [Message], _ b: [Message]) -> Int { zip(a, b).prefix { $0.json as NSDictionary == $1.json as NSDictionary }.count }
+    var before = step(1), extended = 0
+    check(before.own == before.h, "the first request is the same everywhere")
+    for i in 2...13 {
+        let now = step(i)
+        check(kept(before.h, now.h) < before.h.count, "the history changes at step \(i)")
+        if kept(before.own, now.own) == before.own.count { extended += 1 } else { check(now.own == now.h, "else the history as it stands (step \(i))") }
+        check(now.own.count == now.h.count && now.own.last == now.h.last, "the same steps, and the same screen now")
+        check(now.own.reduce(0) { $0 + $1.pictures } <= 5, "five screenshots at most")
+        for (own, h) in zip(now.own, now.h) { check(own.pictures >= h.pictures, "no screenshot is missing") }
+        before = now
+    }
+    check(extended == 9, "of 12 requests, all but 3 extend the one before: \(extended)")
+
+    // A question beside the task extends its last request, and the next step still does.
+    let aside = steady.aside(history + [.user([.jpeg(image(0, "whole")), .text("Which one is late?")])])
+    check(kept(before.own, aside) == before.own.count && aside.count == before.own.count + 1, "a side question reads only itself")
+    // The same step asked again, with the user's words.
+    var again = history
+    again[again.count - 1].closingText = "\nstep 13\nThe user says: only the late ones\n</observation>"
+    let asked = steady.next(again)
+    check(asked.last == again.last && kept(before.own, asked) == before.own.count - 1, "asked again, only the last observation changes")
+    // Whatever else changes is never sent as it was.
+    let shorter = Array(history.prefix(2) + history.suffix(4))
+    check(steady.next(shorter) == shorter, "dropped steps are gone")
+    _ = steady.next(history)
+    WorkingMemory.forgetScreens(&history)
+    check(steady.next(history) == history, "another task: what the screens said is forgotten")
+    var plain = SteadyPrompt()
+    plain.pictures = 0
+    _ = plain.next(before.h)
+    check(plain.aside(before.h + [.user("Why?")]) == before.h + [.user("Why?")], "none kept: always the history as it stands")
+}

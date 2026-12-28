@@ -309,7 +309,10 @@ screen content and server load.
   a lone short word goes to the closest direction ("Lef" → left).
 - **Several moves per call.** `press_keys` lets Holo send its next 3–4 moves at once in a keyboard game.
 - **Light context.** Earlier screenshots stay in context at 480 px: three full frames took 927 ms to a decision,
-  the current frame plus two small ones 590 ms, as fast as one frame.
+  the current frame plus two small ones 590 ms, as fast as one frame. Making them small changes the prompt two steps back, so a
+  server on a laptop reads thousands of tokens again at each step. On the user's own server a request extends the one before,
+  until it holds 5 screenshots (`SteadyPrompt.swift`): with Holo 4 in llama.cpp, 3,300 tokens to read per step instead of 5,900 on a
+  task of 29 steps, 5,000 instead of 7,900 on one of 60 (simulated from recorded tasks with Holo's tokenizer).
 - **Sharp screenshots.** The current one is up to 1920 px wide; a smaller screen is sent at one pixel per point. In a copy of
   the night bench, a 2560 × 1440 screen went from 58% of runs finished at 1120 px to 76%, and a 1512 × 982 one from 67% to 77%
   (47 tasks, 364 runs each). A step takes 0.1–0.2 s longer, a finished task no longer.
