@@ -170,6 +170,17 @@ enum AppEvents {
         return "<div><h1>\(escaped(title))</h1></div>" + (text.isEmpty ? "" : lines.joined())
     }
 
+    /// Holo tends to write “– Milk” for the user's "- Milk". A line that the user wrote with plain marks keeps them.
+    static func asWritten(_ text: String, by user: String) -> String {
+        func plain(_ s: String) -> String {
+            String(s.map { "–—‑−".contains($0) ? "-" : "’‘".contains($0) ? "'" : "“”".contains($0) ? "\"" : $0 })
+        }
+        return text.components(separatedBy: "\n").map { line in
+            let own = plain(line), words = own.trimmingCharacters(in: .whitespaces)
+            return own != line && !words.isEmpty && user.contains(words) && !user.contains(line.trimmingCharacters(in: .whitespaces)) ? own : line
+        }.joined(separator: "\n")
+    }
+
     /// What the user must say yes to first.
     static func question(_ name: String, _ query: [String: Any]) -> String? {
         name == "run_shortcut" ? "Run the shortcut “\(line(query["title"] as? String ?? "", 80))”" : nil
@@ -190,6 +201,7 @@ enum AppEvents {
         case "none" where !what.isEmpty: return "\(app) has no “\(what)”. Nothing was done. List them for the exact name."
         case "several" where !what.isEmpty: return "Several are called “\(what)”: nothing was done. Use the window to choose, or ask the user which."
         case "which": return "Several documents are open: \(what). Give the title of one. Nothing was done."
+        case "titles": return "No open document has that title. Nothing was done. Open in \(app): \(what). Give one of these titles."
         case "nothing": return "No document is open in \(app)."
         case "exists" where !what.isEmpty: return "“\(what)” is already in \(app). Nothing was done."
         case "locked": return "That note is locked: only the user can open it."

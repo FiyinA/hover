@@ -121,6 +121,8 @@ private func pageCheck() async -> [String: Any]? {
     private(set) var stopped: String?
     /// The user has gone to the target app by themselves.
     var userAway = false
+    /// The click of the user's could not be made: another window was over the app's.
+    var clickMissed = false
     private var task: Task<Void, Never>?
 
     init(_ c: AppCase, _ agent: Agent) {
@@ -208,10 +210,12 @@ func bare(_ s: String) -> String {
 
 /// The user clicks at the bottom of the app's window, stays a moment, then goes back to their own.
 @MainActor private func userClicks(_ app: NSRunningApplication, desk: Desk, watch: Watch) async {
+    watch.clickMissed = true
     let shown = windowsOnScreen().filter { $0.layer == 0 }
     guard let window = shown.first(where: { $0.pid == app.processIdentifier && $0.frame.height > 200 }) else { return }
     let point = CGPoint(x: window.frame.midX, y: window.frame.maxY - 40), pointer = CGEvent(source: nil)?.location
     guard shown.first(where: { $0.frame.contains(point) })?.pid == app.processIdentifier else { return }
+    watch.clickMissed = false
     watch.userAway = true
     desk.rest()
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
@@ -323,7 +327,12 @@ private func remove(_ made: [Made], _ marker: String) async {
         let desk = try Desk(fixture, page: root.appendingPathComponent("bench/background/pages/desk.html"), out: out, frame: place)
         defer { desk.close() }
         try await Task.sleep(nanoseconds: 2_500_000_000)
-        if c.event == "click", let app { putBeside(app) }
+        if c.event == "click", let app {
+            putBeside(app)
+            // Over the windows of the user's other apps, or the click would go to one of them.
+            app.activate()
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
         if c.start == "hidden", app?.isHidden == false { app?.hide() }
         if c.front == true { app?.activate() } else { desk.app?.activate() }
         try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -387,7 +396,8 @@ private func remove(_ made: [Made], _ marker: String) async {
         if let want = c.answer, !bare(first.said).contains(bare(want)) { faults.append("the answer lacks \(want)") }
         if let want = c.text, !held.contains(want) { faults.append("the window lacks the text asked for") }
         if c.check == true, page["success"] as? Bool != true { faults.append("the check of the page fails") }
-        if c.event == "click", pauses == 0 { faults.append("no pause when the user clicked") }
+        if watch.clickMissed { faults.append("the bench could not click: another window is over the app's") }
+        if c.event == "click", pauses == 0, !watch.clickMissed { faults.append("no pause when the user clicked") }
         if c.event == "click", !["completed", "answered"].contains(first.outcome) { faults.append("the task did not go on") }
         if let why = watch.stopped { faults.append("stopped by the bench: \(why)") }
         for item in made {

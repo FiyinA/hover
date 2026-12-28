@@ -377,11 +377,26 @@ public enum AXTarget {
 
     // MARK: acting without the pointer
 
-    /// Presses a button, link, checkbox… through Accessibility. False when the app refuses.
-    @discardableResult
-    public static func press(_ e: AXElement) -> Bool {
-        guard e.enabled, e.pressable else { return false }
-        return AXUIElementPerformAction(e.ref, kAXPressAction as CFString) == .success
+    /// Presses a button, link, checkbox… through Accessibility. `wait`: how long the app has to answer, in seconds. It answers once its
+    /// button has moved, which takes longer than finding it.
+    static func press(_ e: AXElement, wait: Float? = nil) -> Pressed {
+        guard e.enabled, e.pressable else { return .refused }
+        if let wait { AXUIElementSetMessagingTimeout(e.ref, wait) }
+        return Pressed(AXUIElementPerformAction(e.ref, kAXPressAction as CFString))
+    }
+
+    /// What macOS says of a press. An app too slow to answer has often taken it (the = of Calculator): only the errors that come before
+    /// any press say that there was none.
+    enum Pressed: Sendable {
+        case done, unconfirmed, refused
+
+        init(_ code: AXError) {
+            switch code {
+            case .success: self = .done
+            case .actionUnsupported, .notImplemented, .apiDisabled, .illegalArgument: self = .refused
+            default: self = .unconfirmed
+            }
+        }
     }
 
     /// Puts the keyboard focus in a field (never a password field).

@@ -62,6 +62,15 @@ import Foundation
         check(
             try route("Remind me to call Camille, in the background", #"{"target":"reminders","app":"","report":false,"then":[]}"#).destination
                 == .place(.reminders), "a place without its app's name")
+        // A press the app was too slow to confirm may have been taken: it is an action, not a failure to try again.
+        let equals = "button “Equals”"
+        check(try Executor.pressed(.init(.success), equals) == "pressed " + equals, "a confirmed press")
+        for code in [AXError.cannotComplete, .failure, .invalidUIElement] {
+            check(try Executor.pressed(.init(code), equals).contains("look at the new image"), "a press that may have been taken: \(code.rawValue)")
+        }
+        for code in [AXError.actionUnsupported, .notImplemented, .apiDisabled] {
+            check((try? Executor.pressed(.init(code), equals)) == nil, "a press that was not made: \(code.rawValue)")
+        }
         // "Excel" is one app, unless another spreadsheet app is here and it is not. "Numbers" is a word.
         let sheet = #"{"target":"spreadsheet","app":"","report":false,"then":[]}"#
         check(

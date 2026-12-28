@@ -149,6 +149,16 @@ struct BackgroundRequest {
     // Only the utterance goes to the router. No desktop frame, installed apps,
     // previous turns, or window titles. Ordinary requests skip this call entirely.
     func route(client: HoloClient, model: String) async throws -> Route {
+        guard let route = try await ask(text, client: client, model: model) else {
+            // What is quoted is no instruction, and an odd title is enough to make Holo unsure: asked once more without it.
+            guard unquoted != text, let again = try await ask(unquoted, client: client, model: model) else { throw Self.unclear }
+            return again
+        }
+        return route
+    }
+
+    /// Nil when Holo finds the request unclear.
+    private func ask(_ words: String, client: HoloClient, model: String) async throws -> Route? {
         let instructions = """
             Select where the user's background request starts, and where it goes on. Call background_target once. \
             Use app when the user explicitly names the application to operate, including a named browser. \
@@ -172,7 +182,7 @@ struct BackgroundRequest {
         var calls: [HoloClient.ToolCall] = []
         var complete = false
         for try await event in client.stream(
-            messages: [.system(instructions), .user(text)], tools: Self.tools, options: options)
+            messages: [.system(instructions), .user(words)], tools: Self.tools, options: options)
         {
             switch event {
             case .toolCall(let call): calls.append(call)
@@ -182,7 +192,7 @@ struct BackgroundRequest {
         }
         try Task.checkCancellation()
         guard complete, calls.count == 1 else { throw Self.unclear }
-        return try parse(calls[0])
+        return calls[0].args["target"] as? String == "unclear" ? nil : try parse(calls[0])
     }
 
     func parse(_ call: HoloClient.ToolCall) throws -> Route {

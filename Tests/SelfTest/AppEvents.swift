@@ -54,6 +54,15 @@ import Foundation
         "where it is")
     check(A.explain("which:a, b", app: "TextEdit").contains("a, b") && A.explain("nothing", app: "TextEdit").contains("No document"), "which document")
 
+    let titles = A.explain("titles:Trip.txt, Budget", app: "TextEdit")
+    check(titles.contains("Trip.txt, Budget") && titles.contains("Nothing was done"), "a title that is not open: those that are")
+    let list = "In the background, add a last line saying - Milk to the list, and it's \"new\""
+    check(A.asWritten("– Milk", by: list) == "- Milk" && A.asWritten("\n— Milk", by: list) == "\n- Milk", "the user's own dash")
+    check(A.asWritten("it’s “new”", by: list) == "it's \"new\"", "the user's own quotes")
+    check(
+        A.asWritten("Paris – Lisbon", by: list) == "Paris – Lisbon" && A.asWritten("– Milk", by: "add – Milk") == "– Milk"
+            && A.asWritten("–", by: "add bread") == "–", "Holo's own dashes, and the user's long ones, stay")
+
     check(query("find_contact", ["match": "a"]) == nil && query("find_contact", ["match": "Camille"]) != nil, "the address book is searched, not listed")
     check(query("add_contact", ["first_name": "Camille", "email": "nowhere"]) == nil && query("add_contact", ["first_name": "Camille"]) != nil, "a person")
     check(

@@ -3465,7 +3465,7 @@ import ImageIO
             turn.failed = true
             return .next
         }
-        let result = await scriptedTool(call, appWork(call), frame: frame, &run, &turn)
+        let result = await scriptedTool(call, appWork(call, for: run.request), frame: frame, &run, &turn)
         if case .next = result, !turn.failed, !turn.paused, OutcomeVerifier.mayChangeState(call.name) {
             turn.unseen = true
             if adds { run.added.insert(key) }
@@ -3473,7 +3473,7 @@ import ImageIO
         return result
     }
 
-    private func appWork(_ call: HoloClient.ToolCall) -> ScriptedWork {
+    private func appWork(_ call: HoloClient.ToolCall, for request: String) -> ScriptedWork {
         let name = executor.background?.name ?? eventsApp()?.name ?? "the app", inFront = executor.background == nil
         return ScriptedWork(
             name: "appEvents", caption: (OutcomeVerifier.mayChangeState(call.name) ? "Working in " : "Reading ") + name,
@@ -3482,7 +3482,8 @@ import ImageIO
                 guard AppEvents.tools(of: target.bundleID, inFront: inFront).contains(call.name) else {
                     throw InputError("\(target.name) has no \(call.name).")
                 }
-                let query = try AppEvents.query(call.name, call.args)
+                let args = call.args.mapValues { ($0 as? String).map { AppEvents.asWritten($0, by: request) } ?? $0 }
+                let query = try AppEvents.query(call.name, args)
                 return (query, AppEvents.question(call.name, query))
             },
             run: { query, target in AppEvents.told(call.name, try await AppEvents.run(query, in: target)) })

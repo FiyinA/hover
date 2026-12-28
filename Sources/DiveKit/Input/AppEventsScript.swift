@@ -29,7 +29,9 @@ enum AppEventsScript {
                 // Few people say the ending of a file.
                 const near = names.includes(title) ? [title] : names.filter(n => n.replace(/\.\w+$/, '') === title);
                 if (near.length > 1) throw new Error('which:' + near.join(', '));
-                return named(app.documents, near[0] || title);
+                if (!near.length && names.length) throw new Error('titles:' + names.slice(0, 20).join(', '));
+                if (!near.length) throw new Error('nothing');
+                return named(app.documents, near[0]);
             }
             // The blank document TextEdit starts with is nobody's.
             const all = names.map((_, i) => i), filled = all.filter(i => texts[i]), at = filled.length ? filled : all;

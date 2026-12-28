@@ -214,6 +214,17 @@ extension Executor {
     /// How a background click that reached no control starts its result.
     nonisolated static let noControl = "no control to press there"
 
+    /// A press that may have been taken counts as an action: the next image waits for what it does, and Holo is not told that it failed,
+    /// or it would press Send twice.
+    nonisolated static func pressed(_ result: AXTarget.Pressed, _ control: String) throws -> String {
+        switch result {
+        case .done: return "pressed \(control)"
+        case .unconfirmed:
+            return "pressed \(control), but the app did not confirm it: look at the new image for what it did, and press again only if nothing did"
+        case .refused: throw InputError("\(control) cannot be pressed in the background. Nothing was done.")
+        }
+    }
+
     /// Runs one desktop command in the background target. Never falls back to the real pointer or keyboard:
     /// what cannot be done there fails with a reason Holo can act on.
     func executeInBackground(_ command: Command, frame: Frame, target: BackgroundTarget, witness: ClickWitness?) async throws -> String? {
@@ -295,10 +306,10 @@ extension Executor {
                 }
                 if let pressable = AXTarget.pressable(from: e) {
                     if pressable.role == "AXPopUpButton", pressable.pid == target.pid { return try await readList(pressable, known: list, target: target) }
-                    guard pressable.pid == target.pid, !pressable.isSecure, AXTarget.press(pressable) else {
-                        throw InputError("Could not confirm the background press. Inspect the window before retrying.")
-                    }
-                    return "pressed \(pressable)"
+                    guard pressable.pid == target.pid, !pressable.isSecure else { throw InputError("This background control is unavailable.") }
+                    // Not on the main thread: the orb moves meanwhile.
+                    let result = await Task.detached(priority: .userInitiated) { AXTarget.press(pressable, wait: 0.9) }.value
+                    return try Self.pressed(result, "\(pressable)")
                 }
             }
             // Words in a web page that react to a click without being a control for Accessibility (a menu the page draws).
