@@ -4,6 +4,9 @@ import Foundation
 
 // OrderGate: nothing is ordered or paid without the user's yes to the total.
 @MainActor func orderChecks() async {
+    check(
+        OrderGate.amounts("$99999999999999999.00 then €123 456 789 012 345 678 then €19.04") == [1904],
+        "digits that are no price are left out, whatever their number")
     for label in [
         "Place order and pay", "Commander et payer", "Place your order", "Buy now", "Pay now", "Pay €19.04", "PAY", "Pay button",
         "Payer 19,04 €", "Payer", "Confirm order", "Confirm and pay", "Passer la commande", "Valider ma commande", "Complete purchase",

@@ -126,7 +126,8 @@ enum OrderGate {
                 let parts = t[r].split(whereSeparator: { !$0.isNumber })
                 guard let last = parts.last else { return nil }
                 let cents = parts.count > 1 && last.count < 3
-                let units = Int((cents ? parts.dropLast() : parts[...]).joined()) ?? 0
+                // Two columns read as one number, or a page that wants Hover to stop: no price has that many digits.
+                guard let units = Int((cents ? parts.dropLast() : parts[...]).joined()), units < 1_000_000_000_000 else { return nil }
                 return units * 100 + (cents ? (Int(last) ?? 0) * (last.count == 1 ? 10 : 1) : 0)
             })
     }

@@ -114,6 +114,9 @@ import Foundation
             }
         }
     }
+    check(HoloTools.translate(name: "zoom", args: ["x": 1, "y": 1, "steps": 1e30]).lines == ["scroll 1,1 up 10"], "a number too large for its step")
+    check(HoloTools.translate(name: "zoom", args: ["x": 1, "y": 1, "steps": -1e30]).lines == ["scroll 1,1 up 1"], "or far below zero")
+    check(HoloTools.translate(name: "look_at_display", args: ["display": 1e30]).error != nil, "nor a display that cannot be")
     check(HoloTools.translate(name: "answer", args: ["content": "Dark mode is on."]).answer == "Dark mode is on.", "answer")
     check(HoloTools.translate(name: "click", args: ["element": "x"]).error != nil, "click without coordinates is an error")
     check(HoloTools.translate(name: "teleport", args: [:]).error != nil, "unknown tool is an error")

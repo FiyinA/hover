@@ -291,7 +291,7 @@ public enum HoloTools {
             step.caption = "Centering" + (what.map { " · " + $0 } ?? "")
         case "zoom":
             guard let p = xy() else { step.error = "zoom needs x and y."; return step }
-            let steps = max(1, min(10, Int(num("steps") ?? 3)))
+            let steps = Int(max(1, min(10, num("steps") ?? 3)))
             let inward = (args["direction"] as? String ?? "in").lowercased() != "out"
             step.lines = ["scroll \(p) \(inward ? "up" : "down") \(steps)"]
             step.caption = (inward ? "Zoom in" : "Zoom out") + (what.map { " · " + $0 } ?? "")
@@ -359,7 +359,7 @@ public enum HoloTools {
             if !note.isEmpty { step.lines.append("label \(cx),\(min(985, cy + 45)) purple id pointer : \(note)") }
             step.caption = caption("Here")
         case "look_at_display":
-            guard let n = num("display") ?? num("number"), n >= 1 else { step.error = "look_at_display needs a display number."; return step }
+            guard let n = num("display") ?? num("number"), (1..<100).contains(n) else { step.error = "look_at_display needs a display number."; return step }
             step.display = Int(n)
             step.caption = "Display \(Int(n))"
         case "answer":
