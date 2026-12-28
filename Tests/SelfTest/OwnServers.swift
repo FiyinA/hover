@@ -52,7 +52,11 @@ private func called(_ name: String, _ content: String, more: String = "") -> Str
         StreamingServer.replies = []
     }
     await streamErrorChecks(own: false)
+    let onH = spokenHistory()
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
+    let here = spokenHistory()
+    check(onH.kept == onH.before && here.kept < 35 && here.mark == here.kept, "a spoken request keeps what one's own server takes: \(here), on H \(onH)")
+    await refusalChecks()
     await streamErrorChecks(own: true)
     await cutAnswerChecks()
     await troubleChecks()
@@ -256,11 +260,91 @@ private func keyChecks() {
     let refused = stream(thought, error(#"{"code":500,"message":"Context size has been exceeded."}"#))
     for times in own ? [1, 2] : [1] {
         StreamingServer.replies = Array(repeating: refused, count: times) + [stream(called("answer", "Page 7."))]
+        agent.messages = conversation(10)
         let outcome = await agent.workLoop("Which folder is 7?", gen: 0, start: 0, gate: nil, initialFrame: frame, reading: .init(traits: []))
         switch outcome {
         case .answered("Page 7."): check(times == 1, "\(place) answers when it is asked again")
         case .failed(let why): check(times == 2 && why.contains("Context size has been exceeded."), "\(place) says what is wrong: \(why)")
         default: check(false, "\(place), \(times) errors then an answer: \(outcome)")
+        }
+    }
+}
+
+/// A system prompt and `count` requests with their answers.
+private func conversation(_ count: Int) -> [Message] {
+    [.system("s")] + (0..<count).flatMap { [.user("The user says: which folder is \($0)?"), .assistant("Page \($0).")] }
+}
+
+/// The history once the user has spoken after 25 requests.
+@MainActor private func spokenHistory() -> (before: Int, kept: Int, mark: Int) {
+    var history = conversation(25)
+    let before = history.count, gate = Agent.gate(for: "And Friday?", after: &history)
+    return (before, history.count, gate.mark)
+}
+
+/// One's own server refuses a request. A shorter history is for a request that is too long, and never costs the conversation otherwise.
+@MainActor private func refusalChecks() async {
+    let frame = Frame(jpeg: Data(), pixelSize: .zero, bounds: .zero, displayID: 0), earlier = conversation(10)
+    func agent(_ messages: [Message]) -> Agent {
+        let agent = Agent()
+        _ = agent.connect("hk-test", protocols: [StreamingServer.self])
+        agent.settings.thinking = "task"
+        agent.messages = messages
+        return agent
+    }
+    func ask(_ agent: Agent, _ replies: [String], gate: Gate? = nil) async -> (outcome: Agent.Outcome, asked: Int) {
+        StreamingServer.replies = replies
+        _ = StreamingServer.asked()
+        let outcome = await agent.workLoop("And Friday?", gen: 0, start: 0, gate: gate, initialFrame: frame, reading: .init(traits: []))
+        return (outcome, StreamingServer.asked().count)
+    }
+    let long = stream(#"{"error":{"code":400,"message":"The prompt is too long"}}"#), answer = stream(called("answer", "Page 7."))
+    let unknown = stream(#"{"error":{"code":400,"message":"No model my-model here"}}"#)
+
+    // Another reason: the conversation is whole again, and the user reads that reason.
+    let lost = agent(earlier), other = await ask(lost, [unknown, unknown, answer])
+    if case .failed(let why) = other.outcome, why.contains("No model my-model here") {} else { check(false, "the reason is said: \(other)") }
+    check(other.asked == 2 && Array(lost.messages.prefix(earlier.count)) == earlier, "the conversation is still there: \(lost.messages.count) messages")
+    // Nothing to leave out: it is not asked twice.
+    let new = await ask(agent(conversation(0)), [unknown, answer])
+    if case .failed = new.outcome, new.asked == 1 {} else { check(false, "a first request has no history to shorten: \(new)") }
+    // Too long: the shorter one is taken, and stays.
+    let shortened = agent(earlier), taken = await ask(shortened, [long, answer])
+    if case .answered("Page 7.") = taken.outcome {} else { check(false, "a shorter history is taken: \(taken)") }
+    check(shortened.messages.count < 8 && shortened.messages[1].text?.contains("which folder is 9") == true, "and kept: \(shortened.messages.count)")
+
+    // In the middle of a task, first without the extra screenshots, then with its last step only.
+    let busy = agent([.system("s")])
+    busy.executor.standIn = { _ in }
+    busy.pictures = { frame }
+    func press(_ key: String) -> String {
+        stream(
+            #"{"choices":[{"delta":{"content":"\#(String(repeating: "\(key) ", count: 7_500))"}}]}"#,
+            #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"\#(key)","function":{"name":"hotkey","arguments":"{\"keys\":[\"\#(key)\"]}"}}]}}]}"#)
+    }
+    let going = await ask(busy, [press("a"), press("b"), long, long, answer]), calls = busy.messages.flatMap(\.toolCalls).map(\.arguments)
+    if case .answered("Page 7.") = going.outcome {} else { check(false, "a long task goes on: \(going.outcome)") }
+    check(going.asked == 5 && calls.count == 2 && calls[0].contains(#""b""#), "with its last step: \(going.asked) requests, \(calls)")
+
+    // Refused while the user may still go on. They do: none of their first words stay.
+    for takenBack in [true, false] {
+        let agent = agent(earlier), gate = Gate(text: "And Friday?", mark: earlier.count)
+        agent.gate = gate
+        let task = Task { await ask(agent, [long, answer], gate: gate) }
+        for _ in 0..<400 where agent.messages.count == earlier.count { try? await Task.sleep(nanoseconds: 5_000_000) }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        if takenBack {
+            agent.abortSpeculation()
+            check(agent.messages == earlier, "words taken back leave the history as it was: \(agent.messages.count) messages for \(earlier.count)")
+        } else {
+            agent.gate = nil
+            gate.resolve(true)
+        }
+        let spoken = await task.value
+        switch spoken.outcome {
+        case .aborted: check(takenBack, "not a request after all")
+        case .answered("Page 7."): check(!takenBack && agent.messages.count < 8, "asked again once their turn is over: \(agent.messages.count)")
+        default: check(false, "spoken, taken back \(takenBack): \(spoken)")
         }
     }
 }

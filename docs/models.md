@@ -28,8 +28,9 @@ is down: it says so and stops.
 
 Give the server a context of **32,768 tokens or more** (`-c 32768` in llama.cpp, `--max-model-len` in vLLM, the context length in
 LM Studio and Ollama). The instructions and tools of Hover take about 6,300 tokens, and a request late in a long task about 26,000
-with them. If your server refuses a request, Hover asks again with fewer screenshots, then with a shorter history. Ollama does not refuse: it
-drops the oldest messages without a word.
+with them. If your server refuses a request, Hover asks again with fewer screenshots, then with a shorter history. If that is
+refused too, Hover shows what the server says and keeps the whole conversation. Ollama does not refuse: it drops the oldest messages
+without a word.
 
 At two steps in three, a request extends the one before, so a server that keeps the prompt it has read only reads what is new. It
 holds up to five screenshots, instead of three with H.
