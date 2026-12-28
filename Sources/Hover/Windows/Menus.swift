@@ -91,7 +91,7 @@
             out += [
                 NSMenuItem("Forget This Conversation") { [weak self] in self?.forgetConversation() }, .separator(), NSMenuItem("Speech", menu: speechMenu()),
                 NSMenuItem("Hidden from Holo", menu: hiddenMenu()), NSMenuItem("Tools Hover Made", menu: madeToolsMenu()),
-                NSMenuItem("Vault…") { [weak self] in self?.openVault() }, NSMenuItem("Settings…") { [weak self] in self?.openSettings() },
+                NSMenuItem("Model & Voice…") { [weak self] in self?.openVault() }, NSMenuItem("Settings…") { [weak self] in self?.openSettings() },
             ]
             if Updater.available { out.append(NSMenuItem(updateTitle) { [weak self] in self?.update() }) }
             return out + [.separator(), NSMenuItem("Quit Hover") { NSApp?.terminate(nil) }]

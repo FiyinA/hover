@@ -114,10 +114,10 @@ import Foundation
             "L’app en arrière-plan n’est pas disponible ou pas prise en charge. Choisissez-en une autre, avec une fenêtre visible.",
         "The background task was interrupted. Check the chosen window.":
             "La tâche en arrière-plan a été interrompue. Regardez la fenêtre choisie.",
-        "Your speech to text service did not answer. Check its connection in the Vault, or download the voice model there to use this Mac instead.":
-            "Votre service de transcription n’a pas répondu. Vérifiez sa connexion dans le Vault, ou téléchargez-y le modèle vocal pour utiliser ce Mac.",
-        "Your speech to text service did not answer, and the voice model on this Mac does not know the language you chose. Check the connection of the service in the Vault.":
-            "Votre service de transcription n’a pas répondu, et le modèle vocal de ce Mac ne connaît pas la langue choisie. Vérifiez la connexion du service dans le Vault.",
+        "Your speech to text service did not answer. Check its connection in Settings, or download the voice model there to use this Mac instead.":
+            "Votre service de transcription n’a pas répondu. Vérifiez sa connexion dans les réglages, ou téléchargez-y le modèle vocal pour utiliser ce Mac.",
+        "Your speech to text service did not answer, and the voice model on this Mac does not know the language you chose. Check the connection of the service in Settings.":
+            "Votre service de transcription n’a pas répondu, et le modèle vocal de ce Mac ne connaît pas la langue choisie. Vérifiez la connexion du service dans les réglages.",
         "Holo is busy (requests-per-minute limit). Try again in a moment.": "Holo est occupé (limite de requêtes par minute). Réessayez dans un instant.",
         "Holo is busy (rate limit). Try again in a moment.": "Holo est occupé (limite de requêtes). Réessayez dans un instant.",
         "The H API key was refused.": "La clé d’API de H a été refusée.",

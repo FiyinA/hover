@@ -39,8 +39,8 @@ Setup offers [a voice model on your Mac](speech.md#on-this-mac), which keeps you
   For a one-off request, the target selection call sends only instructions and the
   current request. Voice prediction can send a desktop observation before a late
   background instruction is heard. Say “in the background” first to avoid this.
-- **Speech.** Parakeet transcribes on your Mac. Gradium and ElevenLabs receive the audio
-  the voice filter accepts. Selecting `whisper-gpu` sends that audio to your configured Whisper server.
+- **Speech.** Parakeet transcribes on your Mac. The service you choose instead (ElevenLabs, Gradium, Mistral, OpenAI, Groq or your own server)
+  receives the audio the voice filter accepts. Selecting `whisper-gpu` sends that audio to your configured Whisper server.
 - **Updates.** When it opens, then once a day, Hover asks GitHub for its latest version, and downloads it when it is newer. Without an answer, it tries again an hour later. GitHub sees your IP address.
 - **Logs.** Task logs stay on your Mac. By default they include timings, command names and errors.
   **Hover → Record Tasks on This Mac** also keeps your words, Holo's answers and the screenshots, for 3 days.

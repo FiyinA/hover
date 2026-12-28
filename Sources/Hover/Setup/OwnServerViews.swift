@@ -4,7 +4,6 @@ import SwiftUI
 /// H's servers, or a server of the user's own. Looking at a side changes nothing: only its button does.
 struct ServerChoice: View {
     @ObservedObject var model: SetupModel
-    let compact: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -16,7 +15,7 @@ struct ServerChoice: View {
 
     private func card(_ source: SetupModel.Source, _ symbol: String, _ title: String, _ detail: String) -> some View {
         ChoiceCard(
-            symbol: symbol, title: title, detail: compact ? nil : detail, selected: model.source == source, inUse: model.sourceInUse == source
+            symbol: symbol, title: title, detail: detail, selected: model.source == source, inUse: model.sourceInUse == source
         ) { model.select(source) }
     }
 }
@@ -24,7 +23,7 @@ struct ServerChoice: View {
 private struct ChoiceCard: View {
     let symbol: String
     let title: String
-    let detail: String?
+    let detail: String
     let selected: Bool
     let inUse: Bool
     let action: () -> Void
@@ -39,12 +38,10 @@ private struct ChoiceCard: View {
                     Spacer(minLength: 0)
                     if inUse { Text("In use").font(SetupTheme.sans(12, .medium)).foregroundStyle(p.good) }
                 }
-                if let detail {
-                    Text(detail).font(SetupTheme.sans(12.5)).foregroundStyle(p.soft).multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(detail).font(SetupTheme.sans(12.5)).foregroundStyle(p.soft).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 14).padding(.vertical, detail == nil ? 9 : 12)
+            .padding(.horizontal, 14).padding(.vertical, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.panel))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(selected ? p.accent : p.hairline, lineWidth: selected ? 1.5 : 1))
@@ -76,11 +73,11 @@ struct OwnServerPanel: View {
             Text("Run vLLM, llama.cpp, LM Studio, MLX, Ollama… with a model that reads images and calls tools.")
                 .font(SetupTheme.sans(12.5)).foregroundStyle(p.soft).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                Field {
+                InputField {
                     TextField("Address", text: $model.ownAddress, prompt: Text(verbatim: "http://127.0.0.1:8000/v1").foregroundStyle(p.faint))
                         .onSubmit(model.connectOwnServer)
                 }
-                Field {
+                InputField {
                     SecureField("Key", text: $model.ownKey, prompt: Text("Key (optional)").foregroundStyle(p.faint)).onSubmit(model.connectOwnServer)
                 }
                 .frame(width: 150)
@@ -127,11 +124,16 @@ struct OwnServerPanel: View {
     }
 }
 
-private struct Field<Content: View>: View {
+struct InputField<Content: View>: View {
+    /// An example, while the field is empty. The prompt of a text field takes the ink of what is typed.
+    var hint: String?
     @ViewBuilder let content: Content
     @Environment(\.palette) private var p
     var body: some View {
         content
+            .overlay(alignment: .leading) {
+                if let hint { Text(verbatim: hint).foregroundStyle(p.faint).allowsHitTesting(false).accessibilityHidden(true) }
+            }
             .textFieldStyle(.plain).font(SetupTheme.mono(13)).foregroundStyle(p.ink).autocorrectionDisabled()
             .padding(.horizontal, 10).frame(height: 32)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(p.raised))

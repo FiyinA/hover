@@ -32,7 +32,8 @@ Each preference below goes after `defaults write io.holodive.agent`, for example
 
 | Preference | Default | Purpose |
 |---|---|---|
-| `speechEngine elevenlabs\|gradium\|local\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | The transcription engine, also in the **Speech** menu. Removing the selected speech connection restores automatic selection. See [speech engines](/speech/engines) |
+| `speechEngine elevenlabs\|gradium\|local\|mistral\|openai\|groq\|other\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | The transcription engine, also in the **Speech** menu. Removing the selected speech connection restores automatic selection. See [speech engines](/speech/engines) |
+| `voiceURL URL`, `voiceModel NAME` | none | Your own speech server and its model (`speechEngine other`), as typed in **Model & Voice** |
 | `whisperURL URL` | `http://127.0.0.1:18004/v1` | The GPU Whisper endpoint (OpenAI-compatible `/audio/transcriptions`) |
 | `spokenLanguage fr` | automatic | The only language to expect in speech (**Hover → Spoken Input**). Not set, each sentence is recognised in its own |
 | `speechLocale en-GB` | `en-US` | The regional voice that reads English replies |

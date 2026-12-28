@@ -939,11 +939,11 @@ import ImageIO
     }
 
     private static let speechUnanswered =
-        "Your speech to text service did not answer. Check its connection in the Vault, or "
+        "Your speech to text service did not answer. Check its connection in Settings, or "
         + "download the voice model there to use this Mac instead."
     static let languageUnanswered =
         "Your speech to text service did not answer, and the voice model on this Mac does not know the language you chose. "
-        + "Check the connection of the service in the Vault."
+        + "Check the connection of the service in Settings."
     private var ears: Ears?
     private var voice: VoiceIO?
     private let mouth = Mouth()

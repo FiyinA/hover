@@ -55,7 +55,8 @@ let package = Package(
             .executableTarget(
                 name: "Hover", dependencies: ["CryptoKit", "DiveKit", "HoverSandbox"],
                 exclude: [
-                    "LinkReview.swift", "MadeTools.swift", "MenuBarIcon.swift", "Setup/LegalPage.swift", "Setup/MenuPage.swift", "Setup/OwnServerViews.swift",
+                    "LinkReview.swift", "MadeTools.swift", "MenuBarIcon.swift", "Setup/LegalPage.swift", "Setup/MenuPage.swift", "Setup/ModelVoicePage.swift",
+                    "Setup/OwnServerViews.swift",
                     "Setup/Permissions.swift",
                     "Setup/SetupMotion.swift", "Setup/SetupTheme.swift", "Setup/SetupViews.swift", "Setup/SetupWindow.swift", "UninstallHover.swift",
                     "Updater.swift", "WindowControls.swift", "main.swift",
