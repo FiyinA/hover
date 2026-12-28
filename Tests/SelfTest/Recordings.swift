@@ -23,7 +23,8 @@ func recordingChecks() async {
     let names = { (log: TaskLog) in Set((try? files.contentsOfDirectory(atPath: log.folder.path)) ?? []) }
     check(names(quiet) == ["log.jsonl"], "the default log holds no request and no picture: \(names(quiet))")
     check(
-        names(log) == ["log.jsonl", "step-1.jpg", "picture-2.jpg", "request-1.json", "request-2.json"], "each picture is written once: \(names(log))")
+        names(log) == ["log.jsonl", "recording", "step-1.jpg", "picture-2.jpg", "request-1.json", "request-2.json"],
+        "each picture is written once: \(names(log))")
     let text = (try? String(contentsOf: last, encoding: .utf8)) ?? ""
     check(!text.contains("secret") && !text.contains("base64"), "no key and no picture in the request")
     func same(_ a: [String: Any], _ b: [String: Any]) -> Bool {

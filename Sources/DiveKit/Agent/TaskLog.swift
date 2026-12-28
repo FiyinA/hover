@@ -59,6 +59,7 @@ public final class TaskLog: @unchecked Sendable {
             let url = folder.appendingPathComponent("log.jsonl")
             FileManager.default.createFile(atPath: url.path, contents: nil)
             file = try? FileHandle(forWritingTo: url)
+            if level == .debug { FileManager.default.createFile(atPath: folder.appendingPathComponent(Self.mark).path, contents: nil) }
         }
         event("task", ["text": task])
     }
@@ -139,13 +140,16 @@ public final class TaskLog: @unchecked Sendable {
     }
 
     public static let daysKept = 3
+    /// In the folder of a recorded task: words heard, or a screenshot, are there even if Holo was never asked.
+    private static let mark = "recording"
 
     /// Erases the recorded tasks older than `daysKept` days. The default logs, without words or screenshots, stay.
     public static func eraseOldRecordings(in root: URL = TaskLog.root, now: Date = Date()) {
         let files = FileManager.default
         for folder in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
             let log = folder.appendingPathComponent("log.jsonl")
-            guard let names = try? files.contentsOfDirectory(atPath: folder.path), names.contains(where: { $0.hasPrefix("request-") }),
+            guard let names = try? files.contentsOfDirectory(atPath: folder.path),
+                names.contains(where: { $0 == mark || $0.hasPrefix("request-") || $0.hasPrefix("step-") }),
                 let written = (try? files.attributesOfItem(atPath: log.path))?[.modificationDate] as? Date,
                 now.timeIntervalSince(written) > Double(daysKept) * 86_400
             else { continue }
