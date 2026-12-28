@@ -408,7 +408,7 @@ private func remove(_ made: [Made], _ marker: String) async {
                     case .completed: end("completed")
                     case .finished(let a): end("answered", a)
                     case .failed(let m): end("failed", m)
-                    case .asks(let q): end("asks", q)
+                    case .asks: break  // answered above: the task goes on
                     default: break
                     }
                 }

@@ -112,7 +112,7 @@ import Foundation
         for down in [true, false] {
             let shortcut = CGEvent(keyboardEventSource: ProcessInput.source, virtualKey: 3, keyDown: down)
             shortcut?.flags = .maskCommand
-            shortcut?.postToPid(getpid())
+            shortcut?.postToPid(ProcessInfo.processInfo.processIdentifier)
         }
         let letters = [true, false].compactMap { ProcessInput.letter("D", down: $0) }
         check(
