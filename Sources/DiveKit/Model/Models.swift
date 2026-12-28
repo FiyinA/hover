@@ -11,7 +11,11 @@ public struct ModelProfile: Sendable, Equatable {
     /// `<tool_call>` format, where "required" would force JSON-schema decoding the models were not trained on.
     public let toolChoice: String
 
-    public var selfHosted: Bool { !HServer.allCases.contains { $0.base == baseURL.absoluteString } }
+    // `!contains { … }` with the address read inside it stops the compiler of Swift 6.4.2 on Windows x64.
+    public var selfHosted: Bool {
+        let address = baseURL.absoluteString
+        return HServer.allCases.allSatisfy { $0.base != address }
+    }
 }
 
 public enum HoloModels {

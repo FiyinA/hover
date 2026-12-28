@@ -19,10 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x64, runner: windows-2022, swift: amd64 }
-          - { arch: arm64, runner: windows-11-arm, swift: arm64 }
-    runs-on: ${{ matrix.runner }}
+        arch: [x64, arm64]
+    # Also for arm64: Visual Studio 2026, on GitHub's ARM machines, refuses the compiler of Swift 6.4.
+    runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +31,6 @@ jobs:
         with:
           swift-version: swift-${{ env.SWIFT }}-release
           swift-build: ${{ env.SWIFT }}-RELEASE
-          build_arch: ${{ matrix.swift }}
       - name: Build Hover
         run: scripts/windows/build.ps1 -Arch ${{ matrix.arch }}
       - name: Make the installer
