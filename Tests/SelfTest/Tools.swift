@@ -35,6 +35,27 @@ import Foundation
         } else {
             check(false, "done is last")
         }
+        var failing = HoloStreamParser(), nameless: [String] = []
+        _ = failing.feed(#"data: {"error":{"code":500,"message":"context size exceeded"}}"#)
+        if case .http(400, "context size exceeded")? = failing.failure {
+        } else {
+            check(false, "an error inside the stream: \(String(describing: failing.failure))")
+        }
+        check(p.failure == nil, "and none when there is none")
+        for (arguments, sent) in [("", "{}"), (" ", "{}"), ("null", "{}"), ("\n null ", "{}"), (#"{"x": 1"#, #"{"x": 1"#), ("nul", "nul")] {
+            var parser = HoloStreamParser()
+            let function = String(decoding: try! JSONSerialization.data(withJSONObject: ["name": "wait", "arguments": arguments]), as: UTF8.self)
+            let events = parser.feed(chunk(#"{"tool_calls":[{"index":0,"function":\#(function)}]}"#)) + parser.finish()
+            let call = events.compactMap { if case .toolCall(let c) = $0 { return c } else { return nil } }.first
+            check(call?.arguments == sent && call?.isWhole == (sent == "{}"), "a tool without arguments is a whole call, half of them is not: “\(arguments)”")
+        }
+        for _ in 0..<2 {
+            var step = HoloStreamParser()
+            for case .toolCall(let call) in step.feed(chunk(#"{"tool_calls":[{"index":0,"function":{"name":"wait","arguments":"{}"}}]}"#)) {
+                nameless.append(call.id)
+            }
+        }
+        check(nameless.count == 2 && nameless[0] != nameless[1], "calls without an id are told apart from one step to the next")
         check(events.contains { if case .reasoning = $0 { return true } else { return false } }, "reasoning surfaced")
 
         var q = HoloStreamParser()

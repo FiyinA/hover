@@ -283,9 +283,9 @@ import ImageIO
 
     /// The client for `key`: the one already open, or a new one when the key was replaced (in the Vault). Calls under
     /// way finish on the old one.
-    func connect(_ key: String) -> HoloClient {
+    func connect(_ key: String, protocols: [AnyClass] = []) -> HoloClient {
         if let client, client.key == key { return client }
-        let fresh = HoloClient(apiKey: key)
+        let fresh = HoloClient(apiKey: key, protocols: protocols)
         client = fresh
         return fresh
     }
@@ -1607,7 +1607,7 @@ import ImageIO
         pool.noteCall(model)
         var assessment: OutcomeVerifier.Assessment
         do {
-            assessment = try await check.evaluate(client: client, model: model)
+            assessment = try await waiting(gen, step: step) { try await check.evaluate(client: client, model: model) }
         } catch HoloClient.HoloError.rateLimited(let retry, let message) {
             pool.markLimited(model, retryAfter: retry, message: message)
             assessment = .unavailable
@@ -1651,6 +1651,8 @@ import ImageIO
         var maxSteps: Int
         var thinking: ThinkingDecision
         var stuckSteps = 0
+        /// Calls cut before their end since the last whole one.
+        var cuts = 0
         /// The last thing that was watched for, whether it happened, and the window it was in.
         var watched: (watch: Watch, met: Bool, window: WatchedWindow?, step: Int)?
         /// The screen changed by itself while Holo was looking at it (`movesOn`).
@@ -1902,6 +1904,7 @@ import ImageIO
             var options = run.thinking.options(model: activeModel)
             // A comparison of many facts is long to think through, and thinking cut short is lost.
             if takesNotes, options.thinking { options.maxTokens = 8192 }
+            if run.cuts > 0 { options.maxTokens = max(options.maxTokens, 4096) }
             options.letFinish = true
             options.tag = run.gate == nil ? "step" : "spec"
             let t0 = ProcessInfo.processInfo.systemUptime
@@ -1964,7 +1967,7 @@ import ImageIO
                         await sorting.settled()
                         guard !Task.isCancelled, isCurrent(gen) else { restartable = false; return .aborted }
                         if restartRequested && !turn.ran { break streamLoop }
-                        run.reading = await currentReading()
+                        run.reading = await waiting(gen, step: run.step) { await currentReading() }
                         // The user may have spoken while it was read.
                         await sorting.settled()
                         guard !Task.isCancelled, isCurrent(gen) else { restartable = false; return .aborted }
@@ -2045,7 +2048,7 @@ import ImageIO
                 continue
             }
             if turn.calls.isEmpty {
-                run.reading = await currentReading()
+                run.reading = await waiting(gen, step: run.step) { await currentReading() }
                 guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
             }
             if turn.calls.isEmpty, turn.finishReason == "length", options.thinking {
@@ -2497,8 +2500,10 @@ import ImageIO
                 guard let self else { return nil }
                 let start = ProcessInfo.processInfo.systemUptime
                 do {
-                    let (verdict, model) = try await RiskJudge.judge(
-                        client: client, pool: self.pool, model: self.settings.model, request: words, action: action, crop: crop)
+                    let (verdict, model) = try await self.waiting(gen, step: step) {
+                        try await RiskJudge.judge(
+                            client: client, pool: self.pool, model: self.settings.model, request: words, action: action, crop: crop)
+                    }
                     self.log?.event(
                         "judge", metrics: .init(step: step, ms: self.ms(since: start)),
                         debug: ["model": model, "effect": verdict.effect.rawValue, "action": action])
@@ -2680,10 +2685,21 @@ import ImageIO
         return nil
     }
 
+    /// The response ran out of tokens inside this call: half an answer is not the answer, and half a text is not written.
+    private func cut(_ call: HoloClient.ToolCall, _ run: inout TaskRun, _ turn: inout StepTurn) -> CallResult {
+        log?.event("cutCall", metrics: .init(step: run.step), debug: ["tool": call.name, "arguments": call.arguments])
+        run.cuts += 1
+        guard run.cuts < 4 else { return .end(.failed("Holo’s answer was too long, and was cut each time. Ask for a part of it.")) }
+        turn.outputs.append("✗ Not done: this call was too long and was cut before its end. Make it again, shorter, or do it in several parts.")
+        turn.failed = true
+        return .next
+    }
+
     /// One tool call of a response, as it arrives: held back with a result for Holo, or run.
     private func dispatch(_ call: HoloClient.ToolCall, _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         let frame = c.frame
         if !steering.isEmpty { turn.outputs.append("Not done: the user just spoke. Read their words first."); return .next }
+        guard call.isWhole else { return cut(call, &run, &turn) }
         if call.name != "answer", pausedSinceLook(&turn) { return .next }
         let conditional = OutcomeVerifier.checksCondition(run.request + steerLog, run.reading)
         if turn.touched && (conditional || call.name == "answer") {
@@ -2695,6 +2711,7 @@ import ImageIO
             return .next
         }
         if turn.failed || turn.answer != nil { turn.outputs.append("skipped: an earlier call in this turn failed or answered"); return .next }
+        run.cuts = 0
         // Ask about the concrete proposal, never classify a business
         // decision by the wording on a control. The ordinary safety
         // gates still apply even if the conditions are supported.
@@ -3837,7 +3854,7 @@ import ImageIO
         if needsJudge {
             do {
                 guard let check else { throw RiskJudge.JudgeError.noImage }
-                let (verdict, model) = try await check.value
+                let (verdict, model) = try await waiting(gen, step: step) { try await check.value }
                 click.verdict = verdict
                 click.judged = true
                 click.irreversible = verdict.final(on: click.witness?.identity)
@@ -4698,16 +4715,24 @@ import ImageIO
     nonisolated static let busyModel = "Holo is busy, trying again…"
     /// Seconds without an action or an answer before the user is told that the server is slow (of 830 steps measured
     /// 22-23 Dec, half took under 1 s and 3 took over 10 s).
-    nonisolated static let slowAfter = 10.0
+    var slowAfter = 10.0
 
     /// Tells the user that the server is slow, unless the step gets an action or an answer first (it then cancels this).
     private func tellIfSlow(_ gen: Int, step: Int) -> Task<Void, Never> {
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.slowAfter * 1e9))
+            guard let seconds = self?.slowAfter else { return }
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
             guard !Task.isCancelled, let self else { return }
             log?.event("slowModel", metrics: .init(step: step))
             emit(gen, .delayed(HoloClient.isSelfHosted ? Self.slowOwnModel : Self.slowModel))
         }
+    }
+
+    /// The same for a question asked beside a step (a judge, a check, the reading of the request): on one's own server it can take minutes too.
+    private func waiting<T>(_ gen: Int, step: Int, for answer: () async throws -> T) async rethrows -> T {
+        let slow = tellIfSlow(gen, step: step)
+        defer { slow.cancel() }
+        return try await answer()
     }
 
     static func describe(_ error: Error) -> String {

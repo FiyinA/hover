@@ -27,8 +27,6 @@ public final class HoloClient: @unchecked Sendable {
     public static var isSelfHosted: Bool { saved.flatMap(HoloModels.url) != nil }
     public static var endpoint: URL { baseURL.appendingPathComponent("chat/completions") }
     static var hEndpoint: URL { URL(string: defaultBaseURL + "/chat/completions")! }
-    /// The key for a self-hosted server (HOLO_BASE_KEY), never the H key: that one goes to H only.
-    static var selfHostedKey: String { Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? "none" }
     /// While the server of one model (`endpoints`) is unreachable (a dropped tunnel), its calls go to the H Models API for a
     /// minute. Never when the user runs Hover on their own server (`isSelfHosted`).
     public static let hFallbackModel = Preferences.hFallbackModel
@@ -42,12 +40,10 @@ public final class HoloClient: @unchecked Sendable {
     nonisolated(unsafe) private static var downUntil: [String: Date] = [:]
     public static func isDown(_ url: URL) -> Bool { downLock.withLock { Date() < (downUntil[url.host ?? ""] ?? .distantPast) } }
     static func markDown(_ url: URL) { downLock.withLock { downUntil[url.host ?? ""] = Date().addingTimeInterval(60) } }
-    /// The H key goes to H's own servers only; another server gets HOLO_BASE_KEY.
+    /// The H key goes to H's own servers only; another server gets the key that is for it (`OwnServer.key`).
     static func key(for url: URL, hKey: String) -> String {
-        if let host = url.host, host == "hcompany.ai" || host.hasSuffix(".hcompany.ai") {
-            return Credentials.key([OwnServer.keyName], searchFrom: Bundle.main.bundleURL) ?? hKey
-        }
-        return selfHostedKey
+        let onH = url.host.map { $0 == "hcompany.ai" || $0.hasSuffix(".hcompany.ai") } == true
+        return OwnServer.key(for: url) ?? (onH ? hKey : "none")
     }
     /// Calls that went to the H Models API instead (for benches and logs).
     nonisolated(unsafe) private static var fallbacks = 0
@@ -66,6 +62,11 @@ public final class HoloClient: @unchecked Sendable {
 
     /// Seconds without a byte before a call to the user's own server is given up.
     static let ownServerPatience: TimeInterval = 300
+
+    /// How long a question asked beside a decision may take: the judge, a check of the result, the reading of the request. A model on a
+    /// laptop needs as long for it as for a decision. Given up on after `seconds`, it would leave every check without a verdict, and
+    /// the server would still work on it.
+    static func patience(_ seconds: TimeInterval) -> TimeInterval { isSelfHosted ? ownServerPatience : seconds }
 
     public struct Options: Sendable {
         public var model = "holo4-35b-a3b"
@@ -142,6 +143,9 @@ public final class HoloClient: @unchecked Sendable {
         public var args: [String: Any] {
             (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
         }
+
+        /// False when the response ended inside the call (its token limit): what is there is only the start of it.
+        var isWhole: Bool { HoloStreamParser.isCompleteObject(arguments) }
     }
 
     public struct Usage: Sendable, Equatable {
@@ -213,7 +217,7 @@ public final class HoloClient: @unchecked Sendable {
     /// is still streaming (a speculation left to finish, a hedge) does not pay a handshake; then ramps one up (`ramp`).
     public func warmUp(connections: Int = 2) async {
         var request = URLRequest(url: Self.baseURL.appendingPathComponent("models"))
-        request.setValue("Bearer \(Self.isSelfHosted ? Self.selfHostedKey : key)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(Self.isSelfHosted ? Self.key(for: Self.baseURL, hKey: key) : key)", forHTTPHeaderField: "Authorization")
         guard LocalOnly.allows(request.url) else { return }
         let session = session(for: Self.baseURL)
         await withTaskGroup(of: Void.self) { group in
@@ -373,6 +377,12 @@ public final class HoloClient: @unchecked Sendable {
                         HServer.leaveEurope()  // from the next request on: this answer has begun
                     }
                     for event in parser.feed(line) { continuation.yield(event) }
+                    if let failure = parser.failure, !parser.handedOut {
+                        // As if the server had answered with it. On H's servers, only a rate limit: after another error the reply is empty,
+                        // and Hover asks again.
+                        if own { throw failure }
+                        if case .rateLimited = failure { throw failure }
+                    }
                     if parser.finished { break }
                 }
                 for event in parser.finish() { continuation.yield(event) }
@@ -381,7 +391,9 @@ public final class HoloClient: @unchecked Sendable {
                 continuation.finish(throwing: error)
             }
         }
-        let letFinish = options.letFinish
+        // Left to finish, a call keeps the connection for the next one. The user's own server would work on a stopped task for minutes,
+        // and make the next request wait behind it.
+        let letFinish = options.letFinish && !Self.isSelfHosted
         continuation.onTermination = { _ in if !letFinish { task.cancel() } }
         return stream
     }
@@ -401,11 +413,16 @@ public final class HoloClient: @unchecked Sendable {
 /// Server-sent chat-completion chunks → events. A tool call is emitted as soon as its
 /// arguments parse as a complete JSON object, not at the end of the response.
 public struct HoloStreamParser {
-    private struct Partial { var id = "", name = "", arguments = "", emitted = false }
+    /// A server that gives its calls no id gets one that no other step has.
+    private struct Partial { var id = "call_" + UUID().uuidString.prefix(8), name = "", arguments = "", emitted = false }
     private var calls: [Int: Partial] = [:]
     private var usage: HoloClient.Usage?
     private var finishReason: String?
     public private(set) var finished = false
+    /// The server failed after it had begun to answer (out of memory, a prompt too long): it says so in the stream.
+    private(set) var failure: HoloClient.HoloError?
+    /// A whole call is out: the task goes on with it, whatever happens to the rest of the response.
+    var handedOut: Bool { calls.values.contains(where: \.emitted) }
 
     public init() {}
 
@@ -417,6 +434,10 @@ public struct HoloStreamParser {
         guard let data = payload.data(using: .utf8),
             let chunk = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
+        if let error = chunk["error"], !Self.isNothing(error) {
+            failure = Self.failure(error, message: (error as? String) ?? HoloClient.errorMessage(payload))
+            return []
+        }
         var out: [HoloClient.Event] = []
         if let u = chunk["usage"] as? [String: Any] {
             var usage = HoloClient.Usage()
@@ -440,7 +461,7 @@ public struct HoloStreamParser {
                 }
                 if !p.emitted, !p.name.isEmpty, Self.isCompleteObject(p.arguments) {
                     p.emitted = true
-                    out.append(.toolCall(.init(id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name, arguments: p.arguments)))
+                    out.append(.toolCall(.init(id: p.id, name: p.name, arguments: p.arguments)))
                 } else if !p.emitted, index == 0, calls.count <= 1, p.name == "answer",
                     let preview = Self.answerPrefix(p.arguments)
                 {
@@ -452,17 +473,41 @@ public struct HoloStreamParser {
         return out
     }
 
+    /// The error an HTTP answer would have been. Without a code, or when the prompt is too long, which servers also call their own fault
+    /// (500), it is about the request: asking again changes nothing, and the user reads what the server says.
+    private static func failure(_ error: Any, message: String) -> HoloClient.HoloError {
+        let fields = error as? [String: Any] ?? [:]
+        let code = fields["code"] as? Int ?? (fields["code"] as? String).flatMap(Int.init)
+        func says(_ pattern: String, _ texts: [String]) -> Bool {
+            texts.contains { $0.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        if code == 429 || says("rate.?limit", ["code", "type"].compactMap { fields[$0] as? String }) { return .rateLimited(retryAfter: nil, message) }
+        guard let code, (400..<600).contains(code), !(code >= 500 && says(#"context (?:size|length|window)|too long|too many tokens"#, [message])) else {
+            return .http(400, message)
+        }
+        return .http(code, message)
+    }
+
+    /// `{}`, `""`, `false`: some servers send the field with nothing in it.
+    private static func isNothing(_ value: Any) -> Bool {
+        switch value {
+        case let text as String: return text.allSatisfy(\.isWhitespace)
+        case let number as NSNumber: return number.intValue == 0
+        case let fields as [String: Any]: return fields.values.allSatisfy(isNothing)
+        case let list as [Any]: return list.allSatisfy(isNothing)
+        default: return value is NSNull
+        }
+    }
+
     /// End of stream: hand out calls whose arguments never closed cleanly, then `done`.
     public mutating func finish() -> [HoloClient.Event] {
         var out: [HoloClient.Event] = []
         for index in calls.keys.sorted() {
             guard var p = calls[index], !p.emitted, !p.name.isEmpty else { continue }
             p.emitted = true; calls[index] = p
-            out.append(
-                .toolCall(
-                    .init(
-                        id: p.id.isEmpty ? "call_\(index)" : p.id, name: p.name,
-                        arguments: p.arguments.isEmpty ? "{}" : p.arguments)))
+            // A tool without arguments: some servers write nothing there, or "null".
+            let none = ["", "null"].contains(p.arguments.trimmingCharacters(in: .whitespacesAndNewlines))
+            out.append(.toolCall(.init(id: p.id, name: p.name, arguments: none ? "{}" : p.arguments)))
         }
         out.append(.done(finish: finishReason, usage: usage))
         return out

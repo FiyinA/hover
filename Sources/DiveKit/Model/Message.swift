@@ -95,7 +95,8 @@ public struct Message: Sendable, Equatable {
         }
         if !toolCalls.isEmpty {
             out["tool_calls"] = toolCalls.map {
-                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments]] as [String: Any]
+                // A server that parses the arguments of past calls refuses the whole request for one that was cut.
+                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.isWhole ? $0.arguments : "{}"]] as [String: Any]
             }
         }
         if !reasoning.isEmpty { out["reasoning_content"] = reasoning; out["reasoning"] = reasoning }

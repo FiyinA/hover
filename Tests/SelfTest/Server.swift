@@ -9,6 +9,8 @@ final class SimulatedServer: URLProtocol {
     nonisolated(unsafe) private static var hosts: [String] = []
     /// The probability of each first token, by model; any other model needs credits (402).
     nonisolated(unsafe) static var tokens: [String: [String: Double]]?
+    /// A streamed tool call, sent only after some seconds.
+    nonisolated(unsafe) static var slowCall: (seconds: Double, name: String, arguments: String)?
     private static let lock = NSLock()
     private static func model(_ request: URLRequest) -> String {
         guard let stream = request.httpBodyStream else { return "" }
@@ -26,7 +28,13 @@ final class SimulatedServer: URLProtocol {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    private var stopped = false, answered = false
+    /// Calls that were dropped before their answer.
+    nonisolated(unsafe) static var dropped = 0
+    override func stopLoading() {
+        stopped = true
+        if !answered { Self.dropped += 1 }
+    }
     override func startLoading() {
         Self.lock.withLock { Self.hosts.append(request.url!.host!) }
         if let tokens = Self.tokens {
@@ -36,6 +44,22 @@ final class SimulatedServer: URLProtocol {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(#"{"choices":[{"logprobs":{"content":[{"top_logprobs":[\#(tops)]}]}}]}"#.utf8))
             client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if let call = Self.slowCall {
+            let function: [String: Any] = ["name": call.name, "arguments": call.arguments]
+            let chunk = ["choices": [["delta": ["tool_calls": [["index": 0, "id": "1", "function": function]]], "finish_reason": "tool_calls"]]]
+            let line = String(decoding: try! JSONSerialization.data(withJSONObject: chunk), as: UTF8.self)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            // Answered later, without holding the thread every other simulated call is loaded on.
+            let late = Timer(timeInterval: call.seconds, repeats: false) { [weak self] _ in
+                guard let self, !self.stopped else { return }
+                self.answered = true
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data("data: \(line)\n\ndata: [DONE]\n\n".utf8))
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            RunLoop.current.add(late, forMode: .common)
             return
         }
         let special = request.url!.host! == "api.eu.hcompany.ai" ? Self.europe : nil

@@ -57,7 +57,8 @@ defaults write io.holodive.agent baseURL http://127.0.0.1:8000/v1
 defaults write io.holodive.agent model my-model
 ```
 
-`HOLO_BASE_URL` and `HOLO_BASE_KEY` in `.env.holo` work too. To go back to H, delete `baseURL` and `model` with `defaults delete`.
+`HOLO_BASE_URL` and `HOLO_BASE_KEY` in `.env.holo` work too. The key goes to the address of the same file and to no other; without an address
+there, it goes to `baseURL`. To go back to H, delete `baseURL` and `model` with `defaults delete`.
 
 `endpoints` gives one model its own server while Hover stays on H. If that server cannot be reached or answers 404 or 5xx, its calls go to
 the H Models API with `holo4-27b-hover` (`hFallbackModel`) for a minute, and the task log has a `fellBack` event.
