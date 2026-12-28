@@ -123,6 +123,20 @@ struct Scene {
     for i in 0..<10 { early = pass(picture(0.1 * Double(i)), 2) || early }
     check(!early, "a bar that fills by jerks is not still")
     check(pass(picture(1), 5), "it is once it is full")
+    // A thin bar, as most are, over two minutes, then five.
+    func thin(_ fill: Double) -> Pixels {
+        let scene = Scene(640, 120, ground: 0xFFFFFF)
+        scene.box(20, 60, 600 * fill, 6, 0x3B82F6)
+        return scene.pixels(sharp: true)
+    }
+    func ends(_ watch: Watch, seconds: Double) -> Double {
+        var eye = Watch.Eye(watch), t = 0.0
+        while !eye.saw(thin(min(1, t / seconds)), at: t) { t += 0.2 }
+        return t
+    }
+    check(ends(still, seconds: 120) > 120, "a bar too slow to be seen to move is not still")
+    let longer = still.follows(still)
+    check(longer.again == 1 && ends(still, seconds: 300) < 300 && ends(longer, seconds: 300) > 300, "watched again, a zone must be still for longer")
     eye = Watch.Eye(text)
     check(!eye.read(["Loading"]) && eye.read(["All done"]), "a text that appears")
     for i in 0..<6 { _ = pass(picture(0.15 * Double(i)), 1) }

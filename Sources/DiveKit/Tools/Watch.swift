@@ -10,13 +10,13 @@ struct Watch: Equatable {
     /// What must appear or go away.
     var text: String
     var minutes: Double
-    /// How many times in a row this zone was already watched for a change, and changed.
+    /// How many times in a row this zone was already watched for the same thing, a change or an end, and it came.
     var again = 0
 
     /// A zone that keeps changing, a percentage or a list that fills, must not call Holo each time: from the second time on, it is called
-    /// once the zone has settled, or after longer and longer.
+    /// once the zone has settled, or after longer and longer. One that Holo watches again was not at its end: it must be still for longer.
     func follows(_ last: Watch?) -> Watch {
-        guard let last, until == .changes, last.until == .changes, near(last) else { return self }
+        guard let last, until == .changes || until == .still, last.until == until, near(last) else { return self }
         var next = self
         next.again = last.again + 1
         return next
@@ -103,6 +103,7 @@ struct Watch: Equatable {
     /// Follows the zone, one picture after the other. True once it has happened.
     struct Eye {
         let watch: Watch
+        /// `last`: the zone when it last moved. What is too slow to show from one look to the next adds up.
         private var first: Pixels?, last: Pixels?, seenAt: TimeInterval?
         private var changedAt: TimeInterval?, differs: TimeInterval?, met = 0
         init(_ watch: Watch) { self.watch = watch }
@@ -118,6 +119,8 @@ struct Watch: Equatable {
 
         /// Still for this long: a bar that fills by jerks has not ended.
         static let quiet = 4.0
+        /// A long export moves less than once in that time.
+        private var stillFor: Double { min(120, Self.quiet * pow(3, Double(min(watch.again, 4)))) }
 
         /// What went on in the zone has ended without the text: Holo had guessed its words, or it failed. Better look than wait on.
         /// It is sure sooner when a label says something else: from "Rendering 41%" to "Export complete", not to "Rendering 42%".
@@ -134,10 +137,11 @@ struct Watch: Equatable {
         static let reread = 5.0
 
         mutating func saw(_ pixels: Pixels, at time: TimeInterval) -> Bool {
-            defer { last = pixels; seenAt = time }
+            defer { seenAt = time }
             // Out of sight for a while: nothing tells that it was still.
             if let seenAt, time - seenAt > 2 { (changedAt, differs, missed) = (time, nil, true) }
             let moved = last.map { Watch.difference($0, pixels) > 0.001 } ?? true
+            if moved { last = pixels }
             changed = changed || moved || readAt.map { time - $0 >= Self.reread } ?? false
             if moved || changedAt == nil {
                 moves += missed ? 4 : 1
@@ -167,7 +171,7 @@ struct Watch: Equatable {
                 guard again > 0 else { return time - since >= 0.5 }
                 return quietFor >= Self.quiet || time - since >= min(300, 10 * pow(2, Double(min(again, 6) - 1)))
             case .still:
-                return quietFor >= Self.quiet
+                return quietFor >= stillFor
             case .text, .gone: return false
             }
         }
