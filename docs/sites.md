@@ -32,7 +32,8 @@ A site listed here was tried on the tasks shown, no more.
 ### With a copy of the agent loop in headless Chrome, on the real site
 
 The tasks are in [`bench/night/night.py`](../bench/night/night.py) (`SITES`). It copies Hover's prompt and guards in Python,
-without the app, an account or a sign-in. The repository does not keep the score of each site, except where noted.
+without the app, an account or a sign-in, and reasons at every step but the first, as the app does. The runs of 18 December
+reasoned only when stuck (`HP_THINK=auto`). The repository does not keep the score of each site, except where noted.
 
 | Site | Task |
 | --- | --- |

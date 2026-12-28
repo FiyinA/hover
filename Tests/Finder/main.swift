@@ -71,6 +71,12 @@ check(at("b.txt") && r.told.contains("changes nothing there"), "not into Library
 
 r = await tell("rename_files", ["renames": [["from": "report", "to": "Invoice 2026"], ["from": "b.txt", "to": "notes.md"]]])
 check(at("Invoice 2026.pdf") && at("notes.md") && !at("b.txt"), "rename, the extension stays: \(r.told)")
+r = await tell("rename_files", ["renames": [["from": "Invoice 2026", "to": "Facture M.Dupont"]]])
+check(at("Facture M.Dupont.pdf") && r.told.contains("Renamed 1 item"), "a dot in the new name is not an extension: \(r.told)")
+try Data().write(to: root.appendingPathComponent("Backup 2024.12.03"))
+r = await tell("rename_files", ["renames": [["from": "Backup 2024.12.03", "to": "Old backup"]]])
+check(at("Old backup") && r.told.contains("Renamed 1 item"), "nor in the old one: \(r.told)")
+try fm.removeItem(at: root.appendingPathComponent("Old backup"))
 r = await tell("rename_files", ["renames": [["from": "notes.md", "to": "big.bin"]]])
 check(at("notes.md") && r.told.contains("Already used there: big.bin"), "a taken name: \(r.told)")
 r = await tell("new_folder", ["name": "Été 2026"])

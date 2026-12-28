@@ -21,10 +21,11 @@ What differs from the Mac:
 - Hover works with the rights of your account. Windows keeps it out of programs started as administrator and of its own
   permission prompts: Hover says so, and you do that part.
 - Spreadsheet commands use Excel, and file commands use File Explorer.
+- Hover does not keep the PC awake while it waits for something on the screen.
 - ElevenLabs takes an API key; there is no browser sign-in.
 - The voice model runs on the processor with ONNX Runtime, and downloads 660 MB.
 - The orb is opaque: Liquid Glass belongs to macOS 26.
-- With **Glass Look**, on by default, the pointer is the drawn arrow, and the octopus does not greet you in setup.
+- With **Glass Look**, on by default, the octopus does not greet you in setup.
 
 ## How it is built
 

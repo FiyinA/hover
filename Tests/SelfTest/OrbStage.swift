@@ -1,8 +1,27 @@
-import Foundation
+import AppKit
 @testable import DiveKit
+
+/// What is clear in a picture adds nothing to what is under it: the octopus would have a coloured square around it.
+private func clearPixelChecks() {
+    // Two pixels of a palette: a green one, all clear, and an orange one, half clear.
+    let png = Data(
+        base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAMAAADD/I+4AAAABlBMVEVHcEzIZCg0skXwAAAAAnRSTlMA"
+            + "gJsrThgAAAALSURBVHicY2BgBAAABAACv3o/SgAAAABJRU5ErkJggg==")!
+    guard let source = CGImageSourceCreateWithData(png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+        let space = CGColorSpace(name: CGColorSpace.sRGB),
+        let page = CGContext(
+            data: nil, width: 2, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+    else { return check(false, "a small picture is read") }
+    page.draw(image, in: CGRect(x: 0, y: 0, width: 2, height: 1))
+    let p = page.data!.assumingMemoryBound(to: UInt8.self), bytes = (0..<8).map { Int(p[$0]) }
+    check(bytes[0..<4].allSatisfy { $0 == 0 }, "a clear pixel has no colour left: \(bytes)")
+    check(zip(bytes[4...], [20, 50, 100, 128]).allSatisfy { abs($0 - $1) <= 2 }, "a half clear one has half of its own: \(bytes)")
+}
 
 /// What the octopus does with its arms.
 func orbStageChecks() {
+    clearPixelChecks()
     func run(_ stage: inout OrbStage, _ seconds: Double, _ wanted: OrbAct, ready: Bool = true) {
         for _ in 0..<Int(seconds * 60) { stage.tick(1 / 60, wanted: wanted) { _ in ready } }
     }
@@ -36,4 +55,14 @@ func orbStageChecks() {
     }
     let steps = zip(images.dropFirst(), images.dropFirst(2)).map { $1 - $0 }
     check(steps.allSatisfy { $0 == 1 || $0 == 1 - OrbAct.loops }, "at 60 frames a second, each frame shows the next image")
+
+    // Listening all day, nobody speaking: the level of the microphone never stops changing a little.
+    var heard = 0.0, woken = 0
+    for i in 0..<600 where OrbPace.shows(0.02 + 0.015 * sin(Double(i)), after: heard) { heard = 0.02 + 0.015 * sin(Double(i)); woken += 1 }
+    check(woken == 0, "the noise of a quiet room does not wake the orb: \(woken) times in a minute")
+    check(OrbPace.shows(0.3, after: 0) && OrbPace.shows(0.2, after: 0.3) && OrbPace.shows(0, after: 0.04), "a voice does, and its end")
+    check(OrbPace.frames(moves: false, breathes: false) == OrbAct.rate, "a figure that goes round is drawn once for each image")
+    check(
+        OrbPace.frames(moves: true, breathes: true) == 120 && OrbPace.frames(moves: false, breathes: true) == 30,
+        "smooth when it moves, slow when it only breathes")
 }

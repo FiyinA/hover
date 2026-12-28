@@ -116,6 +116,12 @@ enum OrderGate {
         }
     }
 
+    /// Two columns read as one number, or a page that wants Hover to stop, have more digits than a price. It is still an amount, so
+    /// the user is asked, but one that no yes covers (`approved`).
+    private static let tooMuch = 1_000_000_000_000
+    /// The number these digits make, `tooMuch` at most.
+    private static func number(_ digits: String) -> Int { digits.reduce(0) { min($0 * 10 + ($1.wholeNumberValue ?? 0), tooMuch) } }
+
     /// The prices in a text, in cents.
     static func amounts(_ text: String) -> Set<Int> {
         guard let price else { return [] }
@@ -126,8 +132,7 @@ enum OrderGate {
                 let parts = t[r].split(whereSeparator: { !$0.isNumber })
                 guard let last = parts.last else { return nil }
                 let cents = parts.count > 1 && last.count < 3
-                let units = Int((cents ? parts.dropLast() : parts[...]).joined()) ?? 0
-                return units * 100 + (cents ? (Int(last) ?? 0) * (last.count == 1 ? 10 : 1) : 0)
+                return number((cents ? parts.dropLast() : parts[...]).joined()) * 100 + (cents ? number(String(last)) * (last.count == 1 ? 10 : 1) : 0)
             })
     }
 
@@ -213,7 +218,7 @@ enum OrderGate {
     /// old total still stands on the page as the subtotal: what the page calls the total decides.
     static func approved(reply: String, request: String, shown: String) -> Bool {
         let said = amounts(reply)
-        guard reply.contains("?"), let total = said.max(), approves(request) else { return false }
+        guard reply.contains("?"), let total = said.max(), total < tooMuch * 100, approves(request) else { return false }
         let named = totals(shown, counted: true)
         if let due = named.max(), due > total { return false }
         // The largest price in the reply can be another one: "€10.98 with delivery, which is free from €60".
@@ -247,7 +252,7 @@ enum OrderGate {
 struct OrderWait {
     /// What the user was told last, or the question about an order that is still open.
     var reply = ""
-    private var askedAt: TimeInterval = 0
+    private var askedAt = -TimeInterval.infinity
     /// A question about the order was answered since: "okay" may be for that answer.
     private var explained = false
     /// The button has been pressed. A yes covers one order: the next one needs a new question and a new yes.
@@ -266,6 +271,12 @@ struct OrderWait {
         answersUntil = time + Self.answerWindow
     }
 
+    /// Words begun at `time` came after the reply. At the same reading of the clock, which moves by 15 ms on Windows, nobody has read it yet.
+    private func heard(at time: TimeInterval) -> Bool { time > askedAt }
+
+    /// The reply that words begun at `time` can answer: empty when they came before it.
+    func reply(to time: TimeInterval) -> String { heard(at: time) ? reply : "" }
+
     /// How long the words heard after a question may be the answer to it (s). Later, they are more likely talk in the room.
     static let answerWindow: TimeInterval = 60
 
@@ -277,7 +288,7 @@ struct OrderWait {
     /// The question Hover asked just before the words begun at `time`, or nil. Never the one a "yes" to somebody else could
     /// answer by placing an order.
     func question(at time: TimeInterval) -> String? {
-        guard time >= askedAt, time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
+        guard heard(at: time), time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
         let line = reply.split(whereSeparator: \.isNewline).last { $0.contains("?") }.map(String.init) ?? ""
         if asks, !Self.asksWhich(line) { return nil }
         // In a long reply, the question can come before a list of choices.
@@ -287,7 +298,7 @@ struct OrderWait {
     /// The question about the total of an order, while the words begun at `time` may answer it. Only for a plain yes, with its own check
     /// (UserAsk.isMeant).
     func order(at time: TimeInterval) -> String? {
-        guard asks, !sent, time >= askedAt, time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
+        guard asks, !sent, heard(at: time), time < answersUntil, ReplyPolicy.asksBack(reply) else { return nil }
         let line = reply.split(whereSeparator: \.isNewline).last { $0.contains("?") }.map(String.init) ?? ""
         return Self.asksWhich(line) ? nil : String(reply.suffix(400))
     }
@@ -308,7 +319,7 @@ struct OrderWait {
     /// Why the order must wait, or nil: `said` is a yes, begun after the question, and the screen shows the total they heard.
     func refusal(_ said: String, at time: TimeInterval, shown: String, else held: String) -> String? {
         if sent { return OrderGate.sentOnce }
-        guard asks, time >= askedAt, OrderGate.approves(said, plainly: explained), OrderGate.sameLanguage(said, as: reply) else { return held }
+        guard asks, heard(at: time), OrderGate.approves(said, plainly: explained), OrderGate.sameLanguage(said, as: reply) else { return held }
         return OrderGate.approved(reply: reply, request: said, shown: shown) ? nil : OrderGate.totalUnseen
     }
 }

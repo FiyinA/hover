@@ -123,7 +123,11 @@ import DiveKit
     /// What the sphere shows, and in which ink.
     var state = Sphere.State.waiting { didSet { wake() } }
     var ink = Sphere.Ink.steel { didSet { wake() } }
-    func level(_ v: Float) { voice = CGFloat(v).clamped(0, 1); wake() }
+    func level(_ v: Float) {
+        let v = CGFloat(v).clamped(0, 1)
+        guard OrbPace.shows(Double(v), after: Double(voice)) else { return }
+        voice = v; wake()
+    }
     /// The microphone: off (Hover cannot hear), listening, or hearing the user now.
     var micState = MicGlyph.State.off {
         didSet {
@@ -608,9 +612,7 @@ import DiveKit
             CATransaction.commit()
         }
         if !Motion.still || !ball.sphere.isCalm { ball.tick(dt) }
-        // At rest the sphere only breathes.
-        let calm = !awake && !opened && state == .waiting && nearby == 0
-        link?.rate = calm ? 30 : 120
+        link?.rate = OrbPace.frames(moves: moves || opened || nearby > 0, breathes: ball.breathes)
     }
 
     /// True while something moves.

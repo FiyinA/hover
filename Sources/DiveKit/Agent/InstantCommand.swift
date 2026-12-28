@@ -11,6 +11,8 @@ public enum InstantCommand {
         public let lines: [String]
         /// What the user sees: "↑ ↑ ←".
         public let caption: String
+        /// Arrows alone, as in a game.
+        var steers: Bool { lines.allSatisfy(["press up", "press down", "press left", "press right"].contains) }
     }
 
     private static let keys: [(words: [String], line: String, glyph: String)] = [
@@ -59,15 +61,25 @@ public enum InstantCommand {
         "2": 2, "3": 3, "4": 4, "5": 5, "two": 2, "three": 3, "four": 4, "five": 5, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5,
     ]
 
-    /// `lenient` (a game is on: a direction ran moments ago): a lone short word that matches
-    /// nothing goes to the direction whose word starts like it ("lef" → left, "rye" → right).
+    /// "Enter 5" is a number to type, "enter x" a letter, and "en bas à droite" a corner. "Enter 5 times" is a key.
+    private static func meansMore(_ tokens: [String]) -> Bool {
+        let counted = tokens.contains { counts[$0] != nil }, times = tokens.contains { ["x", "times", "fois"].contains($0) }
+        if times, !counted { return true }
+        if counted, !times, tokens.contains(where: { lookup($0)?.line == "press return" }) { return true }
+        return zip(tokens, zip(tokens.dropFirst(), tokens.dropFirst(2))).contains {
+            ["haut", "bas"].contains($0) && $1.0 == "a" && ["gauche", "droite"].contains($1.1)
+        }
+    }
+
+    /// `lenient` (a game is on: a direction ran moments ago): a lone word that matches nothing goes to
+    /// the direction that it is one letter off ("lef" → left, "droit" → droite), "rye" to right.
     public static func parse(_ text: String, last: Match? = nil, lenient: Bool = false) -> Match? {
         let tokens = normalize(text)
         guard let end = tokens.last, tokens.count <= 10 else { return nil }
-        if tokens.count > 1, fillers.contains(end), !endings.contains(end) { return nil }
+        if tokens.count > 1, fillers.contains(end) && !endings.contains(end) || meansMore(tokens) { return nil }
         let core = tokens.filter { !fillers.contains($0) }.joined(separator: " ")
         if let p = phrases[core] { return Match(lines: [p.line], caption: p.glyph) }
-        if lenient, tokens.count == 1, let t = tokens.first, lookup(t) == nil, t.count <= 6, let key = guess(t) {
+        if lenient, tokens.count == 1, let t = tokens.first, lookup(t) == nil, let key = guess(t) {
             return Match(lines: [key.line], caption: key.glyph)
         }
         var steps: [(line: String, glyph: String)] = []
@@ -106,14 +118,15 @@ public enum InstantCommand {
     }
 
     private static func guess(_ token: String) -> (line: String, glyph: String)? {
-        guard let first = token.first else { return nil }
-        switch first {
-        case "u": return ("press up", "↑")
-        case "d": return ("press down", "↓")
-        case "l": return ("press left", "←")
-        case "r", "w": return ("press right", "→")
-        default: return nil
-        }
+        if token == "rye" { return lookup("right") }
+        // Not "up" and "bas": one letter off, any short word is.
+        return ["down", "left", "right", "haut", "gauche", "droite"].first { $0.first == token.first && oneOff(Array($0), Array(token)) }.flatMap(lookup)
+    }
+    /// One letter more, less or other.
+    private static func oneOff(_ a: [Character], _ b: [Character]) -> Bool {
+        guard abs(a.count - b.count) <= 1 else { return false }
+        let same = zip(a, b).prefix { $0 == $1 }.count
+        return a.dropFirst(a.count < b.count ? same : same + 1).elementsEqual(b.dropFirst(b.count < a.count ? same : same + 1))
     }
 
     static func normalize(_ text: String) -> [String] {

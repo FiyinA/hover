@@ -132,11 +132,10 @@ import Foundation
                 let style: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.black]
                 (n as NSString).draw(at: NSPoint(x: 640 - left, y: 392), withAttributes: style)
                 ("+" as NSString).draw(at: NSPoint(x: 636, y: 392), withAttributes: style)
-                let tip = NSPoint(x: 640 + off, y: 400), arrow = NSBezierPath()
-                arrow.move(to: tip)
-                arrow.line(to: NSPoint(x: tip.x, y: tip.y - 17)); arrow.line(to: NSPoint(x: tip.x + 12, y: tip.y - 12)); arrow.close()
-                NSColor.black.setFill(); arrow.fill()
-                NSColor.white.setStroke(); arrow.stroke()
+                // Rectangles: all that Windows paints in a picture.
+                let tip = NSPoint(x: 640 + off, y: 400)
+                NSColor.white.setFill(); NSRect(x: tip.x, y: tip.y - 17, width: 10, height: 17).fill()
+                NSColor.black.setFill(); NSRect(x: tip.x + 1, y: tip.y - 16, width: 8, height: 15).fill()
             }
         }
         func plus(_ frame: Frame, off: CGFloat = 0) -> PointerAction {
@@ -451,6 +450,8 @@ import Foundation
         }
         check(Seek.isControl("Pause button") && Seek.isControl("Mute") && !Seek.isControl("Save button"), "the controls of a player")
         check(!Seek.advice("Pause button").contains("Read the time") && Seek.advice("Seek bar").contains("Read the time"), "a bar shows a time")
+        let far = PointerAction(name: "click", args: ["x": 1e300, "y": -1e300, "element": "Seek bar"])!
+        check(Seek.unmoved(far).contains("around 1000,0 "), "a click far outside is on the edge, as the real one was")
 
         var twice = PointerGuard()
         twice.record(at(300, 300, "Open"))

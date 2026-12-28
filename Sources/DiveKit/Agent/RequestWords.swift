@@ -18,8 +18,9 @@ extension SpokenLanguage {
         }
         return nil
     }
+    private static let asking = #"^(?:s.il te pla[iî]t,? |stp,? )?(?:(?:est.ce que )?tu peux |peux.tu |tu pourrais |pourrais.tu )?"#
     private static let openers = [
-        #"^(?:s.il te pla[iî]t,? |stp,? )?(?:(?:est.ce que )?tu peux |peux.tu |tu pourrais |pourrais.tu )?(?:ouvre|ouvrir|lance|lancer|d[eé]marre|d[eé]marrer)(?:.moi)? "#
+        asking + #"(?:ouvre|ouvrir|lance|lancer|d[eé]marre|d[eé]marrer)(?:.moi)? "#
             + #"(?:l.application |l.appli |l.app |le |la |les |l['’]|mon |ma )?(.+?)(?:,? s.il te pla[iî]t|,? s.il vous pla[iî]t|,? stp|,? merci| (?:sur|de) mon mac)?$"#,
         #"^(?:öffne|starte) (?:bitte )?(?:die app |den |die |das )?(.+?)(?:,? bitte)?$"#,
         #"^(?:abre|abra|abrir|apri|avvia) (?:la app |l.app |la aplicación |o app |o |a |el |la |il )?(.+?)(?:,? por favor|,? per favore)?$"#,
@@ -27,6 +28,15 @@ extension SpokenLanguage {
         #"^(.+?) ?を ?(?:開いて|起動して)(?:ください)?$"#, #"^(.+?)(?:을|를)? ?(?:열어|실행해) ?(?:줘|주세요)?$"#,
         #"^افتح (?:تطبيق )?(.+)$"#, #"^(.+?) (?:खोलो|खोलें|खोलिए|खोल दो)$"#,
     ]
+
+    /// "Start the music", "lance la musique", "starte die Musik" are about more than an app. "Start Safari" and "lance l'app notes" are not.
+    static func startsMore(_ text: String) -> Bool {
+        let verb = asking + #"(?:start|launch|lance|lancer|d[eé]marre|d[eé]marrer|starte|avvia|uruchom|starta|käynnistä)(?:.moi)? (?:bitte )?"#
+        guard let start = text.range(of: verb, options: [.regularExpression, .caseInsensitive]) else { return false }
+        let what = text[start.upperBound...]
+        return what.first?.isLowercase == true
+            && what.range(of: #"\b(?:app|appli|application|appen|aplikację)\b"#, options: [.regularExpression, .caseInsensitive]) == nil
+    }
 
     // MARK: what a request may need
 

@@ -39,21 +39,64 @@ public enum OwnServer {
 
     public enum Answer: Equatable, Sendable {
         case models([String])
+        /// It has no list, and the user named no model.
+        case unlisted
         case failed(String)
+    }
+
+    /// The key of a server, and of no other (HOLO_BASE_KEY). One in the Vault is for the address chosen there. One in the environment or in
+    /// `.env.holo` is for the HOLO_BASE_URL named with it; with no address there, it is for the server Hover was told to use otherwise.
+    public static func key(for url: URL) -> String? {
+        key(for: url, chosen: Preferences.baseURL, inVault: Vault.get(keyName), places: Credentials.places())
+    }
+
+    static func key(for url: URL, chosen: String?, inVault: String?, places: [[String: String]]) -> String? {
+        func isFor(_ address: String) -> Bool { HoloModels.url(address).map { same($0, url) } ?? false }
+        if let inVault, let chosen, isFor(chosen) { return inVault }
+        func address(_ place: [String: String]) -> String? { place["HOLO_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 } }
+        let elsewhere = places.lazy.compactMap(address).first
+        return places.first { place in
+            guard place[keyName]?.isEmpty == false else { return false }
+            return (address(place) ?? elsewhere).map(isFor) ?? true
+        }?[keyName]
+    }
+
+    /// The same server, whatever the path: scheme, host and port.
+    private static func same(_ a: URL, _ b: URL) -> Bool {
+        func server(_ url: URL) -> [String] {
+            let scheme = url.scheme?.lowercased() ?? ""
+            return [scheme, LocalOnly.isLoopback(url) ? "localhost" : url.host?.lowercased() ?? "", String(url.port ?? (scheme == "https" ? 443 : 80))]
+        }
+        return server(a) == server(b)
     }
 
     /// macOS refuses http to a domain name. An IP address, localhost and a `.local` name pass.
     static let blockedHTTP = "macOS blocks http to a domain name. Use https, or the server’s IP address."
     static func isBlockedHTTP(_ error: Error) -> Bool { (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection }
 
-    /// Asks the server for its models. Nothing is sent but the key, if there is one.
-    public static func models(at url: URL, key: String) async -> Answer {
-        let session = LocalOnly.session(.ephemeral, for: url)
-        defer { session.finishTasksAndInvalidate() }
-        return await models(at: url, key: key) { try await session.data(for: $0) }
+    /// What a server says of a request longer than its context, whatever the code.
+    static func lacksRoom(_ words: String) -> Bool {
+        words.range(of: #"context (size|length|window)|maximum model length|too long|too many tokens"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+    /// What it says of a screenshot when its model reads only text. "At most 2 images" is another matter: Hover sends fewer.
+    static func isBlind(_ words: String) -> Bool {
+        let refusal =
+            #"(images?|vision)\b[^.]*\bnot supported|(not|n.t) (support|a)\b[^.]*\b(images?|vision|multimodal)\b"#
+            + #"|at most 0 image|only 'text' content|for image input"#
+        return words.range(of: refusal, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    static func models(at url: URL, key: String, send: (URLRequest) async throws -> (Data, URLResponse)) async -> Answer {
+    private static let loading = "The server is still loading its model. Wait a moment, then connect again."
+
+    /// Asks the server for its models. Nothing is sent but the key, if there is one. `named`: the model the user says it runs, for a server
+    /// without a list.
+    public static func models(at url: URL, key: String, named name: String = "") async -> Answer {
+        let session = LocalOnly.session(.ephemeral, for: url)
+        defer { session.finishTasksAndInvalidate() }
+        return await models(at: url, key: key, named: name) { try await session.data(for: $0) }
+    }
+
+    static func models(at url: URL, key: String, named name: String = "", send: (URLRequest) async throws -> (Data, URLResponse)) async -> Answer {
         var request = URLRequest(url: url.appendingPathComponent("models"), timeoutInterval: 10)
         if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         let data: Data, response: URLResponse
@@ -61,13 +104,42 @@ public enum OwnServer {
             return .failed(isBlockedHTTP(error) ? blockedHTTP : "No server answers at this address. Is it running?")
         }
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 404, 405, 501: return await tried(name, at: url, key: key, send: send)
+        case 503: return .failed(loading)
         case 200..<300: break
         case 401, 403: return .failed("The server refused the key.")
         case let code: return .failed("The server answered \(code) instead of listing its models.")
         }
         let list = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [[String: Any]]
         let ids = (list ?? []).compactMap { $0["id"] as? String }.filter { !$0.isEmpty }
-        return ids.isEmpty ? .failed("The server answered, but it lists no model.") : .models(ids)
+        return ids.isEmpty ? await tried(name, at: url, key: key, send: send) : .models(ids)
+    }
+
+    /// A few words asked of the model the user named: a wrong address, key or name shows there. Only the form of the answer counts, since a
+    /// model that reasons says nothing in so few tokens.
+    private static func tried(
+        _ model: String, at url: URL, key: String, send: (URLRequest) async throws -> (Data, URLResponse)
+    ) async -> Answer {
+        guard !model.isEmpty else { return .unlisted }
+        // The server may load the model first.
+        var request = URLRequest(url: url.appendingPathComponent("chat/completions"), timeoutInterval: HoloClient.ownServerPatience)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        let body: [String: Any] = ["model": model, "messages": [["role": "user", "content": "Hello"]], "max_tokens": 16]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, response) = try? await send(request) else { return .failed("The server did not answer with this model. Look at its log.") }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch code {
+        case 200..<300:
+            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            return answer?["choices"] is [Any] ? .models([model]) : .failed("This is not the address of a model server.")
+        case 401, 403: return .failed("The server refused the key.")
+        case 503: return .failed(loading)
+        default:
+            let words = HoloClient.errorMessage(String(decoding: data, as: UTF8.self))
+            return .failed("The server answered \(code)" + (words.isEmpty ? ". Check its address." : ": \(words)"))
+        }
     }
 
     /// The model to start with: a Holo if the server has one.
