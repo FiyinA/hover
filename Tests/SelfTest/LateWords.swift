@@ -142,13 +142,24 @@ private final class AsideServer: URLProtocol {
         }
         Self.asked = true
         // From the thread it is loaded on, the only one a protocol may answer from.
-        let late = Timer(timeInterval: 0.005, repeats: true) { [weak self] timer in
-            guard let self, !self.stopped else { return timer.invalidate() }
-            guard Self.answers else { return }
-            timer.invalidate()
-            send("data: " + #"{"choices":[{"delta":{"content":"Thursday at 3 pm."},"finish_reason":"stop"}]}"# + "\n\ndata: [DONE]\n\n")
-        }
-        RunLoop.current.add(late, forMode: .common)
+        let thursday = "data: " + #"{"choices":[{"delta":{"content":"Thursday at 3 pm."},"finish_reason":"stop"}]}"# + "\n\ndata: [DONE]\n\n"
+        #if os(Windows)
+            // Calls are loaded on a queue there: no timer fires, and any thread may answer.
+            DispatchQueue.global().async { [weak self] in
+                while let self, !self.stopped {
+                    if Self.answers { return self.send(thursday) }
+                    Thread.sleep(forTimeInterval: 0.005)
+                }
+            }
+        #else
+            let late = Timer(timeInterval: 0.005, repeats: true) { [weak self] timer in
+                guard let self, !self.stopped else { return timer.invalidate() }
+                guard Self.answers else { return }
+                timer.invalidate()
+                send(thursday)
+            }
+            RunLoop.current.add(late, forMode: .common)
+        #endif
     }
     private func send(_ text: String) {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
