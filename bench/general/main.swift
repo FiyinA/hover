@@ -134,12 +134,12 @@ func checkField(_ probe: Object) throws -> Object {
         }
         if let text = input["request"] as? String {
             step = 0
-            pending = .init()
-            acted = false
-            refused = false
             conversation = UUID().uuidString
             evidence = TaskEvidence()
             correction = ""
+            pending = .init()
+            acted = false
+            refused = false
             request = text
             inFront = MapView.words(input["title"] as? String)
             let hints = Agent.hints(for: text + inFront)

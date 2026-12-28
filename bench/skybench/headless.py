@@ -48,12 +48,13 @@ KEYS = {
     "shift": "Shift",
 }
 # Headless Chrome does not draw the menu of a <select>: its options open over the page instead, whole on the screen as on a Mac.
+# A click on an option or Return picks it; the arrows only move in the menu.
 MENUS = """(() => {
-  let room = null;
-  const close = s => { if (!room) return; room.remove(); room = null; s.size = 1; s.removeAttribute('style'); };
+  let room = null, from = 0;
   const open = s => {
     if (room) return;
     const b = s.getBoundingClientRect();
+    from = scrollY;
     room = document.createElement('div');
     room.style.height = b.height + 'px';
     s.after(room);
@@ -61,17 +62,23 @@ MENUS = """(() => {
     Object.assign(s.style, { position: 'fixed', zIndex: 9999, left: b.left + 'px', width: b.width + 'px', height: 'auto' });
     s.style.top = Math.max(0, Math.min(b.top, innerHeight - s.offsetHeight - 8)) + 'px';
   };
-  for (const kind of ['focusin', 'focusout', 'change']) document.addEventListener(kind, e => {
-    const s = e.target;
-    if (s.tagName !== 'SELECT' || s.multiple) return;
-    if (kind === 'focusin') open(s); else if (kind === 'focusout') close(s); else s.blur();
+  const close = s => { if (!room) return; room.remove(); room = null; s.size = 1; s.removeAttribute('style'); scrollTo(0, from); };
+  const on = (kind, act) => document.addEventListener(kind, e => {
+    const s = e.target.closest?.('select');
+    if (s && !s.multiple) act(s, e);
   }, true);
+  on('focusin', open);
+  on('focusout', close);
+  on('click', (s, e) => { if (e.target.tagName === 'OPTION') s.blur(); });
+  on('keydown', (s, e) => { if (['Enter', 'Escape'].includes(e.key)) s.blur(); });
 })()"""
 # What the app reads of the field in focus, through macOS.
 FIELD = """() => { const e = document.activeElement, kind = e?.type;
   const text = e?.tagName === 'TEXTAREA' || (e?.tagName === 'INPUT' && ['text', 'search', 'email', 'tel', 'url', 'number'].includes(kind));
+  const label = e?.labels?.[0]?.cloneNode(true);
+  label?.querySelector('input, textarea')?.remove();  // the name of the field, not its text
   return { text, kind, one: e?.tagName === 'INPUT', protected: kind === 'password' || !!e?.disabled || !!e?.readOnly, value: e?.value ?? '',
-    label: e?.labels?.[0]?.textContent?.trim() || e?.getAttribute?.('aria-label') || e?.placeholder || '' }; }"""
+    label: label?.textContent?.trim() || e?.getAttribute?.('aria-label') || e?.placeholder || '' }; }"""
 
 
 class Hover:
