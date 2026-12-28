@@ -183,6 +183,20 @@ import Foundation
     if case .answered("Page 6.") = resumed {} else { check(false, "a reply cut by a rate limit is not taken as the report: \(resumed)") }
     check(asked.count == 2 && ran.isEmpty, "each reply is judged once, and nothing touches the screen")
 
+    // A response that runs out of tokens inside a call: the call's start is not the call.
+    agent.pictures = { frame }
+    let half = HoloClient.Event.toolCall(HoloClient.ToolCall(id: "h", name: "answer", arguments: #"{"content": "Dear team, the first"#))
+    let whole = await ask("What does the seventh page say, word for word?", [[half], [answer("Page 7.")]])
+    if case .answered("Page 7.") = whole {} else { check(false, "the start of an answer is not the answer: \(whole)") }
+    check(asked.count == 2 && String(describing: asked.last?.suffix(2)).contains("cut before its end"), "Holo is told that it was cut")
+    let resent = (asked.last ?? []).flatMap {
+        ($0.json["tool_calls"] as? [[String: Any]] ?? []).compactMap { ($0["function"] as? [String: Any])?["arguments"] as? String }
+    }
+    check(!resent.isEmpty && resent.allSatisfy(HoloStreamParser.isCompleteObject), "every past call is sent as whole JSON: \(resent)")
+    let never = await ask("What does the eighth page say, word for word?", [[half], [half], [half], [half], [answer("Page 8.")]])
+    if case .failed(let why) = never, why.contains("too long") {} else { check(false, "cut again and again: Hover says so: \(never)") }
+    agent.pictures = nil
+
     // From a real run: the second request, on the home page again, was answered with what the first one had found.
     let click = HoloClient.Event.toolCall(HoloClient.ToolCall(id: "c", name: "click", arguments: #"{"element": "Photo", "x": 400, "y": 500}"#))
     _ = await ask("Find a photo of Saturn taken by Cassini, open it, and tell me what it shows.", [[click, answer("Saturn and its rings.")]])

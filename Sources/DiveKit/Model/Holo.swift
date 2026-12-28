@@ -147,6 +147,9 @@ public final class HoloClient: @unchecked Sendable {
         public var args: [String: Any] {
             (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
         }
+
+        /// False when the response ended inside the call (its token limit): what is there is only the start of it.
+        var isWhole: Bool { HoloStreamParser.isCompleteObject(arguments) }
     }
 
     public struct Usage: Sendable, Equatable {

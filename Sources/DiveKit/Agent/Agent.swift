@@ -1651,6 +1651,8 @@ import ImageIO
         var maxSteps: Int
         var thinking: ThinkingDecision
         var stuckSteps = 0
+        /// Calls that ended before their end.
+        var cuts = 0
         /// The last thing that was watched for, whether it happened, and the window it was in.
         var watched: (watch: Watch, met: Bool, window: WatchedWindow?, step: Int)?
         /// The screen changed by itself while Holo was looking at it (`movesOn`).
@@ -1902,6 +1904,7 @@ import ImageIO
             var options = run.thinking.options(model: activeModel)
             // A comparison of many facts is long to think through, and thinking cut short is lost.
             if takesNotes, options.thinking { options.maxTokens = 8192 }
+            if run.cuts > 0 { options.maxTokens = max(options.maxTokens, 4096) }
             options.letFinish = true
             options.tag = run.gate == nil ? "step" : "spec"
             let t0 = ProcessInfo.processInfo.systemUptime
@@ -2681,9 +2684,20 @@ import ImageIO
     }
 
     /// One tool call of a response, as it arrives: held back with a result for Holo, or run.
+    /// The response ran out of tokens inside this call: half an answer is not the answer, and half a text is not written.
+    private func cut(_ call: HoloClient.ToolCall, _ run: inout TaskRun, _ turn: inout StepTurn) -> CallResult {
+        log?.event("cutCall", metrics: .init(step: run.step), debug: ["tool": call.name, "arguments": call.arguments])
+        run.cuts += 1
+        guard run.cuts < 4 else { return .end(.failed("Holo’s answer was too long, and was cut each time. Ask for a part of it.")) }
+        turn.outputs.append("✗ Not done: this call was too long and was cut before its end. Make it again, shorter, or do it in several parts.")
+        turn.failed = true
+        return .next
+    }
+
     private func dispatch(_ call: HoloClient.ToolCall, _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         let frame = c.frame
         if !steering.isEmpty { turn.outputs.append("Not done: the user just spoke. Read their words first."); return .next }
+        guard call.isWhole else { return cut(call, &run, &turn) }
         if call.name != "answer", pausedSinceLook(&turn) { return .next }
         let conditional = OutcomeVerifier.checksCondition(run.request + steerLog, run.reading)
         if turn.touched && (conditional || call.name == "answer") {
