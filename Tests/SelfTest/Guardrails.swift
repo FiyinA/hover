@@ -122,6 +122,19 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     check(ActionGate.keys(["press tab", "press space"], in: chat, mail: false, breaksLines: false) != .free, "after tab, space may press a button")
     check(ActionGate.keys(["press space"], in: .unknown, mail: false, breaksLines: false) == .free, "elsewhere it scrolls or plays")
     check(ActionGate.key("press shift+return", in: focus(.button, "Send"), mail: false) != .free, "shift-return presses a button too")
+    check(ActionGate.key("press shift+return", in: shell, mail: false) != .free, "and runs a command")
+    check(ActionGate.keys(["press tab", "press shift+return"], in: chat, mail: false, breaksLines: false) != .free, "or whatever a tab went to")
+    check(ActionGate.keys(["press ctrl+tab", "press space"], in: .unknown, mail: false, breaksLines: false) == .free, "in another tab, space plays")
+    if case .unsure(let command) = ActionGate.keys(
+        ["type rm -rf bui", "press tab", "press return"], in: focus(.terminal, oneLine: false), mail: false, breaksLines: true)
+    {
+        check(command.contains("rm -rf bui"), "a completed command is still that command: \(command)")
+    } else {
+        check(false, "a completed command is judged")
+    }
+    var long = shell
+    long.line = "~ % rm -rf photos; echo " + String(repeating: "x", count: 900)
+    check(long.described.contains("rm -rf photos") && long.described.count < 500, "a long command shows its beginning: \(long.described.count)")
 
     typealias F = ActionGate.Focus
     func kind(_ role: String, _ names: [String], window: String = "Page", app: String? = "com.apple.Safari", page: Bool = true) -> F.Kind {
@@ -138,6 +151,7 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     ] {
         check(kind("AXTextField", [name]) == .line, "return is judged in “\(name)” of a page")
     }
+    check(kind("AXTextField", ["Email address"], app: "com.example.app", page: false) == .line, "and in an app")
     check(
         kind("AXTextField", ["Address and search bar"]) == .search && kind("AXTextField", ["Address"], app: "com.example.app", page: false) == .search,
         "not in an address bar")

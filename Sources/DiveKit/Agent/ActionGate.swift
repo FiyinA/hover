@@ -159,7 +159,10 @@ public enum ActionGate {
             let name = label.isEmpty ? "" : " “\(label.prefix(80))”"
             switch kind {
             case .button: return ", which presses the button\(name)"
-            case .terminal: return ", in a terminal where the last line is “\(line.suffix(160))”"
+            case .terminal:
+                // A long command shows its beginning too: that is where it says what it does.
+                let shown = line.count > 400 ? line.prefix(200) + " […] " + line.suffix(200) : line[...]
+                return ", in a terminal where the last line is “\(shown)”"
             case .search, .line, .text, .chat: return ", with the field\(name) focused"
             case .unknown: return ""
             }
@@ -196,7 +199,7 @@ public enum ActionGate {
         let unsure = Reading.unsure(action: action + focus.described)
         let writes = [.search, .line, .text, .chat].contains(focus.kind)
         switch last {
-        case "return" where held.isEmpty || held == ["shift"] && (focus.kind == .button || focus.oneLine):
+        case "return" where held.isEmpty || held == ["shift"] && ([.button, .terminal].contains(focus.kind) || focus.oneLine || focus.moved):
             switch focus.kind {
             case .search, .text: return .free
             case .chat: return .asks(.send)
@@ -239,7 +242,11 @@ public enum ActionGate {
                     all = all.and(key("press return", in: focus, mail: mail))
                 case .press(let keys, _):
                     all = all.and(key(line, in: focus, mail: mail))
-                    if keys.last?.lowercased() == "tab" { focus = Focus(inDialog: focus.inDialog, moved: true) }
+                    // In a terminal, tab completes the command. With ⌃ or ⌘ it goes to another tab or app, where space plays or scrolls.
+                    let held = Set(keys.dropLast().map { $0.lowercased() })
+                    if keys.last?.lowercased() == "tab", focus.kind != .terminal || !held.isEmpty {
+                        focus = Focus(inDialog: focus.inDialog, moved: held.isSubset(of: ["shift"]))
+                    }
                 default: continue
                 }
                 if case .asks = all { return all }
@@ -383,9 +390,11 @@ extension ActionGate.Focus {
     private static let searches =
         #"\b(?:search|find|filter|spotlight|omnibox|go to|recherche[rz]?|rechercher|trouver|filtre[rz]?|chercher|buscar?|busqueda|filtrar"#
         + #"|pesquisar?|procurar|cerca|ricerca|filtra|suche[n]?|suchen|filtern|zoek(?:en)?|szukaj|wyszukaj|sok|sog|soge"#
-        + #"|(?:address|url|location) bar|barre d.adresses?|barra de direcciones|barra degli indirizzi|adress(?:leiste|zeile))\b|検索|검색|بحث|खोज"#
-    /// In a page, an address is somebody's: return shares, invites or subscribes.
+        + #"|(?:address|url|location) bar|barre d.adresses?|barra de direcciones|barra de enderecos?|barra degli indirizzi|adress(?:leiste|zeile)"#
+        + #"|adresbalk|pasek adresu|adressfalt|adressefelt(?:et)?)\b|検索|검색|بحث|खोज"#
+    /// In a page, an address is somebody's: return shares, invites or subscribes. So is an email address anywhere.
     private static let addresses = #"\b(?:address|url|adresse|direccion|endereco|indirizzo|adres)\b"#
+    private static let mails = #"\b(?:e ?-?mails?|mails?|courriel|correo|wallet)\b"#
     private static let messages =
         #"\b(?:messages?|chat|reply|replies|comments?|tweet|sms|write to|repondre|reponse|commentaires?|ecrire a|discussion|mensajes?|responder|comentarios?"#
         + #"|mensagem|mensagens|comentario|messaggi[oo]?|rispondi|commento|commenti|nachricht(?:en)?|antwort(?:en)?|kommentar[e]?|bericht(?:en)?|reactie|wiadomosc"#
@@ -405,7 +414,7 @@ extension ActionGate.Focus {
             if app == "com.apple.finder", !has(name, #"\b(?:search|recherche[rz]?)\b"#) { return .line }
         #endif
         if role == "AXSearchField" || subrole == "AXSearchField" || browser && !page { return .search }
-        if has(name, searches) || !page && has(name, addresses), !has(name, messages) { return .search }
+        if has(name, searches) || !page && has(name, addresses) && !has(name, mails), !has(name, messages) { return .search }
         let assistant = has(ActionGate.fold(window) + " | " + name, assistants)
         if !assistant, LineBreak.kind(app: app, window: window, field: names) == .soft,
             has(name, messages) || app.map({ id in chats.contains(where: id.hasPrefix) }) == true
