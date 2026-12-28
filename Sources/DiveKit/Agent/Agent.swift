@@ -3189,7 +3189,9 @@ import ImageIO
             guard HiddenWindows.front == nil, observationPID == pid else { return .refused("Another window came to the front: nothing was read.") }
             if name == "read_tables" {
                 guard let tables, !tables.cut else { return .refused("The page cannot be read, or is too long.") }
-                return .value(tables.tables.map { ["header": $0.header, "rows": $0.rows] as [String: Any] })
+                let sound = tables.tables.filter { !$0.shifted }
+                guard !sound.isEmpty || tables.tables.isEmpty else { return .refused(PageTable.merged) }
+                return .value(sound.map { ["header": $0.header, "rows": $0.rows] as [String: Any] })
             }
             guard let page else { return .refused("The page cannot be read. If it is still loading, wait.") }
             let query = args["query"] as? String ?? ""

@@ -9,6 +9,14 @@ struct PageTable: Equatable, Sendable {
         var cells: [String]
         var top: Double = 0
         var bottom: Double = 0
+        /// Each cell is under its own column, whatever cells the row lacks.
+        var placed = false
+    }
+    /// One cell, and the columns and rows it covers in the table. Nil when the browser does not say.
+    struct Cell: Equatable, Sendable {
+        var text: String
+        var columns: Range<Int>?
+        var rows: Range<Int>?
     }
     /// A list beside a table: some pages keep the row names (hours, dates) out of the table itself.
     struct Label: Equatable, Sendable {
@@ -19,6 +27,8 @@ struct PageTable: Equatable, Sendable {
 
     var header: [String]
     var rows: [[String]]
+    /// Some rows are not as wide as the header, and nothing says which cells they lack.
+    var shifted = false
 
     /// The table as tab-separated lines.
     var text: String { ([header] + rows).map { $0.map(Self.cell).joined(separator: "\t") }.joined(separator: "\n") }
@@ -70,6 +80,30 @@ struct PageTable: Equatable, Sendable {
 
     // MARK: from rows to tables
 
+    /// Puts each cell under its own column. A row beside a cell merged over several rows has one cell less: in their order, its values
+    /// would come under the wrong headers. The merged text is said again in each row, which can then be read alone, but only in the
+    /// first of the columns it covers. Without the columns of all its cells, a row stays in their order.
+    static func lay(_ lines: [[Cell]]) -> [Row] {
+        var above: [Int: (text: String, end: Int)] = [:], at = -1
+        return lines.map { line in
+            let next = line.compactMap { $0.rows?.lowerBound }.max() ?? at + 1
+            if next <= at { above = [:] }  // the rows of another part of the table, counted from its own top
+            at = next
+            let columns = line.compactMap(\.columns), width = columns.map(\.upperBound).max() ?? 0
+            guard !line.isEmpty, columns.count == line.count, width <= Spreadsheet.maxColumns,
+                Set(columns.joined()).count == columns.map(\.count).reduce(0, +)
+            else { return Row(cells: line.map(\.text)) }
+            var cells = above.filter { at < $0.value.end }.mapValues(\.text)
+            for (cell, columns) in zip(line, columns) {
+                for column in columns {
+                    cells[column] = column == columns.lowerBound ? cell.text : ""
+                    above[column] = (cells[column] ?? "", cell.rows?.upperBound ?? 0)
+                }
+            }
+            return Row(cells: (0...(cells.keys.max() ?? 0)).map { cells[$0] ?? "" }, placed: true)
+        }
+    }
+
     /// Pages also lay out several tables in one, with an empty row between them: each is a table of its own.
     static func split(_ rows: [Row], labels: [[Label]] = []) -> [PageTable] {
         var blocks: [[Row]] = [[]]
@@ -77,11 +111,14 @@ struct PageTable: Equatable, Sendable {
             if row.cells.allSatisfy(\.isEmpty) { blocks.append([]) } else { blocks[blocks.count - 1].append(row) }
         }
         return blocks.filter { $0.count > 1 }.map { block in
-            let body = Array(block.dropFirst())
-            let names = labels.first { name($0, body) }?.map(\.text)
+            // A row whose cells are placed only lacks empty ones, at its end.
+            let width = block.filter(\.placed).map(\.cells.count).max() ?? 0
+            let cells = block.map { $0.placed ? $0.cells + Array(repeating: "", count: width - $0.cells.count) : $0.cells }
+            let names = labels.first { name($0, Array(block.dropFirst())) }?.map(\.text)
             return PageTable(
-                header: (names == nil ? [] : [""]) + block[0].cells,
-                rows: body.enumerated().map { i, row in (names.map { [$0[i]] } ?? []) + row.cells })
+                header: (names == nil ? [] : [""]) + cells[0],
+                rows: cells.dropFirst().enumerated().map { i, row in (names.map { [$0[i]] } ?? []) + row },
+                shifted: cells.contains { $0.count != cells[0].count })
         }
     }
 
@@ -108,7 +145,8 @@ struct PageTable: Equatable, Sendable {
             }
             if names.first == "", !keep.contains(0) { keep.insert(0, at: 0) }
             return PageTable(
-                header: keep.map { table.header[$0] }, rows: table.rows.map { row in keep.map { $0 < row.count ? row[$0] : "" } })
+                header: keep.map { table.header[$0] }, rows: table.rows.map { row in keep.map { $0 < row.count ? row[$0] : "" } },
+                shifted: table.shifted)
         }
         return fits.max { $0.rows.count * $0.header.count < $1.rows.count * $1.header.count }
     }
@@ -151,6 +189,10 @@ struct PageTable: Equatable, Sendable {
 
     // MARK: what Holo is told
 
+    static let merged =
+        "Some rows of this table have fewer or more cells than its header, and the browser does not say which are merged: values would come under "
+        + "the wrong header. Look for another view of it, or a download."
+
     static func report(_ page: Page?, columns: [String]) -> (text: String, table: PageTable?) {
         guard let page else { return ("✗ No web page is in front, or it cannot be read.", nil) }
         let place = "Page heading: “\(page.heading)”." + (page.address.map { " Address: \($0)" } ?? "")
@@ -163,6 +205,7 @@ struct PageTable: Equatable, Sendable {
             let headers = page.tables.prefix(6).map { "[" + $0.header.map(cell).joined(separator: " | ") + "]" }.joined(separator: ", ")
             return ("✗ No table has all these columns. Headers on this page: \(headers.prefix(600)). " + place, nil)
         }
+        if table.shifted { return ("✗ " + merged + " Nothing was copied. " + place, nil) }
         let line = { (row: [String]) in String(row.map(cell).joined(separator: " | ").prefix(160)) }
         let shown = [line(table.header)] + table.rows.prefix(3).map(line) + (table.rows.count > 4 ? ["…"] : []) + table.rows.dropFirst(3).suffix(1).map(line)
         return (
@@ -203,6 +246,8 @@ struct PageTable: Equatable, Sendable {
     private struct Reader {
         struct Node {
             var role = "", value = "", name = "", frame = CGRect.null, children: [AXUIElement] = []
+            /// What a cell of a table covers.
+            var columns: Range<Int>?, rows: Range<Int>?
         }
         let deadline: TimeInterval
         var late = false
@@ -216,7 +261,10 @@ struct PageTable: Equatable, Sendable {
         mutating func node(_ e: AXUIElement) -> Node {
             guard ProcessInfo.processInfo.systemUptime < deadline else { late = true; return Node() }
             AXUIElementSetMessagingTimeout(e, 0.5)
-            let keys = [kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute]
+            let keys = [
+                kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, "AXColumnIndexRange",
+                "AXRowIndexRange",
+            ]
             var out: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(e, keys as CFArray, [], &out) == .success, let v = out as? [AnyObject], v.count == keys.count
             else { return Node() }
@@ -225,7 +273,15 @@ struct PageTable: Equatable, Sendable {
             if CFGetTypeID(v[4]) == AXValueGetTypeID() { AXValueGetValue(v[4] as! AXValue, .cgSize, &size) }
             return Node(
                 role: v[0] as? String ?? "", value: v[1] as? String ?? "", name: v[2] as? String ?? "",
-                frame: CGRect(origin: point, size: size), children: v[5] as? [AXUIElement] ?? [])
+                frame: CGRect(origin: point, size: size), children: v[5] as? [AXUIElement] ?? [], columns: Self.range(v[6]), rows: Self.range(v[7]))
+        }
+
+        private static func range(_ value: AnyObject) -> Range<Int>? {
+            var range = CFRange()
+            guard CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cfRange, &range),
+                (0..<Spreadsheet.maxRows).contains(range.location), (1...Spreadsheet.maxRows).contains(range.length)
+            else { return nil }
+            return range.location..<range.location + range.length
         }
 
         mutating func web(in window: AXUIElement) -> AXUIElement? {
@@ -269,16 +325,21 @@ struct PageTable: Equatable, Sendable {
 
         mutating func rows(of table: AXUIElement) -> ([Row], CGRect) {
             let frame = node(table).frame
-            var out: [Row] = []
+            var lines: [[Cell]] = [], places: [CGRect] = []
             for ref in AXRead.attr(table, kAXRowsAttribute) as? [AXUIElement] ?? [] {
                 let row = node(ref)
                 if late { break }
-                var cells: [String] = []
-                for cell in row.children { cells.append(text(node(cell)).trimmingCharacters(in: .whitespacesAndNewlines)) }
+                var cells: [Cell] = []
+                for ref in row.children {
+                    let cell = node(ref)
+                    cells.append(Cell(text: text(cell).trimmingCharacters(in: .whitespacesAndNewlines), columns: cell.columns, rows: cell.rows))
+                }
                 if late { break }
-                out.append(Row(cells: cells, top: row.frame.minY, bottom: row.frame.maxY))
+                lines.append(cells)
+                places.append(row.frame)
             }
-            return (out, frame)
+            let rows = zip(PageTable.lay(lines), places).map { Row(cells: $0.cells, top: $1.minY, bottom: $1.maxY, placed: $0.placed) }
+            return (rows, frame)
         }
 
         /// The lists right against a table, left or right of it.
