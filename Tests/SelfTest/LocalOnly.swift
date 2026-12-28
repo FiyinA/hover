@@ -1,6 +1,27 @@
 import Foundation
 @testable import DiveKit
 
+/// A model on a laptop takes longer than H's servers to judge a click, to check a result and to read the request. Hover waits for it, as it does
+/// for a decision: without a verdict it would ask about every click, and end every task that has a condition.
+@MainActor private func slowServerChecks(waits: Bool) async {
+    defer {
+        SimulatedServer.slowCall = nil
+        _ = SimulatedServer.asked()
+    }
+    let client = HoloClient(apiKey: "hk-test", protocols: [SimulatedServer.self])
+    let pool = ModelPool(["my-model"], limit: 10), late = 0.4, limit = 0.1, place = waits ? "one's own server" : "H"
+    SimulatedServer.slowCall = (late, "assess", #"{"evidence":"The box is ticked.","verdict":"supported"}"#)
+    let condition = OutcomeVerifier.Check(kind: .condition, request: "Tick it if it is empty", claim: "click", current: Data([1]))
+    let verdict = try? await condition.evaluate(client: client, model: "my-model", timeout: limit).verdict
+    check(verdict == (waits ? .supported : .unavailable), "a slow check on \(place): \(String(describing: verdict))")
+    SimulatedServer.slowCall = (late, "verdict", #"{"effect":"none"}"#)
+    let effect = try? await RiskJudge.judge(client: client, model: "my-model", request: "Open it", action: "click", crop: Data([1]), timeout: limit).effect
+    check(effect == (waits ? ActionGate.Effect.none : nil), "a slow judge on \(place): \(String(describing: effect))")
+    SimulatedServer.slowCall = (late, "reading", #"{"traits":["answer"]}"#)
+    let reading = try? await RequestReading.read("What time is it?", client: client, pool: pool, timeout: limit)
+    check(reading == (waits ? RequestReading(traits: [.answer]) : nil), "a slow reading on \(place): \(String(describing: reading))")
+}
+
 /// The user's own server: Hover never calls H, and with a server on this Mac nothing Hover sends leaves it.
 @MainActor func localOnlyChecks() async {
     for (typed, expected) in [
@@ -21,6 +42,7 @@ import Foundation
     everyConnectionAsks()
 
     guard !HoloClient.isSelfHosted else { return }
+    await slowServerChecks(waits: false)
     check(!LocalOnly.on && LocalOnly.allows(URL(string: HoloClient.defaultBaseURL)), "with H, everything works as before")
     let saved = (Preferences.model, Preferences.speechEngine)
     URLProtocol.registerClass(SimulatedServer.self)  // for the calls of the shared session
@@ -68,6 +90,7 @@ import Foundation
     }
 
     OwnServer.use(URL(string: "http://127.0.0.1:8000/v1")!, key: "", model: "my-model")
+    await slowServerChecks(waits: true)
     check(LocalOnly.on && !LocalOnly.allows(URL(string: "https://api.elevenlabs.io")) && !LocalOnly.allows(nil), "a server on this Mac closes the rest")
     _ = SimulatedServer.asked()
     for item in Vault.items { if case .unreachable = await Vault.check(item.id, value: "k") {} else { check(false, "\(item.title) is not asked") } }

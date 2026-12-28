@@ -67,6 +67,11 @@ public final class HoloClient: @unchecked Sendable {
     /// Seconds without a byte before a call to the user's own server is given up.
     static let ownServerPatience: TimeInterval = 300
 
+    /// How long a question asked beside a decision may take: the judge, a check of the result, the reading of the request. A model on a
+    /// laptop needs as long for it as for a decision. Given up on after `seconds`, it would leave every check without a verdict, and
+    /// the server would still work on it.
+    static func patience(_ seconds: TimeInterval) -> TimeInterval { isSelfHosted ? ownServerPatience : seconds }
+
     public struct Options: Sendable {
         public var model = "holo4-35b-a3b"
         public var thinking = false
