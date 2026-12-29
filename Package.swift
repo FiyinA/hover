@@ -97,7 +97,10 @@ let package = Package(
             .target(name: "Carbon", path: "Sources/Windows/Carbon"),
             .target(
                 name: "CHoverWin", path: "Sources/Linux/CHover",
-                cxxSettings: [.headerSearchPath("../../Windows/CHoverWin/include"), .unsafeFlags(ask("CFLAGS"))],
+                // What is static stays until the end: a thread still at work when the app quits would read it after it is destroyed.
+                cxxSettings: [
+                    .headerSearchPath("../../Windows/CHoverWin/include"), .unsafeFlags(ask("CFLAGS") + ["-fno-c++-static-destructors"]),
+                ],
                 linkerSettings: [.unsafeFlags(ask("LIBS")), .linkedLibrary("cld2"), .linkedLibrary("dl")]),
             .target(name: "WinSDK", dependencies: ["CHoverWin"], path: "Sources/Linux/WinSDK", swiftSettings: v5),
             .target(
