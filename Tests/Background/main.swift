@@ -82,11 +82,11 @@ func bare(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScal
             sh("osascript -e 'tell application \"System Events\" to set frontmost of (first process whose unix id is \(pid)) to true'")
             await pause(0.3)
         }
+        // In front, it does not have the keyboard yet: a letter typed at once is lost.
+        _ = await until(3) { state["key"] as? Bool == true }
     }
-    private var text: String {
-        let state = (try? JSONSerialization.jsonObject(with: Data(contentsOf: status))) as? [String: Any]
-        return (state?["check"] as? [String: Any])?["text"] as? String ?? ""
-    }
+    private var state: [String: Any] { ((try? JSONSerialization.jsonObject(with: Data(contentsOf: status))) as? [String: Any]) ?? [:] }
+    private var text: String { (state["check"] as? [String: Any])?["text"] as? String ?? "" }
     func type() {
         typed = ""
         before = text
