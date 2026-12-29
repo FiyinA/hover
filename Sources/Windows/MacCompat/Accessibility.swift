@@ -150,7 +150,8 @@ struct ElementInfo {
         case 50013: return "AXRadioButton"
         case 50014: return "AXScrollBar"
         case 50015: return "AXSlider"
-        case 50016: return "AXIncrementor"
+        // A number to type ("<input type=number>", the box of a dialog) is a field with arrows. The parts of a date hold no text.
+        case 50016: return has(HV_TEXT) && has(HV_VALUE) && !has(HV_VALUE_READONLY) ? "AXTextField" : "AXIncrementor"
         case 50017: return "AXGroup"
         case 50018: return "AXTabGroup"
         case 50019: return "AXRadioButton"  // as on the Mac, with the AXTabButton subrole
@@ -298,7 +299,7 @@ private func value(_ element: AXUIElement, _ e: OpaquePointer, _ i: ElementInfo,
             guard status == HV_OK else { throw AXFailure(AXError(status, none: .noValue)) }
             return NSNumber(value: state)
         }
-        if i.has(HV_RANGE) {
+        if i.has(HV_RANGE), i.role != "AXTextField" {  // a number box: what is typed in it, which can be half a number
             var now = 0.0, low = 0.0, high = 0.0
             let status = hv_ax_range(e, &now, &low, &high)
             guard status == HV_OK else { throw AXFailure(AXError(status, none: .noValue)) }
