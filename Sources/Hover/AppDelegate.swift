@@ -303,6 +303,7 @@ import DiveKit
     private static let pausedHint = "goes on when you let go · Esc twice stops"
     private func pause(_ on: Bool) {
         paused = on
+        if on { companion.userMoved() }  // a click, a key or the wheel: the pointer is theirs too
         guard agent.busy, !question, orb.state != .asking else { return }
         record { $0.now = on ? "Paused" : live ? workText ?? "Working" : "Working" }  // the list under the orb says the same
         hover(is: on ? .paused : .working)
