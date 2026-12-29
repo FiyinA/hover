@@ -95,24 +95,27 @@ import Foundation
 @MainActor func savedFileChecks() throws {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("hover-saved-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: home) }
-    try FileManager.default.createDirectory(at: home.appendingPathComponent("Documents"), withIntermediateDirectories: true)
-    let began = Date(timeIntervalSinceNow: -5), file = home.appendingPathComponent("Documents/Lava.kml")
+    // Named by the system: "Documents" on one computer, something else on another.
+    let folder = home.appendingPathComponent("Mes documents"), folders = [folder, home]
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let began = Date(timeIntervalSinceNow: -5), file = folder.appendingPathComponent("Lava.kml")
+    func read(_ claim: String, since start: Date? = nil) -> String { SavedFiles.readings(claim, since: start ?? began, in: folders).joined(separator: "\n") }
     check(
         SavedFiles.names(in: "Saved as **Lava.kml** in Documents: 7.24 km², see example.com/map. Done.") == [["Lava.kml"]],
         "the file named in a report, not its figures or its links")
     check(SavedFiles.names(in: "Saved as \"Lava field.kml\".") == [["Lava field.kml", "field.kml"]], "a name can have spaces")
     let claim = "Saved as **Lava.kml** in Documents."
-    check(SavedFiles.readings(claim, since: began, home: home).isEmpty, "a file that is not there is no proof")
-    let bare = home.appendingPathComponent("Documents/Lava")
+    check(read(claim).isEmpty, "a file that is not there is no proof")
+    let bare = folder.appendingPathComponent("Lava")
     try Data("<kml/>".utf8).write(to: bare)
-    check(SavedFiles.readings(claim, since: began, home: home).first?.contains("without its extension") == true, "a name that lost its extension is said")
+    check(read(claim).contains("without its extension"), "a name that lost its extension is said")
     try FileManager.default.removeItem(at: bare)
+    try Data().write(to: file)
+    check(read(claim).isEmpty, "nor is an empty one, which a download leaves until it ends")
     try Data("<kml/>".utf8).write(to: file)
-    check(SavedFiles.readings(claim, since: began, home: home).first?.contains("in the folder Documents") == true, "the final check reads that it is there")
-    try Data("<kml/>".utf8).write(to: home.appendingPathComponent("Documents/Lava field 2021.kml"))
-    check(
-        SavedFiles.readings("I saved it as Lava field 2021.kml in Documents.", since: began, home: home).first?.hasPrefix("The file Lava field 2021.kml is")
-            == true,
-        "a name with spaces is found on the disk")
-    check(SavedFiles.readings(claim, since: Date(timeIntervalSinceNow: 60), home: home).isEmpty, "one from before the task proves nothing")
+    check(read(claim).contains("in the folder Mes documents"), "the final check reads that it is there")
+    check(read(claim, since: Date(timeIntervalSinceNow: 60)).isEmpty, "one from before the task proves nothing")
+    try Data("<kml/>".utf8).write(to: folder.appendingPathComponent("Lava field 2021.kml"))
+    check(read("I saved it as Lava field 2021.kml in Documents.").hasPrefix("The file Lava field 2021.kml is"), "a name with spaces is found on the disk")
+    check(SavedFiles.usual.count == 4 && SavedFiles.usual.allSatisfy(\.isFileURL), "the system says where people save")
 }

@@ -22,9 +22,11 @@ enum SavedFiles {
         return found
     }
 
-    /// One line for each of them saved since the task began, where people save.
-    static func readings(_ text: String, since start: Date, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String] {
-        let folders = ["Documents", "Downloads", "Desktop", ""].map { (place: $0.isEmpty ? "Home" : $0, path: home.appendingPathComponent($0)) }
+    /// Where people save. The system says it: the folders have names of their own on a Linux in French, and OneDrive moves them on Windows.
+    static var usual: [URL] { [.documentsDirectory, .downloadsDirectory, .desktopDirectory, FileManager.default.homeDirectoryForCurrentUser] }
+
+    /// One line for each of them saved since the task began, in one of the `folders`.
+    static func readings(_ text: String, since start: Date, in folders: [URL] = usual) -> [String] {
         var lines: [String] = []
         for names in names(in: text).prefix(5) {
             if let (name, place, size) = first(names, in: folders, since: start) {
@@ -37,18 +39,21 @@ enum SavedFiles {
         return lines.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
-    private static func first(_ names: [String], in folders: [(place: String, path: URL)], since start: Date) -> (String, String, Int)? {
+    private static func first(_ names: [String], in folders: [URL], since start: Date) -> (String, String, Int)? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
         for name in names {
             for folder in folders {
-                if let size = size(folder.path.appendingPathComponent(name), since: start) { return (name, folder.place, size) }
+                guard let size = size(folder.appendingPathComponent(name), since: start) else { continue }
+                return (name, folder.standardizedFileURL.path == home ? "Home" : folder.lastPathComponent, size)
             }
         }
         return nil
     }
 
+    /// Not `attributesOfItem`: it also reads the extended attributes, for which macOS can ask the user to let Hover into the folder.
     private static func size(_ file: URL, since start: Date) -> Int? {
-        guard let found = try? FileManager.default.attributesOfItem(atPath: file.path), found[.type] as? FileAttributeType == .typeRegular,
-            let size = (found[.size] as? NSNumber)?.intValue, size > 0, let saved = found[.modificationDate] as? Date, saved >= start
+        guard let found = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]), found.isRegularFile == true,
+            let size = found.fileSize, size > 0, let saved = found.contentModificationDate, saved >= start
         else { return nil }
         return size
     }
