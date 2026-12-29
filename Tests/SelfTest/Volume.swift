@@ -98,8 +98,9 @@ import Foundation
     try FileManager.default.createDirectory(at: home.appendingPathComponent("Documents"), withIntermediateDirectories: true)
     let began = Date(timeIntervalSinceNow: -5), file = home.appendingPathComponent("Documents/Lava.kml")
     check(
-        SavedFiles.names(in: "Saved as **Lava.kml** in Documents: 7.24 km², see example.com/map. Done.") == ["Lava.kml"],
+        SavedFiles.names(in: "Saved as **Lava.kml** in Documents: 7.24 km², see example.com/map. Done.") == [["Lava.kml"]],
         "the file named in a report, not its figures or its links")
+    check(SavedFiles.names(in: "Saved as \"Lava field.kml\".") == [["Lava field.kml", "field.kml"]], "a name can have spaces")
     let claim = "Saved as **Lava.kml** in Documents."
     check(SavedFiles.readings(claim, since: began, home: home).isEmpty, "a file that is not there is no proof")
     let bare = home.appendingPathComponent("Documents/Lava")
@@ -108,5 +109,10 @@ import Foundation
     try FileManager.default.removeItem(at: bare)
     try Data("<kml/>".utf8).write(to: file)
     check(SavedFiles.readings(claim, since: began, home: home).first?.contains("in the folder Documents") == true, "the final check reads that it is there")
+    try Data("<kml/>".utf8).write(to: home.appendingPathComponent("Documents/Lava field 2021.kml"))
+    check(
+        SavedFiles.readings("I saved it as Lava field 2021.kml in Documents.", since: began, home: home).first?.hasPrefix("The file Lava field 2021.kml is")
+            == true,
+        "a name with spaces is found on the disk")
     check(SavedFiles.readings(claim, since: Date(timeIntervalSinceNow: 60), home: home).isEmpty, "one from before the task proves nothing")
 }
