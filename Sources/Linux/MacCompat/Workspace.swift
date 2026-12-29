@@ -146,6 +146,9 @@ public final class NSRunningApplication: Equatable, @unchecked Sendable {
     public var bundleURL: URL? { executableURL }
     public var isTerminated: Bool { RunningPrograms.started(processIdentifier) != started }
     public var isActive: Bool { NSWorkspace.frontPID() == processIdentifier }
+    public var isFinishedLaunching: Bool { !isTerminated }
+    /// Nothing hides a program on Linux.
+    @discardableResult public func unhide() -> Bool { !isTerminated }
     /// Every window minimized or none at all.
     public var isHidden: Bool { windows(DesktopWindow.onScreen()).isEmpty }
     private func windows(_ all: [HWND]) -> [HWND] {
@@ -188,6 +191,8 @@ public final class NSWorkspace: @unchecked Sendable {
 
     public final class OpenConfiguration: @unchecked Sendable {
         public var activates = true
+        /// For the shared code: Linux starts no program hidden.
+        public var hides = false
         public var arguments: [String] = []
         public init() {}
     }
