@@ -62,6 +62,7 @@ public enum DesktopWindow {
     }
     public static func owner(_ hwnd: HWND) -> pid_t { info(hwnd)?.pid ?? 0 }
     static func isDesktop(_ hwnd: HWND) -> Bool { info(hwnd)?.desktop ?? false }
+    public static func isDialog(_ id: CGWindowID) -> Bool { handle(id).flatMap(info)?.dialog ?? false }
     /// 0 for an ordinary window, more for what floats above them: a menu, a tooltip, a panel.
     static func layer(_ hwnd: HWND) -> Int { Int(info(hwnd)?.layer ?? 0) }
     /// Whether nothing shows through it in a picture of the desktop. Only what is sure counts.

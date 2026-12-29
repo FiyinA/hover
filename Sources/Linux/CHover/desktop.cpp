@@ -147,6 +147,7 @@ static bool describe(Display *d, Window root, Window w, Window top, bool client,
   auto is = [&](const char *n) { return net == atom(d, n); };
   auto has = [&](const char *n) { return std::find(states.begin(), states.end(), (long)atom(d, n)) != states.end(); };
   o.desktop = is("_NET_WM_WINDOW_TYPE_DESKTOP");
+  o.dialog = is("_NET_WM_WINDOW_TYPE_DIALOG") && !longs(d, w, "WM_TRANSIENT_FOR", XA_WINDOW).empty();
   if (is("_NET_WM_WINDOW_TYPE_DOCK")) o.layer = 20;
   else if (is("_NET_WM_WINDOW_TYPE_NOTIFICATION")) o.layer = 25;
   else if (!client || a.override_redirect || is("_NET_WM_WINDOW_TYPE_MENU") || is("_NET_WM_WINDOW_TYPE_POPUP_MENU") ||

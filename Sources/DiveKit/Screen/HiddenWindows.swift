@@ -42,12 +42,21 @@ enum HiddenWindows {
         for (pid, mine) in windows {
             let read = verdicts(pid, engines[pid] ?? .other, among: Set(mine.map(\.id)))
             // One large enough to hold a page that Accessibility does not list has just opened: not known yet.
-            let all = mine.map { ($0.id, read?[$0.id] ?? (read == nil || $0.page ? .hidden : .part)) }
+            let all = mine.map { ($0.id, read?[$0.id] ?? (read == nil || $0.page && !isDialog($0.id) ? .hidden : .part)) }
             guard all.contains(where: { $0.1 == .hidden }) else { continue }
             // A menu or a bubble may belong to the hidden window.
             for (id, verdict) in all where verdict != .visible { look.hidden[id] = pid }
         }
         return look
+    }
+
+    /// The dialog that opens or saves a file is as large as a page and, on Linux, never in the tree of the browser: it shows no page.
+    private static func isDialog(_ id: CGWindowID) -> Bool {
+        #if os(Linux)
+            return DesktopWindow.isDialog(id)
+        #else
+            return false
+        #endif
     }
 
     /// What is in front, when Holo may not see it: a hidden app, or a hidden window of a browser.

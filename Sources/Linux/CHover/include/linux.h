@@ -29,6 +29,8 @@ typedef struct {
   int32_t layer;
   double alpha;
   bool minimized, desktop;
+  /// A dialog another window opened, such as the one that saves a file.
+  bool dialog;
   /// Nothing shows through it.
   bool solid;
   /// Clicks go to what is under it.
