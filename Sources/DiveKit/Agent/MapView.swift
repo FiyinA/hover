@@ -80,7 +80,8 @@ enum MapView {
         then press Done. The map is only in this tab until you press Save as at the top: keep .kml at the end of the file's name. \
         The title at the top left stays Untitled KML file, also once saved under another name: leave it. \
         A shape that went wrong: close its panel with the cross before it is saved, and start again. \
-        Once something is drawn, never go to an address in this tab, which would lose it: move with the search field and the page's own buttons.
+        Once something is drawn, never go to an address in this tab, which would lose it: move with the search field and the page's own buttons. \
+        To see it from the side, press the 3D button at the bottom right once: the view tilts and turns around it by itself.
         """
     private static let past = """
         How a place looked before, on Google Earth: press the clock with an arrow around it in the toolbar. A bar with a line of years opens over the map: \
