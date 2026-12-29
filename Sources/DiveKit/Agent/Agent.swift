@@ -1769,6 +1769,7 @@ import ImageIO
         var progress = TaskEvidence()
         /// What the Mac reported that no screenshot shows, for the checks.
         var readings: [String] = []
+        let began = Date()
         var notebook = Notebook()
         /// Holo was asked to read its comparison over.
         var reviewed = false
@@ -2727,7 +2728,7 @@ import ImageIO
             OutcomeVerifier.checksReport(needsProof: needsProof, changed: run.changed, wantsText: replyPolicy.wantsText && !gathered, reasoning: reasons)
         else { return .accepted }
         let request = run.request, gen = run.gen, step = run.step, previous = before ?? run.beforeAction
-        let readings = run.readings + run.notebook.evidence
+        let readings = run.readings + run.notebook.evidence + SavedFiles.readings(claim, since: run.began)
         func check(_ frame: Frame, look: Int) async -> OutcomeVerifier.Assessment {
             await verify(
                 .result, request: request, claim: claim, frame: frame, previous: previous, readings: readings, gen: gen,
