@@ -215,21 +215,24 @@ import WinSDK
     // MARK: drawing
 
     private var dirty = true, faceShown = false
-    /// An animation of its own runs: it is drawn at each frame.
+    /// An animation of its own runs. Drawn 30 times a second: here the processor draws, not the graphics card.
     public func keepsMoving() { moving = true }
-    private var moving = false
+    private var moving = false, drawn = 0.0
+    private var minimized = false
     func changed() {
-        dirty = true
+        (dirty, moving) = (true, false)
         if isVisible { Heart.shared.wake() }
     }
-    var wantsDrawing: Bool { isVisible && dirty }
+    var wantsDrawing: Bool { isVisible && dirty && !minimized }
 
     /// Now, without waiting for the next frame.
     public func displayIfNeeded() { render() }
     func render() {
         guard wantsDrawing, let stage, face != 0, let content = contentView, let screen else { return }
-        dirty = false
-        moving = false
+        let now = ProcessInfo.processInfo.systemUptime
+        // A little early rather than a whole frame late.
+        if moving, now - drawn < 1.0 / 30 - 0.004 { return }
+        (dirty, moving, drawn) = (false, false, now)
         let k = screen.backingScaleFactor, whole = screen.pixels(frame)
         let base = CGAffineTransform(a: k, b: 0, c: 0, d: -k, tx: 0, ty: frame.height * k)
         let size = CGRect(x: 0, y: 0, width: frame.width * k, height: frame.height * k)
@@ -388,6 +391,9 @@ import WinSDK
         case 9: if isTitled { close(); onClose?() }
         case 10: moved(to: CGPoint(x: Int(e.x), y: Int(e.y)))
         case 11: if pressed == nil { contentView?.mouseExited() }
+        case 16:
+            minimized = e.button == 1
+            if !minimized { changed() }
         default: break
         }
     }
