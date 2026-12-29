@@ -5843,6 +5843,7 @@ import ImageIO
         let what = args["element"] as? String ?? "the area"
         emit(gen, .caption("Finding the edge · " + what))
         let t0 = ProcessInfo.processInfo.systemUptime
+        if let hidden = HiddenWindows.front { return ("✗ \(hidden) is hidden from you: nothing was done.", true, false) }
         guard let app = NSWorkspace.shared.frontmostApplication else { return ("✗ No app in front.", true, false) }
         AXTarget.expose(app.processIdentifier)
         // A few points in from the sides: a click there would take hold of the window.
@@ -5925,6 +5926,13 @@ import ImageIO
         let corners = Outline.closing(found.corners, ratio: frame.bounds.height / frame.bounds.width).map {
             CGPoint(x: frame.bounds.minX + $0.x * frame.bounds.width, y: frame.bounds.minY + $0.y * frame.bounds.height)
         }
+        // The picture shows the map where a window hidden from Holo stands over it: a corner there would be a click in that window.
+        for corner in corners {
+            if let why = executor.unseen(at: corner) { return ("✗ Nothing drawn: part of the outline cannot be clicked. " + why, true, true) }
+        }
+        let units = corners.map {
+            CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
+        }
         let input = executor.input
         screen?.markAction()
         var placed = 0
@@ -5938,9 +5946,6 @@ import ImageIO
                 }
                 emit(gen, .caption("Tracing · \(what) · \(min(i + 1, corners.count))/\(corners.count)"))
                 if i == 3 {
-                    let units = corners.map {
-                        CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
-                    }
                     // Without the drawing tool, or with a window over the page, the next clicks would press what is there.
                     var after: Data?, marked = false
                     for wait in [0, 700, 1500] as [UInt64] where !marked {
@@ -5949,20 +5954,18 @@ import ImageIO
                         after = now
                         marked = await Task.detached { Outline.marked(Array(units[..<3]), before: before, after: now).count > 1 }.value
                     }
-                    if let after {
-                        guard marked else {
-                            throw InputError(
-                                "nothing shows where the first corners were clicked. The drawing tool is not on, or a window covers the area: look at the screenshot, close that window, turn the tool on, then call trace_area again."
-                            )
-                        }
-                        // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
-                        let covered = await Task.detached { Outline.covered(Array(units[3...]), before: before, after: after) }.value
-                        if !covered.isEmpty {
-                            leftCorners = (Array(units[..<3]), before)
-                            throw InputError(
-                                "a panel opened over \(covered.count) of the next corners. Close the drawing panel with its cross to remove the corners already there, close any other panel, move the view so that the area is clear of them, turn the drawing tool on again, then call trace_area."
-                            )
-                        }
+                    guard let after else { throw InputError("The screen could not be read.") }
+                    guard marked else {
+                        throw InputError(
+                            "nothing shows where the first corners were clicked. The drawing tool is not on, or a window covers the area: look at the screenshot, close that window, turn the tool on, then call trace_area again."
+                        )
+                    }
+                    // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
+                    let covered = await Task.detached { Outline.covered(Array(units[3...]), before: before, after: after) }.value
+                    if !covered.isEmpty {
+                        throw InputError(
+                            "a panel opened over \(covered.count) of the next corners. Close the drawing panel with its cross to remove the corners already there, close any other panel, move the view so that the area is clear of them, turn the drawing tool on again, then call trace_area."
+                        )
                     }
                 }
                 if i == corners.count {
@@ -5970,12 +5973,15 @@ import ImageIO
                     await input.move(to: corner)
                     try await Task.sleep(nanoseconds: 600_000_000)
                 }
+                if let why = executor.unseen(at: corner) { throw InputError(why) }
                 try await input.click(corner)
                 placed += 1
                 try? await Task.sleep(nanoseconds: 90_000_000)
             }
         } catch {
             if input.holdsAnything { input.releaseAll() }
+            // Whatever stopped it, a panel or the user's hand.
+            if placed > 1 { leftCorners = (Array(units.prefix(min(3, placed))), before) }
             log?.event("areaTraced", metrics: .init(step: step), debug: ["corners": corners.count, "placed": placed, "error": "\(error)"])
             return ("✗ Stopped after \(placed) of \(corners.count) corners: \(error.localizedDescription)", true, true)
         }
@@ -5990,13 +5996,11 @@ import ImageIO
         // A page that is late can miss clicks, and the shape then cuts across the area.
         var lost = 0
         if let after = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg {
-            let units = corners.map {
-                CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
-            }
             lost = units.count - (await Task.detached { Outline.marked(units, before: before, after: after).count }.value)
         }
         log?.event("areaTraced", metrics: .init(step: step, ms: ms(since: t0)), debug: ["corners": corners.count, "past": past, "lost": lost])
         guard lost < 3 else {
+            leftCorners = (Array(units.prefix(3)), before)
             return (
                 "✗ The page took only \(corners.count - lost) of the \(corners.count) corners: the shape cuts across \(what). Close the drawing panel with "
                     + "its cross, turn the drawing tool on again, then call trace_area.", true, true
