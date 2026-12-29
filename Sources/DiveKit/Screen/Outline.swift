@@ -392,7 +392,10 @@ enum Outline {
 
     /// Without its holes: an island in the lava stays inside the outline.
     private static func filled(_ mask: [Bool], _ w: Int, _ h: Int) -> [Bool] {
-        let sides = (0..<w).flatMap { [$0, (h - 1) * w + $0] } + (0..<h).flatMap { [$0 * w, $0 * w + w - 1] }
+        // In steps: in one expression, some compilers give up on it.
+        var sides: [Int] = []
+        for x in 0..<w { sides += [x, (h - 1) * w + x] }
+        for y in 0..<h { sides += [y * w, y * w + w - 1] }
         return flood(w, h, from: sides.filter { !mask[$0] }) { !mask[$0] }.map { !$0 }
     }
 
