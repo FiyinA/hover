@@ -1,8 +1,8 @@
-#if os(Windows)
+#if !os(macOS)
     import Foundation
 
     /// Shortcuts have one spelling in Hover's own code, the Mac's ("cmd+q" quits): its guards and its commands read that one. What
-    /// Holo asks for on Windows ("alt+f4") is put in it as it comes in, and it is put in keys of a PC as it goes out.
+    /// Holo asks for on a PC ("alt+f4") is put in it as it comes in, and it is put in keys of a PC as it goes out.
     enum WindowsKeys {
         // MARK: in
 
@@ -54,6 +54,14 @@
         static func destructive(_ combo: String) -> (label: String, asked: RequestReading.Trait?)? {
             let keys = combo.split(separator: "+").map(String.init)
             if Set(keys) == ["shift", "forwarddelete"] { return ("Delete for good", nil) }
+            #if os(Linux)
+                if [["alt", "f2"], ["alt", "space"], ["cmd", "alt", "t"]].contains(Set(keys)) { return ("Run a command", nil) }
+                if Set(keys) == ["cmd", "alt", "forwarddelete"] { return ("Log out", nil) }
+                // Ctrl+Alt with these leaves the desktop for a text console.
+                if keys.contains("cmd"), keys.contains("alt"), keys.contains(where: { $0.count > 1 && $0.first == "f" && Int($0.dropFirst()) != nil }) {
+                    return ("Leave the desktop", nil)
+                }
+            #endif
             guard keys.contains("win") else { return nil }
             let said = (order.filter(keys.contains) + keys.filter { !order.contains($0) }).joined(separator: "+")
             if harmless.contains(said) { return nil }
@@ -62,7 +70,7 @@
             case "win+d", "win+m", "win+down", "win+home", "win+,": return ("Minimize the window", .close)
             case "win+up": return ("Toggle full screen", .fullScreen)
             case "win+r", "win+x": return ("Run a command", nil)
-            default: return ("Use a shortcut of Windows", nil)
+            default: return (localWords("Use a shortcut of Windows"), nil)
             }
         }
 
@@ -71,6 +79,10 @@
         /// The keys of a PC that do what `keys` do on a Mac, in the names `KeyMap` has: "cmd" is Ctrl, "ctrl" is the Windows key.
         static func here(_ keys: [String], explorer: Bool) -> [String] {
             let shift = keys.contains("shift") ? ["shift"] : [], set = Set(keys).subtracting(["shift"])
+            #if os(Linux)
+                // The list of apps: the key alone.
+                if set == ["cmd", "escape"], shift.isEmpty { return ["ctrl"] }
+            #endif
             switch set {
             case ["ctrl", "tab"], ["ctrl", "return"]: return ["cmd"] + shift + keys.suffix(1)
             case ["ctrl", "cmd", "f"]: return ["f11"]
@@ -103,9 +115,24 @@
             ("macOS", "Windows"), ("the Trash", "the Recycle Bin"), ("Finder", "File Explorer"), ("⌘⇧.", "Ctrl+Shift+."), ("⌃⌘H", "Ctrl+Win+J"),
             ("⌃H", "Ctrl+Win+H"), ("Stopped from the Dock", "Stopped from the menu"),
         ]
+        #if os(Linux)
+            /// Then, on what the words above have made of it.
+            private static let linux: [(String, String)] = [
+                // The files app can be in front without telling its folder.
+                (
+                    "File Explorer is not in front. Open the folder first.",
+                    "No files app that tells its folder is in front. Open the folder, or work in its window."
+                ),
+                ("the Start menu", "the app menu"), ("File Explorer", "the files app"), ("the Recycle Bin", "the Trash"), ("the taskbar", "the dock"),
+                ("la barre des tâches", "le dock"), ("(Home, This PC, a search, a dialog)", "(Recent, a search, a dialog)"), ("Ctrl+Win+", "Ctrl+Super+"),
+                ("Windows", "Linux"),
+            ]
+        #else
+            private static let linux: [(String, String)] = []
+        #endif
         static func here(_ text: String) -> String {
             var out = text
-            for (mac, pc) in words where out.contains(mac) { out = out.replacingOccurrences(of: mac, with: pc) }
+            for (mac, pc) in words + linux where out.contains(mac) { out = out.replacingOccurrences(of: mac, with: pc) }
             return out.contains("cmd") ? out.replacingOccurrences(of: #"\bcmd\b"#, with: "ctrl", options: .regularExpression) : out
         }
         /// Descriptions and choices in the definition of a tool; its names stay.
@@ -122,7 +149,7 @@
 
 /// A text of Hover's own, in the words of the computer it runs on.
 public func localWords(_ text: String) -> String {
-    #if os(Windows)
+    #if !os(macOS)
         return WindowsWords.here(text)
     #else
         return text

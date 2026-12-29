@@ -147,10 +147,10 @@ public struct BackgroundTarget: Sendable, Equatable {
     static func press(_ keys: [String], to target: BackgroundTarget, count: Int = 1) async throws {
         let key = try KeyPress.resolve(
             keys, layouts: .now(keyboardType: source?.keyboardType ?? UInt32(LMGetKbdType())), browser: Browser.isBrowser(target.name))
-        #if os(Windows)
-            // Windows does not carry modifiers to a window that is not in front: Ctrl+S would type "s".
+        #if !os(macOS)
+            // Neither Windows nor X11 carries modifiers to a window that is not in front: Ctrl+S would type "s".
             guard key.text != nil || key.flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate, .maskShift]) else {
-                throw InputError("Shortcuts do not reach \(target.name) in the background on Windows. Use its buttons and menus.")
+                throw InputError("Shortcuts do not reach \(target.name) in the background here. Use its buttons and menus.")
             }
         #endif
         let window = target.windowNumber()
@@ -236,7 +236,7 @@ extension Executor {
     /// hold cmd or ctrl (cmd+tab, ctrl+an arrow). Later than two seconds, it is not what Hover did either (a swipe to another desktop).
     /// A capital letter, or a click in their own window, is no reason to leave them in Safari.
     private func giveBack(_ front: NSRunningApplication?, from target: BackgroundTarget, since start: TimeInterval) async {
-        #if !os(Windows)  // seen with Safari only
+        #if os(macOS)  // seen with Safari only
             guard let front, front.processIdentifier != target.pid else { return }
             func isTaken() -> Bool {
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return false }

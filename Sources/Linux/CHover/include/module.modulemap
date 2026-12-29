@@ -1,0 +1,16 @@
+module CHoverWin {
+  header "../../../Windows/CHoverWin/include/audio.h"
+  header "../../../Windows/CHoverWin/include/ax.h"
+  header "../../../Windows/CHoverWin/include/canvas.h"
+  header "../../../Windows/CHoverWin/include/desk.h"
+  header "../../../Windows/CHoverWin/include/http.h"
+  header "../../../Windows/CHoverWin/include/image.h"
+  header "../../../Windows/CHoverWin/include/neural.h"
+  header "../../../Windows/CHoverWin/include/office.h"
+  header "../../../Windows/CHoverWin/include/sandbox.h"
+  header "../../../Windows/CHoverWin/include/spoken.h"
+  header "../../../Windows/CHoverWin/include/trust.h"
+  header "../../../Windows/CHoverWin/include/words.h"
+  header "linux.h"
+  export *
+}

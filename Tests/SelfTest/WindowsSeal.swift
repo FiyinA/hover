@@ -48,3 +48,34 @@
         }
     }
 #endif
+
+#if os(Linux)
+    import CHoverWin
+    import CryptoKit
+    import Foundation
+
+    /// The same over OpenSSL. Hover itself seals with a key kept in the keyring.
+    enum ChaChaPoly {
+        struct Refused: Error {}
+        struct SealedBox { let combined: Data }
+
+        static func seal(_ data: Data, using key: SymmetricKey) throws -> SealedBox {
+            let nonce = (0..<12).map { _ in UInt8.random(in: 0...255) }
+            var tag = [UInt8](repeating: 0, count: 16)
+            let out = try run([UInt8](data), key, nonce, &tag, closing: true)
+            return SealedBox(combined: Data(nonce + out + tag))
+        }
+        static func open(_ box: SealedBox, using key: SymmetricKey) throws -> Data {
+            guard box.combined.count >= 28 else { throw Refused() }
+            let all = [UInt8](box.combined)
+            var tag = Array(all.suffix(16))
+            return Data(try run(Array(all[12..<all.count - 16]), key, Array(all.prefix(12)), &tag, closing: false))
+        }
+        private static func run(_ input: [UInt8], _ key: SymmetricKey, _ nonce: [UInt8], _ tag: inout [UInt8], closing: Bool) throws -> [UInt8] {
+            let secret = key.withUnsafeBytes { [UInt8]($0) }
+            var out = [UInt8](repeating: 0, count: input.count + 16)
+            guard hv_chacha(closing, secret, nonce, input, Int32(input.count), &out, &tag) else { throw Refused() }
+            return Array(out.prefix(input.count))
+        }
+    }
+#endif

@@ -1,11 +1,16 @@
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 #include "include/neural.h"
 
@@ -165,13 +170,38 @@ struct hv_asr {
 };
 
 hv_asr *hv_asr_open(const uint16_t *library, const uint16_t *folder, char *error, int32_t capacity) {
-  auto fail = [&](const std::string &what) { strncpy_s(error, (size_t)capacity, what.c_str(), _TRUNCATE); return nullptr; };
+  auto fail = [&](const std::string &what) { snprintf(error, (size_t)capacity, "%s", what.c_str()); return nullptr; };
+#ifdef _WIN32
   // Only that file, and only system folders for what it needs.
   HMODULE dll = LoadLibraryExW((const wchar_t *)library, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
   if (!dll) return fail("onnxruntime.dll did not load");
   auto base = (const OrtApiBase *(*)())(void *)GetProcAddress(dll, "OrtGetApiBase");
+  std::wstring at((const wchar_t *)folder);
+  at += L"\\";
+  auto part = [&](const wchar_t *name) { return at + name; };
+#define NAMED(name) part(L##name).c_str()
+#else
+  auto plain = [](const uint16_t *s) {
+    std::string out;
+    for (; *s; s++) {
+      uint32_t c = *s;
+      if (c >= 0xD800 && c < 0xDC00 && s[1] >= 0xDC00 && s[1] < 0xE000) c = 0x10000 + ((c - 0xD800) << 10) + (*++s - 0xDC00);
+      if (c < 0x80) { out += (char)c; continue; }
+      int more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+      out += (char)((0xF00 >> more & 0xFF) | c >> 6 * more);
+      while (more--) out += (char)(0x80 | (c >> 6 * more & 63));
+    }
+    return out;
+  };
+  void *dll = dlopen(plain(library).c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!dll) return fail("the library of the voice model did not load");
+  auto base = (const OrtApiBase *(*)())dlsym(dll, "OrtGetApiBase");
+  std::string at = plain(folder) + "/";
+  auto part = [&](const char *name) { return at + name; };
+#define NAMED(name) part(name).c_str()
+#endif
   auto asr = std::make_unique<hv_asr>();
-  if (!base || !(asr->api = base()->GetApi(ORT_API_VERSION))) return fail("another onnxruntime.dll");
+  if (!base || !(asr->api = base()->GetApi(ORT_API_VERSION))) return fail("another version of ONNX Runtime");
   auto api = asr->api;
   OrtSessionOptions *options = nullptr;
   try {
@@ -179,16 +209,13 @@ hv_asr *hv_asr_open(const uint16_t *library, const uint16_t *folder, char *error
     asr->check(api->DisableTelemetryEvents(asr->env));
     asr->check(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &asr->memory));
     asr->check(api->CreateSessionOptions(&options));
-    SYSTEM_INFO info;
-    GetSystemInfo(&info);
-    asr->check(api->SetIntraOpNumThreads(options, std::clamp((int)info.dwNumberOfProcessors / 2, 1, 8)));
+    asr->check(api->SetIntraOpNumThreads(options, std::clamp((int)std::thread::hardware_concurrency() / 2, 1, 8)));
     asr->check(api->SetSessionGraphOptimizationLevel(options, ORT_ENABLE_ALL));
     // No thread spins between two sentences.
     asr->check(api->AddSessionConfigEntry(options, "session.intra_op.allow_spinning", "0"));
-    std::wstring at((const wchar_t *)folder);
-    asr->check(api->CreateSession(asr->env, (at + L"\\nemo128.onnx").c_str(), options, &asr->mel));
-    asr->check(api->CreateSession(asr->env, (at + L"\\encoder-model.int8.onnx").c_str(), options, &asr->encoder));
-    asr->check(api->CreateSession(asr->env, (at + L"\\decoder_joint-model.int8.onnx").c_str(), options, &asr->decoder));
+    asr->check(api->CreateSession(asr->env, NAMED("nemo128.onnx"), options, &asr->mel));
+    asr->check(api->CreateSession(asr->env, NAMED("encoder-model.int8.onnx"), options, &asr->encoder));
+    asr->check(api->CreateSession(asr->env, NAMED("decoder_joint-model.int8.onnx"), options, &asr->decoder));
   } catch (const Failure &f) {
     if (options) api->ReleaseSessionOptions(options);
     return fail(f.what);
@@ -249,7 +276,7 @@ int32_t hv_asr_read(hv_asr *a, const float *samples, int32_t count, const uint8_
 }
 #else
 hv_asr *hv_asr_open(const uint16_t *, const uint16_t *, char *error, int32_t capacity) {
-  strncpy_s(error, (size_t)capacity, "built without ONNX Runtime", _TRUNCATE);
+  snprintf(error, (size_t)capacity, "built without ONNX Runtime");
   return nullptr;
 }
 void hv_asr_close(hv_asr *) {}

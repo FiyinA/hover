@@ -56,8 +56,8 @@ public enum Vault {
         sealing: MacSeal.available)
     /// The Vault is read inside the app bundle only.
     static var enabled: Bool {
-        #if os(Windows)
-            return Bundle.main.executableURL?.lastPathComponent.lowercased() == "hover.exe"
+        #if !os(macOS)
+            return Bundle.main.executableURL?.lastPathComponent.lowercased().replacingOccurrences(of: ".exe", with: "") == "hover"
         #else
             return Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app"
         #endif

@@ -29,7 +29,7 @@ import Foundation
     check(query("sort_table", ["column": "B", "order": "ascending"])?["row"] == nil, "the row of the header is only known when it is given")
     check(query("sort_table", ["column": "B", "order": "ascending", "header_row": 4])?["row"] as? Int == 4, "a header lower down")
     check(query("sort_table", ["column": "B", "order": "ascending", "header_row": 0]) == nil, "rows start at 1")
-    #if !os(Windows)
+    #if os(macOS)
         /// What is sorted by column B, or why nothing is. `rows`: a letter for each filled cell. `around`: what Excel finds around a cell;
         /// without it, the app is Numbers.
         func sorted(_ rows: [String], around: String? = nil, _ more: String = "") -> String {

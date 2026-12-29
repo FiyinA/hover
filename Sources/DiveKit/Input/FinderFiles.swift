@@ -88,7 +88,7 @@ enum FinderFiles {
 
     /// Text can become "server.toml" or "main.rs", and so can a file macOS knows nothing of. A scan or a photo cannot.
     private static func holdsText(_ ending: String) -> Bool {
-        #if os(Windows)
+        #if !os(macOS)
             return false
         #else
             guard let type = UTType(filenameExtension: ending), !type.isDynamic else { return true }
@@ -105,7 +105,7 @@ enum FinderFiles {
 
     /// Whether a new name ends with a type of file, "md", and not with a word, "Facture M.Dupont" or "Amazon.fr".
     private static func isType(_ ending: String) -> Bool {
-        #if os(Windows)
+        #if !os(macOS)
             // No list of the types there: any short ending counts.
             return ending.range(of: "^[A-Za-z][A-Za-z0-9]{0,7}$", options: .regularExpression) != nil
         #else

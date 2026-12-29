@@ -2510,6 +2510,9 @@ import ImageIO
 
     // MARK: the user's yes before an effect
 
+    /// Where the last action was, when it was a right click: the menu in front is its own.
+    private var menuOpener: (x: Double, y: Double)?
+
     /// "Stop" ends the task. So does "cancel", unless a question holds an action: there it is a no, and Holo goes on with the rest.
     func stops(_ text: String, soFar: Bool = false) -> Bool {
         guard LocalIntent.isStop(text, soFar: soFar) else { return false }
@@ -2554,7 +2557,9 @@ import ImageIO
     }
 
     /// The checked call, held until the user agrees when it has an effect. Nil: it goes.
-    private func guarded(_ call: HoloClient.ToolCall, _ click: ClickCheck, _ c: StepContext, _ run: TaskRun, _ turn: inout StepTurn) async -> CallResult? {
+    private func guarded(
+        _ call: HoloClient.ToolCall, _ click: inout ClickCheck, _ c: StepContext, _ run: TaskRun, _ turn: inout StepTurn
+    ) async -> CallResult? {
         guard !ordering else { return nil }  // the user said yes to the total of this order
         let action: ActionGuard.Action
         var frame = c.frame
@@ -2570,8 +2575,39 @@ import ImageIO
             if turn.touched, ActionGate.matters(click.lines), let now = await capture(run.gen) { frame = now }
             action = await reads(call.name, click.lines, args: call.args, witness: click.witness, frame: frame)
         }
-        let outcome = await guardrail.weigh(action, scene(run.request, frame: frame, gen: run.gen, client: c.client, step: run.step))
+        var scene = scene(run.request, frame: frame, gen: run.gen, client: c.client, step: run.step), item = click.witness
+        #if os(Linux)
+            // A menu holds the mouse and the keyboard of the whole desktop: no answer could be typed, and a click on Yes would only close it.
+            if let opener = menuOpener, let point = action.point, let chosen = item, chosen.identity.role == "AXMenuItem" {
+                // What is under the pointer is often drawn in another shade: it is put at the same place for both pictures.
+                let still = { [weak self] (lines: [String]) -> Frame? in
+                    guard let self, await !self.executor.run(lines + ["move \(point.x),\(point.y + 3)"], on: frame, step: run.step).failed else { return nil }
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    return await self.capture(run.gen)
+                }
+                var closed: Frame?
+                scene.closes = { closed = await still(["press escape"]) }
+                scene.reopens = { [weak self] in
+                    guard let self, let closed else { return nil }
+                    self.executor.agreed()
+                    // The answer took the keyboard: without it many windows are drawn in grey.
+                    NSWorkspace.shared.frontmostApplication?.activate()
+                    // Not every app names what is there: the picture tells that it is the same file.
+                    guard let now = await still([]), now.displayID == closed.displayID, now.pixelSize == closed.pixelSize,
+                        !FrameDiff.changedBeside([opener], closed.jpeg, now.jpeg, height: 100),
+                        await !self.executor.run(["rightclick \(opener.x),\(opener.y)"], on: frame, step: run.step).failed
+                    else { return nil }
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    // The menu is a new one: its item too.
+                    item = await Task.detached { ClickWitness.capture(chosen.point) }.value
+                    guard let item, chosen.identity.unchanged(item.identity) else { return nil }
+                    return await self.capture(run.gen)
+                }
+            }
+        #endif
+        let outcome = await guardrail.weigh(action, scene)
         guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+        click.witness = item
         switch outcome {
         case .go: return nil
         case .agreed:
@@ -3229,7 +3265,7 @@ import ImageIO
             let s = ProcessInfo.processInfo.systemUptime - started
             return s < 90 ? "\(Int(s.rounded())) s" : String(format: "%.1f min", s / 60)
         }
-        #if !os(Windows)
+        #if os(macOS)
             // Nobody touches the Mac while it waits: its display would go to sleep, and the screen lock.
             let awake = ProcessInfo.processInfo.beginActivity(
                 options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Hover watches a window")
@@ -3237,7 +3273,7 @@ import ImageIO
         #endif
         /// Apps do not draw for a display that is off: a picture that stays the same would pass for an end.
         func dark() -> Bool {
-            #if os(Windows)
+            #if !os(macOS)
                 return false
             #else
                 return CGDisplayIsAsleep(screen.displayID) != 0
@@ -4050,8 +4086,10 @@ import ImageIO
             return .next
         }
         click.lines = lines
-        if let result = await guarded(call, click, c, run, &turn) { return result }
-        return await execute(call, translated, click, pointer: pointer, checkCondition: checkCondition, c, &run, &turn)
+        if let result = await guarded(call, &click, c, run, &turn) { return result }
+        let result = await execute(call, translated, click, pointer: pointer, checkCondition: checkCondition, c, &run, &turn)
+        menuOpener = call.name == "right_click" && !turn.failed ? click.target.map { ($0.x, $0.y) } : nil
+        return result
     }
 
     /// What macOS says of a click's target. A self-test sets it.

@@ -1,6 +1,12 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#ifdef _WIN32
+#include <stddef.h>
+typedef wchar_t hv_wide;
+#else
+typedef uint16_t hv_wide;
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,7 +29,7 @@ typedef enum {
 } HVHttpEvent;
 
 typedef struct {
-  const wchar_t *headers;  // raw, one per line
+  const hv_wide *headers;  // raw, one per line
   const char *remote;      // the address reached, "" when Windows does not say
   bool http2;
 } HVHttpHead;
@@ -45,7 +51,7 @@ enum {
 typedef void (*HVHttpCallback)(void *context, int32_t event, const void *data, int64_t a, int64_t b);
 
 typedef struct {
-  const wchar_t *host, *path, *method, *headers;
+  const hv_wide *host, *path, *method, *headers;
   uint16_t port;
   bool secure, websocket, direct;  // direct: never through a proxy
   const void *body;                // copied

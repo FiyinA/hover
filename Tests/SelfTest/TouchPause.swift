@@ -299,7 +299,7 @@ import Foundation
 
 /// A key in Hover's own field, which no global monitor sees: the user writes a correction while the task runs.
 @MainActor func typingToHoverChecks() async {
-    #if !os(Windows)  // no NSApplication.sendEvent there
+    #if os(macOS)  // no NSApplication.sendEvent there
         let agent = Agent()
         agent.running = true; agent.busy = true
         let watch = agent.watchOwnField()

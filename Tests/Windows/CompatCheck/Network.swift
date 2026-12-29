@@ -22,7 +22,12 @@ private final class Judge: NSObject, URLSessionDownloadDelegate, URLSessionWebSo
     func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didWriteData: Int64, totalBytesWritten t: Int64, totalBytesExpectedToWrite: Int64) {
         last = t
     }
-    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) { ended?.resume(returning: e); ended = nil }
+    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError e: Error?) {
+        // Let go of first: what waits may put the next one here at once.
+        let waiting = ended
+        ended = nil
+        waiting?.resume(returning: e)
+    }
     func urlSession(_ s: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith c: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         closed = c.rawValue
     }

@@ -1,9 +1,9 @@
-#if os(Windows)
+#if !os(macOS)
     import AVFoundation
     import CHoverWin
     import Foundation
 
-    /// The Windows side of `VoiceIO.swift`: the microphone through WASAPI, or through Windows' echo canceller when the PC's own driver
+    /// The PC side of `VoiceIO.swift`: the microphone through PulseAudio with its echo canceller on Linux, through WASAPI on Windows, or through Windows' echo canceller when the PC's own driver
     /// has none, always as 16 kHz mono; and a 24 kHz player.
     public final class VoiceIO: @unchecked Sendable {
         public enum VoiceError: Error, CustomStringConvertible {
@@ -116,7 +116,7 @@
             case HV_MIC_DENIED: throw VoiceError.microphoneDenied
             case HV_MIC_NONE: throw VoiceError.engine("no microphone input")
             case HV_MIC_NO_ECHO: throw VoiceError.echoCancellationUnavailable
-            default: throw VoiceError.engine("Windows could not start it")
+            default: throw VoiceError.engine("the system could not start it")
             }
             echoCancellationActive = echo
             player = hv_player_open(24_000, { me in Unmanaged<Reference>.fromOpaque(me!).takeUnretainedValue().io?.played() }, me)

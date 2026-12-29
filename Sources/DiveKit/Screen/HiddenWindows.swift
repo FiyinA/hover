@@ -21,6 +21,10 @@ enum HiddenWindows {
 
     static func look() -> Look {
         var look = Look()
+        #if os(Linux)
+            // `hover-run` with `HOVER_AX` off: nothing tells one window from another, and hiding them all would leave nothing to act on.
+            guard accessibilityOn else { return look }
+        #endif
         var engines: [pid_t: Engine] = [:]
         for app in NSWorkspace.shared.runningApplications { engines[app.processIdentifier] = engine(app) }
         guard !engines.isEmpty else { return look }
@@ -38,12 +42,21 @@ enum HiddenWindows {
         for (pid, mine) in windows {
             let read = verdicts(pid, engines[pid] ?? .other, among: Set(mine.map(\.id)))
             // One large enough to hold a page that Accessibility does not list has just opened: not known yet.
-            let all = mine.map { ($0.id, read?[$0.id] ?? (read == nil || $0.page ? .hidden : .part)) }
+            let all = mine.map { ($0.id, read?[$0.id] ?? (read == nil || $0.page && !isDialog($0.id) ? .hidden : .part)) }
             guard all.contains(where: { $0.1 == .hidden }) else { continue }
             // A menu or a bubble may belong to the hidden window.
             for (id, verdict) in all where verdict != .visible { look.hidden[id] = pid }
         }
         return look
+    }
+
+    /// The dialog that opens or saves a file is as large as a page and, on Linux, never in the tree of the browser: it shows no page.
+    private static func isDialog(_ id: CGWindowID) -> Bool {
+        #if os(Linux)
+            return DesktopWindow.isDialog(id)
+        #else
+            return false
+        #endif
     }
 
     /// What is in front, when Holo may not see it: a hidden app, or a hidden window of a browser.
@@ -127,7 +140,7 @@ enum HiddenWindows {
         guard !unreadable(list[0]), !unreadable(list[1]) else { return .hidden }
         let text = list.map { $0 as? String ?? "" }
         if Preferences.hidePrivateWindows, isPrivate(title: text[0]) { return .hidden }
-        #if os(Windows)
+        #if !os(macOS)
             if Preferences.hidePrivateWindows, PrivateWindows.mayBe(window, id: id) { return .hidden }
         #endif
         // Chrome and the browsers built on it give the page's address on the window itself.
@@ -228,7 +241,7 @@ enum HiddenWindows {
 
     /// The window server's number of an Accessibility window. No public call gives it; without it, browsers stay hidden.
     private static func id(of window: AXUIElement) -> CGWindowID? {
-        #if os(Windows)
+        #if !os(macOS)
             return AXWindowID(window)
         #else
             typealias Call = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError

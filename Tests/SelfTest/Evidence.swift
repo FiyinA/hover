@@ -386,6 +386,14 @@ func pageTypingChecks() {
         PageEdit.repeats("three paragraphs", last: "three paragraphs") && !PageEdit.repeats("three paragraphs", last: nil),
         "the same words are not typed twice by reflex")
 
+    #if os(Linux)
+        check(PageEdit.decide(sheet: true, held: "", mode: .replace) == .type, "typing in the selected cell replaces what it holds")
+        check(PageEdit.decide(sheet: true, held: "", mode: .append) == .refuse(PageEdit.cellHolds), "so nothing can be added to it that way")
+        check(PageEdit.decide(sheet: false, held: "", mode: .replace) == .type, "an empty paragraph has nothing to replace")
+        check(
+            PageEdit.decide(sheet: false, held: "Dear", mode: .replace) == .refuse(PageEdit.replaceUnseen)
+                && PageEdit.decide(sheet: false, held: "Dear", mode: .insert) == .type, "a document is written at the caret, never replaced whole")
+    #endif
     check(PageEdit.isCanvas(url: "https://docs.google.com/document/d/x/edit", title: ""), "Google Docs by address")
     check(
         !PageEdit.isCanvas(url: "https://docs.google.com/forms/d/x", title: "")

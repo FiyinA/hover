@@ -1,4 +1,4 @@
-#if os(Windows)
+#if !os(macOS)
     import CHoverWin
     import Foundation
 
@@ -11,8 +11,8 @@
 
     enum SealError: Error { case otherMac, noAccess }
 
-    /// Windows' own encryption for a user's secrets (DPAPI). A copy of the file is useless to another user or on another PC. Another
-    /// program running as the same user could still ask Windows to open the file.
+    /// Windows' own encryption for a user's secrets (DPAPI), or a key kept in the keyring of a Linux desktop. A copy of the file is useless to another user or on another PC. Another
+    /// program running as the same user could still ask the system to open the file.
     struct MacSeal: Sealing {
         static var available: MacSeal? { MacSeal() }
 
@@ -40,8 +40,12 @@
     extension String {
         /// "/C:/Users/x" or "C:/Users/x" → "C:\Users\x".
         var windowsPath: String {
-            let p = hasPrefix("/") && dropFirst(2).hasPrefix(":") ? String(dropFirst()) : self
-            return p.replacingOccurrences(of: "/", with: "\\")
+            #if os(Linux)
+                return self
+            #else
+                let p = hasPrefix("/") && dropFirst(2).hasPrefix(":") ? String(dropFirst()) : self
+                return p.replacingOccurrences(of: "/", with: "\\")
+            #endif
         }
     }
 #endif

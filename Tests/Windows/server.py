@@ -11,6 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BLOB = bytes(i * 7 % 251 for i in range(3_000_000))
 dropped = set()
+# Twenty requests come at once: with the usual 5, the system may lose some that wait.
+ThreadingHTTPServer.request_queue_size = 256
 
 
 class Handler(BaseHTTPRequestHandler):

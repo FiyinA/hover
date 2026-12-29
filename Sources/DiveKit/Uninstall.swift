@@ -1,6 +1,6 @@
 import Foundation
 
-#if os(Windows)
+#if !os(macOS)
     import CHoverWin
 #endif
 
@@ -10,10 +10,15 @@ public enum Uninstall {
     /// Everything Hover writes outside its bundle, settings aside. A preview build shares the folders named Hover and the
     /// voice model with the installed app: it leaves them.
     static func leftovers(home: URL, bundle: String) -> [URL] {
-        #if os(Windows)
-            // The installer removes the program itself.
-            let paths = ["AppData/Local/\(bundle)"] + (bundle.hasSuffix(".preview") ? [] : ["AppData/Local/Hover"])
-            return paths.map(home.appendingPathComponent)
+        #if !os(macOS)
+            #if os(Linux)
+                let paths = [".local/share/\(bundle)"] + (bundle.hasSuffix(".preview") ? [] : [".local/share/Hover"])
+                return paths.map(home.appendingPathComponent)
+            #else
+                // The installer removes the program itself.
+                let paths = ["AppData/Local/\(bundle)"] + (bundle.hasSuffix(".preview") ? [] : ["AppData/Local/Hover"])
+                return paths.map(home.appendingPathComponent)
+            #endif
         #else
             var paths = [
                 "Library/Application Support/\(bundle)", "Library/Caches/\(bundle)", "Library/HTTPStorages/\(bundle)",
@@ -39,7 +44,7 @@ public enum Uninstall {
     public static func erase(bundle: String) -> [URL] {
         guard !bundle.isEmpty else { return [] }
         let left = erase(home: .homeDirectory, bundle: bundle)
-        #if os(Windows)
+        #if !os(macOS)
             hv_sandbox_forget()
         #endif
         Preferences.store.removePersistentDomain(forName: bundle)

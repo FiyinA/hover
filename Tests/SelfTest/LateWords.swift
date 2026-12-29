@@ -143,7 +143,7 @@ private final class AsideServer: URLProtocol {
         Self.asked = true
         // From the thread it is loaded on, the only one a protocol may answer from.
         let thursday = "data: " + #"{"choices":[{"delta":{"content":"Thursday at 3 pm."},"finish_reason":"stop"}]}"# + "\n\ndata: [DONE]\n\n"
-        #if os(Windows)
+        #if !os(macOS)
             // Calls are loaded on a queue there: no timer fires, and any thread may answer.
             DispatchQueue.global().async { [weak self] in
                 while let self, !self.stopped {

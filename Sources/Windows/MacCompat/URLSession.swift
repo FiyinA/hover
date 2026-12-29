@@ -251,7 +251,7 @@ final class Wire: @unchecked Sendable {
         guard let raw else { return }
         let context = Swift.Unmanaged<Context>.fromOpaque(raw)
         let x = context.takeUnretainedValue()
-        switch HVHttpEvent(event) {
+        switch HVHttpEvent(numericCast(event)) {
         case HV_HTTP_HEAD:
             let head = data!.assumingMemoryBound(to: HVHttpHead.self).pointee
             var fields: [String: String] = [:]

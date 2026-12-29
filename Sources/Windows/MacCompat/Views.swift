@@ -326,8 +326,12 @@ open class NSImageView: NSView {
 }
 /// Windows 11's symbols, or the older ones that share their numbers.
 public let symbolFont: String = {
-    let file = (ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows") + "\\Fonts\\SegoeIcons.ttf"
-    return FileManager.default.fileExists(atPath: file) ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
+    #if os(Linux)
+        return "Hover Symbols"  // Resources/Linux, at the same numbers
+    #else
+        let file = (ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows") + "\\Fonts\\SegoeIcons.ttf"
+        return FileManager.default.fileExists(atPath: file) ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
+    #endif
 }()
 extension NSImage {
     public struct SymbolConfiguration: Sendable {

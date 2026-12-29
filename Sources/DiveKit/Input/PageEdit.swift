@@ -34,6 +34,20 @@ import Carbon.HIToolbox
     let window: AXUIElement?
     let text: String
     let append: Bool
+    /// Select everything first: only when no focus can be read (`focusUnreadable`), where Holo sees the field on the screenshot.
+    var replace = false
+    /// The key between two lines, in the paragraph or the sheet of a document. Nil in a page.
+    var document: LineBreak?
+
+    /// No accessibility tree (`hover-run` with `HOVER_AX` off): Holo still sees the screenshot, but which element has the keys can't be
+    /// read, so the keys go where Holo clicked, as in a game.
+    static var focusUnreadable: Bool {
+        #if os(Linux)
+            !accessibilityOn
+        #else
+            false
+        #endif
+    }
 
     nonisolated static let typed =
         "Typed, but this page does not let Hover read its text back. Check the screenshot. Do not type it again unless it is missing."
@@ -105,6 +119,14 @@ import Carbon.HIToolbox
         default: return nil
         }
         guard let pid = intent.pid, let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid else { return nil }
+        if focusUnreadable {
+            log(["focus": "unknown", "blind": true])
+            if text.contains(where: \.isNewline) { throw InputError(lineBreak) }
+            return Self(pid: pid, window: nil, text: text, append: mode == .append, replace: mode == .replace)
+        }
+        #if os(Linux)
+            if let edit = try document(typing: text, mode: mode, pid: pid, point: intent.point, log: log) { return edit }
+        #endif
         let shell = Browser.frontmostIsBrowser ? nil : WebShell.of(app)
         guard shell != nil || Browser.frontmostIsBrowser else { return nil }
         FieldText.exposeWebContent()
@@ -151,9 +173,42 @@ import Carbon.HIToolbox
         }
     }
 
+    #if os(Linux)
+        /// What an office document does with a text. `sheet`: a cell is selected, and typing replaces what it holds. `held`: the text of the
+        /// paragraph that has the keys. Selecting everything first would take the whole document.
+        nonisolated static func decide(sheet: Bool, held: String, mode: WriteEvidence.Mode) -> Decision {
+            if sheet { return mode == .append ? .refuse(cellHolds) : .type }
+            return mode == .replace && !held.isEmpty ? .refuse(replaceUnseen) : .type
+        }
+        nonisolated static let cellHolds =
+            "Nothing typed: typing replaces what the cell holds. Press f2 to edit it, then write without append and without x and y."
+
+        /// LibreOffice gives the keys to a paragraph of the document, or to the sheet for its cells: neither is a field.
+        private static func document(
+            typing text: String, mode: WriteEvidence.Mode, pid: pid_t, point: CGPoint?, log: ([String: Any]) -> Void
+        ) throws -> Self? {
+            guard !Browser.frontmostIsBrowser, WebShell.of(NSWorkspace.shared.frontmostApplication) == nil else { return nil }
+            let root = AXUIElementCreateApplication(pid)
+            guard let focused = AXRead.node(root, kAXFocusedUIElementAttribute) else { return nil }
+            let role = AXRead.string(focused, kAXRoleAttribute), sheet = AXRead.string(focused, kAXSubroleAttribute) == "AXEditableTable"
+            var settable = DarwinBoolean(false)
+            if ["AXGroup", "AXHeading"].contains(role) { AXUIElementIsAttributeSettable(focused, kAXValueAttribute, &settable) }
+            guard sheet || settable.boolValue, let window = AXRead.node(root, kAXFocusedWindowAttribute) else { return nil }
+            // A paragraph is only as high as its lines: a click under the last one goes there too.
+            if let point, let area = AXRead.rect(sheet ? focused : window), !area.contains(point) { throw InputError(WriteEvidence.conflict) }
+            let decision = decide(sheet: sheet, held: AXRead.string(focused, kAXValueAttribute), mode: mode)
+            log(["focus": sheet ? "sheet" : "paragraph", "role": role, "blind": decision == .type])
+            if case .refuse(let why) = decision { throw InputError(why) }
+            // Return goes to the next cell of a sheet. The box of a chat can look like a paragraph: there it would send each line.
+            let lineBreak = sheet ? .full : LineBreak.kind(of: focused, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+            return Self(pid: pid, window: window, text: text, append: mode == .append, document: lineBreak)
+        }
+    #endif
+
     /// Before each few characters: the same window of the same app, and no field that must not get them.
     func isCurrent() -> Bool {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, !IsSecureEventInputEnabled() else { return false }
+        if Self.focusUnreadable { return true }
         let root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.045)
         return Self.same(window, AXRead.node(root, kAXFocusedWindowAttribute))

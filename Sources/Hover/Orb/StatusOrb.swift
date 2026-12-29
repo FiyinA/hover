@@ -163,7 +163,7 @@ import DiveKit
 
     /// Read aloud by a screen reader, where macOS does not do it by itself.
     func announce(_ text: String) {
-        #if os(Windows)
+        #if !os(macOS)
             panel.announce(text)
         #endif
     }

@@ -74,7 +74,7 @@ public enum HoloTools {
         if !SpokenLanguage.readable(request) { skip.subtract(["zoom", "copy_part", "copy_region", "copy_table", "scroll_to_end"]) }
         if !spreadsheet { skip.formUnion(Spreadsheet.tools) }
         if !finder { skip.formUnion(FinderFiles.tools) }
-        #if os(Windows)
+        #if !os(macOS)
             let schemas = here
         #endif
         // Last: what comes before them stays the same for Holo's cache.
@@ -107,7 +107,7 @@ public enum HoloTools {
         ]
     }
 
-    #if os(Windows)
+    #if !os(macOS)
         private static let here = schemas.map { WindowsWords.here(tool: $0) as? [String: Any] ?? $0 }
     #endif
 
@@ -432,7 +432,7 @@ public enum HoloTools {
     ]
 
     static func destructive(_ combo: String) -> String? {
-        #if os(Windows)
+        #if !os(macOS)
             if let found = WindowsKeys.destructive(combo) { return found.label }
             // Ctrl+H and Ctrl+M hide nothing there.
             if ["cmd+h", "cmd+m", "cmd+alt+h"].contains(combo) { return nil }
@@ -449,7 +449,7 @@ public enum HoloTools {
 
     /// The request asks for what the shortcut with this label does.
     static func asked(_ label: String, _ reading: RequestReading) -> Bool {
-        #if os(Windows)
+        #if !os(macOS)
             // The same label whichever way it is asked for.
             if label == "Minimize the window" { return reading.has(.close) }
         #endif
@@ -511,7 +511,7 @@ public enum HoloTools {
         } else {
             return nil
         }
-        #if os(Windows)
+        #if !os(macOS)
             parts = parts.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
             guard !parts.isEmpty else { return nil }
             // With ⌘ in it, it is spelled as Hover's own code does already.

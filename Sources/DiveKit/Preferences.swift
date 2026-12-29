@@ -5,7 +5,7 @@ import Foundation
 /// default is set here: callers use different defaults, or ask whether the user set it.
 public enum Preferences {
     static var store: UserDefaults {
-        #if os(Windows)
+        #if !os(macOS)
             SettingsFile.current ?? .standard
         #else
             .standard

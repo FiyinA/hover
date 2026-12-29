@@ -1,6 +1,6 @@
 import Foundation
 @testable import DiveKit
-#if !os(Windows)
+#if os(macOS)
     import JavaScriptCore
 
     /// What one of the fixed scripts answers in front of a made-up app. `app` is JavaScript that returns a function to it.
@@ -44,7 +44,7 @@ import Foundation
     for name in ["server.toml", "config.ini", "App.vue", "prod.env", "main.rs", "main.go", "yarn.lock", "notes 2.bak"] {
         renames += [("notes.txt", name, name), ("settings.conf", name, name)]
     }
-    #if !os(Windows)
+    #if os(macOS)
         renames += [
             ("scan.pdf", "Facture M.Dupont", "Facture M.Dupont.pdf"), ("scan.pdf", "Invoice Amazon.fr", "Invoice Amazon.fr.pdf"),
             ("scan.pdf", "Contract J.R", "Contract J.R.pdf"), ("notes.txt", "Facture M.Dupont", "Facture M.Dupont.txt"),
@@ -55,7 +55,7 @@ import Foundation
     for (old, new, whole) in renames { check(F.renamed(old, to: new) == whole, "\(old) renamed \(new): \(F.renamed(old, to: new))") }
     check(F.completed(["Trip", "Trip 2"], for: ["a.b", "a.png"], files: ["a.png"]) == ["Trip", "Trip 2.png"], "a folder has no extension")
 
-    #if !os(Windows)
+    #if os(macOS)
         /// The names left after a call, or its refusal, in a folder of a disk that tells README.md from readme.md.
         func left(_ names: [String], _ call: String) -> String {
             let finder = """

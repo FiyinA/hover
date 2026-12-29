@@ -190,7 +190,7 @@ func keys(_ text: String, last: InstantCommand.Match? = nil) -> [String]? { Inst
     check(InstantCommand.parse("hello everyone", lenient: true) == nil, "game on: sentences still go to the model")
 }
 
-#if !os(Windows)  // KeysOfAPC.swift
+#if os(macOS)  // KeysOfAPC.swift
     // MARK: shortcuts on the user's keyboard layout (the installed layouts are only read, no key is sent)
     @MainActor func keyboardLayoutChecks() async {
 

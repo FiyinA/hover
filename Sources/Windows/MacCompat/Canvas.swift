@@ -226,9 +226,6 @@ extension NSAttributedString.Key {
     public static let baselineOffset = NSAttributedString.Key("NSBaselineOffset"), underlineStyle = NSAttributedString.Key("NSUnderline")
     public static let link = NSAttributedString.Key("NSLink")
 }
-extension NSMutableAttributedString {
-    public convenience init() { self.init(string: "") }
-}
 extension NSAttributedString {
     /// Where some of the words are, once laid out in a width.
     public func boxes(of range: NSRange, width: CGFloat) -> [CGRect] {

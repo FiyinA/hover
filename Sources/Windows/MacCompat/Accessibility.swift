@@ -74,9 +74,17 @@ public func AXUIElementCreateApplication(_ pid: pid_t) -> AXUIElement { AXUIElem
 /// UI Automation has one limit for the whole process, set in `hv_ax_start`.
 @discardableResult public func AXUIElementSetMessagingTimeout(_ element: AXUIElement, _ seconds: Float) -> AXError { .success }
 
-/// Windows asks for no permission to read or drive the user's apps.
-public func AXIsProcessTrusted() -> Bool { hv_ax_start() }
-@discardableResult public func AXIsProcessTrustedWithOptions(_ options: CFDictionary?) -> Bool { hv_ax_start() }
+#if os(Linux)
+    /// False only in `hover-run`, set before anything is read: every app then answers that it shows nothing. The app never turns it off:
+    /// what keeps private windows and passwords from Holo reads through it.
+    nonisolated(unsafe) public var accessibilityOn = true
+#else
+    public let accessibilityOn = true
+#endif
+
+/// Neither Windows nor Linux asks for a permission to read or drive the user's apps.
+public func AXIsProcessTrusted() -> Bool { !accessibilityOn || hv_ax_start() }
+@discardableResult public func AXIsProcessTrustedWithOptions(_ options: CFDictionary?) -> Bool { AXIsProcessTrusted() }
 
 public struct AXCopyMultipleAttributeOptions: OptionSet, Sendable {
     public let rawValue: UInt32
@@ -189,6 +197,7 @@ struct ElementInfo {
         case 50000 where id == "Minimize": return "AXMinimizeButton"
         case 50000 where id == "Maximize" || id == "Restore": return "AXZoomButton"
         case 50004 where aria == "searchbox": return "AXSearchField"
+        case 50028 where aria == "grid": return "AXEditableTable"
         case 50032: return dialog || className == "#32770" ? "AXDialog" : "AXStandardWindow"
         default: return ""
         }
@@ -203,6 +212,7 @@ private func wrapped(_ status: HVStatus, _ e: OpaquePointer?) throws -> AXUIElem
 }
 
 private func element(of hwnd: HWND) throws -> AXUIElement {
+    guard accessibilityOn else { throw AXFailure(.noValue) }
     var e: OpaquePointer?
     return try wrapped(hv_ax_window(Int64(Int(bitPattern: hwnd)), &e), e)
 }
@@ -214,6 +224,7 @@ private func text(_ status: HVStatus, _ raw: UnsafeMutablePointer<UInt16>?) thro
 }
 
 private func focused() throws -> AXUIElement {
+    guard accessibilityOn else { throw AXFailure(.noValue) }
     var e: OpaquePointer?
     return try wrapped(hv_ax_focused(&e), e)
 }
@@ -225,7 +236,16 @@ private func appValue(_ pid: pid_t, _ name: String) throws -> Any {
     switch name {
     case kAXRoleAttribute: return kAXApplicationRole
     case kAXTitleAttribute: return RunningPrograms.name(pid)
-    case kAXWindowsAttribute, kAXChildrenAttribute: return try mine().map(element(of:))
+    case kAXWindowsAttribute, kAXChildrenAttribute:
+        guard accessibilityOn else { return [AXUIElement]() }
+        #if os(Linux)
+            // A dialog drawn by another toolkit than the program's, as Chrome's to save a file, is not in its tree: the others still are.
+            let all = mine(), found = all.compactMap { try? element(of: $0) }
+            guard found.isEmpty, let first = all.first else { return found }
+            return [try element(of: first)]
+        #else
+            return try mine().map(element(of:))
+        #endif
     case kAXFocusedWindowAttribute, kAXMainWindowAttribute:
         if let front = GetForegroundWindow(), DesktopWindow.owner(front) == pid { return try element(of: front) }
         guard let first = mine().first else { throw AXFailure(.noValue) }
@@ -459,6 +479,7 @@ private func place(_ hwnd: HWND, _ name: String, _ value: Any) -> Bool {
     -> AXError
 {
     out.pointee = nil
+    guard accessibilityOn else { return .noValue }
     var e: OpaquePointer?
     do {
         let hit = try wrapped(hv_ax_at(Double(x), Double(y), &e), e)
