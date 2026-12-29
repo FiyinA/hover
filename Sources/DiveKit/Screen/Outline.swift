@@ -30,20 +30,24 @@ enum Outline {
         var share: Double = 0
 
         func contains(_ point: CGPoint) -> Bool {
-            let path = CGMutablePath()
-            path.addLines(between: corners)
-            path.closeSubpath()
-            return path.contains(point)
+            var inside = false
+            for (i, a) in corners.enumerated() {
+                let b = corners[(i + 1) % corners.count]
+                guard (a.y > point.y) != (b.y > point.y) else { continue }
+                if point.x < a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x) { inside.toggle() }
+            }
+            return inside
         }
     }
 
     /// nil: nothing there has an edge. `apart`: the least distance between two corners, over the width of the picture.
     static func find(in picture: Picture, around seeds: [CGPoint], within: CGRect, most: Int = 60, apart: CGFloat) -> Found? {
-        find(in: picture, sharp: change(picture), around: seeds, within: within, most: most, apart: apart)
+        all(in: picture, sharp: change(picture), around: seeds, within: within, most: most, apart: apart).first
     }
 
+    /// The areas around the same points, the one with the sharpest edge first: a dark lava field is found whole, and so is its darkest part.
     /// `sharp`: how much the picture changes at each pixel, the same whatever the points.
-    private static func find(in picture: Picture, sharp: [Float], around seeds: [CGPoint], within: CGRect, most: Int = 60, apart: CGFloat) -> Found? {
+    private static func all(in picture: Picture, sharp: [Float], around seeds: [CGPoint], within: CGRect, most: Int = 60, apart: CGFloat) -> [Found] {
         let w = picture.width, h = picture.height
         func at(_ p: CGPoint) -> (Int, Int) { (min(w - 1, max(0, Int(p.x * CGFloat(w)))), min(h - 1, max(0, Int(p.y * CGFloat(h))))) }
         let allowed = (
@@ -51,10 +55,10 @@ enum Outline {
             y: Int(within.minY * CGFloat(h))..<max(Int(within.minY * CGFloat(h)) + 1, Int(within.maxY * CGFloat(h)))
         )
         let starts = seeds.map(at).filter { allowed.x.contains($0.0) && allowed.y.contains($0.1) }
-        guard !starts.isEmpty else { return nil }
+        guard !starts.isEmpty else { return [] }
         let far = difference(picture, from: starts)
         let room = allowed.x.count * allowed.y.count
-        var best: (score: Float, mask: [Bool])?
+        var steps: [(score: Float, mask: [Bool])] = []
         for limit in stride(from: Float(1.5), through: 7, by: 0.5) {
             var mask = [Bool](repeating: false, count: w * h)
             for y in allowed.y { for x in allowed.x { mask[y * w + x] = far[y * w + x] < limit } }
@@ -77,10 +81,21 @@ enum Outline {
                 }
             }
             guard count > 0 else { continue }
-            let score = sum / Float(count) * (1 - 0.5 * Float(cut) / Float(count + cut))
-            if best == nil || score > best!.score { best = (score, mask) }
+            steps.append((sum / Float(count) * (1 - 0.5 * Float(cut) / Float(count + cut)), mask))
         }
-        guard let best, let edge = contour(best.mask, w, h), edge.count > 8 else { return nil }
+        // As more of the ground is let in, the edge gets sharper each time the area is whole, and duller between.
+        let peaks = steps.indices.filter { i in
+            (i == 0 || steps[i].score > steps[i - 1].score) && (i == steps.count - 1 || steps[i].score >= steps[i + 1].score)
+        }
+        return peaks.sorted { steps[$0].score > steps[$1].score }.prefix(3).compactMap {
+            outlined(steps[$0], w, h, allowed: allowed, most: most, apart: apart)
+        }
+    }
+
+    private static func outlined(
+        _ best: (score: Float, mask: [Bool]), _ w: Int, _ h: Int, allowed: (x: Range<Int>, y: Range<Int>), most: Int, apart: CGFloat
+    ) -> Found? {
+        guard let edge = contour(best.mask, w, h), edge.count > 8 else { return nil }
         var corners = edge
         for tolerance in stride(from: CGFloat(1), through: 14, by: 0.5) {
             corners = simplified(edge, tolerance: tolerance)
@@ -96,7 +111,7 @@ enum Outline {
         ]
         return Found(
             corners: unit, past: sides.filter { reaches($0.1) }.map(\.0), sharpness: best.score,
-            share: Double(best.mask.reduce(0) { $0 + ($1 ? 1 : 0) }) / Double(room))
+            share: Double(best.mask.reduce(0) { $0 + ($1 ? 1 : 0) }) / Double(allowed.x.count * allowed.y.count))
     }
 
     /// The areas that may be the one meant by a point, the best first: a point a little beside a lava field falls on the hill next to
@@ -111,27 +126,39 @@ enum Outline {
             }
         }
         let sharp = change(picture)
-        var found = [Found?](repeating: nil, count: starts.count)
+        var found = [[Found]](repeating: [], count: starts.count)
         found.withUnsafeMutableBufferPointer { out in
             nonisolated(unsafe) let out = out
             let starts = starts
             DispatchQueue.concurrentPerform(iterations: starts.count) { i in
-                out[i] = find(in: picture, sharp: sharp, around: starts[i].filter(within.contains), within: within, apart: apart)
+                out[i] = all(in: picture, sharp: sharp, around: starts[i].filter(within.contains), within: within, apart: apart)
             }
         }
         // What was pointed at, when it has an edge of its own, wins over a neighbor that is hardly sharper.
-        if found[0]?.past.isEmpty == true { found[0]!.sharpness *= 1.25 }
-        let whole = found.compactMap { $0 }.filter { $0.past.isEmpty && $0.share > 0.004 }.sorted { ($0.sharpness, $0.share) > ($1.sharpness, $1.share) }
+        for i in found[0].indices where found[0][i].past.isEmpty { found[0][i].sharpness *= 1.25 }
+        let whole = found.joined().filter { $0.past.isEmpty && $0.share > 0.004 }.sorted { ($0.sharpness, $0.share) > ($1.sharpness, $1.share) }
         var kept: [Found] = []
         for area in whole where !kept.contains(where: { same($0, area) }) && area.sharpness > whole[0].sharpness * 0.7 { kept.append(area) }
-        if kept.isEmpty, let pointed = found[0] { return [pointed] }
+        if kept.isEmpty, let pointed = found[0].first { return [pointed] }
         return Array(kept.prefix(3))
     }
 
-    private static func same(_ a: Found, _ b: Found) -> Bool {
+    /// The same outline, begun where its side to the last corner is the longest. A page closes a shape on a click near its first corner:
+    /// a last corner beside it would close the shape already, and the click meant to close it would take hold of that corner.
+    static func closing(_ corners: [CGPoint]) -> [CGPoint] {
+        func side(_ i: Int) -> CGFloat {
+            let a = corners[i], b = corners[(i + corners.count - 1) % corners.count]
+            return hypot(a.x - b.x, a.y - b.y)
+        }
+        guard let first = corners.indices.max(by: { side($0) < side($1) }) else { return corners }
+        return Array(corners[first...] + corners[..<first])
+    }
+
+    private static func same(_ f: Found, _ g: Found) -> Bool {
         func box(_ f: Found) -> CGRect { f.corners.reduce(CGRect(origin: f.corners[0], size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) } }
-        let a = box(a), b = box(b), both = a.intersection(b)
-        guard !both.isNull else { return false }
+        let a = box(f), b = box(g), both = a.intersection(b)
+        // The whole of a field and its darkest part reach as far as each other: they are two answers, not one.
+        guard !both.isNull, min(f.share, g.share) > 0.85 * max(f.share, g.share) else { return false }
         return both.width * both.height > 0.75 * max(a.width * a.height, b.width * b.height)
     }
 
@@ -144,11 +171,18 @@ enum Outline {
                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        context.addLines(between: corners.map { CGPoint(x: $0.x * w, y: h - $0.y * h) })
-        context.closePath()
-        context.setStrokeColor(CGColor(red: 1, green: 0, blue: 1, alpha: 1))
-        context.setLineWidth(3)
-        context.strokePath()
+        guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        // In magenta, the same whichever way round red and blue are.
+        for (i, a) in corners.enumerated() {
+            let b = corners[(i + 1) % corners.count], steps = max(1, Int(hypot((b.x - a.x) * w, (b.y - a.y) * h)))
+            for step in 0...steps {
+                let t = CGFloat(step) / CGFloat(steps), x = Int((a.x + (b.x - a.x) * t) * w), y = Int((a.y + (b.y - a.y) * t) * h)
+                for (px, py) in [(x, y), (x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1)] where px >= 0 && py >= 0 && px < Int(w) && py < Int(h) {
+                    let at = py * context.bytesPerRow + px * 4
+                    pixels[at] = 255; pixels[at + 1] = 0; pixels[at + 2] = 255
+                }
+            }
+        }
         return context.makeImage().flatMap { ScreenCapture.encodeJPEG($0) }
     }
 
@@ -188,8 +222,8 @@ enum Outline {
         return nil
     }
 
-    /// Of `points`, in the unit square, those where the picture is another one now.
-    static func covered(_ points: [CGPoint], before: Data, after: Data) -> [CGPoint] {
+    /// Of `points`, in the unit square, those where the picture is another one now. `least`: 25 for a panel over it, 6 for a mark or a line.
+    static func covered(_ points: [CGPoint], before: Data, after: Data, least: Float = 25) -> [CGPoint] {
         guard let a = FrameDiff.image(before).flatMap(picture), let b = FrameDiff.image(after).flatMap(picture), a.width == b.width, a.height == b.height
         else { return [] }
         return points.filter { p in
@@ -201,7 +235,7 @@ enum Outline {
                     changed += abs(a.l[i] - b.l[i]) + abs(a.a[i] - b.a[i]) + abs(a.b[i] - b.b[i]); count += 1
                 }
             }
-            return count > 0 && changed / count > 25
+            return count > 0 && changed / count > least
         }
     }
 
@@ -214,13 +248,15 @@ enum Outline {
             guard
                 let context = CGContext(
                     data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                    bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
             else { return false }
             context.interpolationQuality = .high
             context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
         guard drawn else { return nil }
+        // Blue first, the one order that is the same on every system.
+        for i in stride(from: 0, to: bytes.count, by: 4) { bytes.swapAt(i, i + 2) }
         return picture(rgb: bytes, stride: 4, width: w, height: h)
     }
 

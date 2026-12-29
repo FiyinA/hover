@@ -5857,12 +5857,13 @@ import ImageIO
             let within = CGRect(origin: unit(room.origin), size: CGSize(width: room.width / bounds.width, height: room.height / bounds.height))
             let points = inside.map(unit)
             guard let image = FrameDiff.image(sharp.jpeg) else { throw ScreenError.capture("unreadable picture") }
-            let areas = await Task.detached {
+            let read = await Task.detached {
                 Outline.picture(image).map {
                     Outline.near(
                         points[0], and: Array(points.dropFirst()), in: $0, within: within, apart: Outline.apart / bounds.width, reach: 110 / bounds.width)
-                } ?? []
+                }
             }.value
+            guard let areas = read else { throw ScreenError.capture("unreadable picture") }
             // One clear area: no need to ask. Several, or one beside the point: Holo looks at them drawn.
             if areas.count == 1, areas[0].past.isEmpty == false || areas[0].contains(points[0]) {
                 found = areas[0]
@@ -5887,7 +5888,9 @@ import ImageIO
                     + "with visible_part true, only what shows is traced.", true, false
             )
         }
-        let corners = found.corners.map { CGPoint(x: frame.bounds.minX + $0.x * frame.bounds.width, y: frame.bounds.minY + $0.y * frame.bounds.height) }
+        let corners = Outline.closing(found.corners).map {
+            CGPoint(x: frame.bounds.minX + $0.x * frame.bounds.width, y: frame.bounds.minY + $0.y * frame.bounds.height)
+        }
         let input = executor.input
         screen?.markAction()
         var placed = 0
@@ -5900,16 +5903,31 @@ import ImageIO
                     throw InputError("Another app came in front.")
                 }
                 emit(gen, .caption("Tracing · \(what) · \(min(i + 1, corners.count))/\(corners.count)"))
-                if i == 3, let after = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg {
-                    // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
-                    let rest = corners[3...].map {
+                if i == 3 {
+                    let units = corners.map {
                         CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
                     }
-                    let covered = await Task.detached { Outline.covered(rest, before: before, after: after) }.value
-                    if !covered.isEmpty {
-                        throw InputError(
-                            "a panel opened over \(covered.count) of the next corners. Undo this shape, move the view so that the area is clear of the panel, then call trace_area again."
-                        )
+                    // Without the drawing tool, or with a window over the page, the next clicks would press what is there.
+                    var after: Data?, marked = false
+                    for wait in [0, 700, 1500] as [UInt64] where !marked {
+                        try await Task.sleep(nanoseconds: wait * 1_000_000)
+                        guard let now = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg else { continue }
+                        after = now
+                        marked = await Task.detached { Outline.covered(Array(units[..<3]), before: before, after: now, least: 6).count > 1 }.value
+                    }
+                    if let after {
+                        guard marked else {
+                            throw InputError(
+                                "nothing shows where the first corners were clicked. The drawing tool is not on, or a window covers the area: look at the screenshot, close that window, turn the tool on, then call trace_area again."
+                            )
+                        }
+                        // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
+                        let covered = await Task.detached { Outline.covered(Array(units[3...]), before: before, after: after) }.value
+                        if !covered.isEmpty {
+                            throw InputError(
+                                "a panel opened over \(covered.count) of the next corners. Undo this shape, move the view so that the area is clear of the panel, then call trace_area again."
+                            )
+                        }
                     }
                 }
                 if i == corners.count {
@@ -5925,6 +5943,14 @@ import ImageIO
             if input.holdsAnything { input.releaseAll() }
             log?.event("areaTraced", metrics: .init(step: step), debug: ["corners": corners.count, "placed": placed, "error": "\(error)"])
             return ("✗ Stopped after \(placed) of \(corners.count) corners: \(error.localizedDescription)", true, true)
+        }
+        // The page now measures the shape and lays its panel out again: the next picture must show the buttons where they will stay.
+        var seen = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false), still = 0
+        for _ in 0..<14 where still < 3 {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard let now = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false), let last = seen else { break }
+            still = (FrameDiff.change(last, now, region: CGRect(x: 0, y: 0, width: 1000, height: 1000)) ?? 1) < 0.02 ? still + 1 : 0
+            seen = now
         }
         log?.event("areaTraced", metrics: .init(step: step, ms: ms(since: t0)), debug: ["corners": corners.count, "past": past])
         return (

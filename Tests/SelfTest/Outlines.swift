@@ -71,6 +71,11 @@ import Foundation
     check(ground.isEmpty, "nothing on plain ground: \(ground.count)")
     check(Outline.drawn(inside[0].corners, on: blank()) != nil, "an outline can be drawn to be judged")
 
+    // A page closes a shape on a click near its first corner: the last corner must be far from it.
+    let crowded = [CGPoint(x: 0, y: 0), CGPoint(x: 5, y: 0), CGPoint(x: 5, y: 9), CGPoint(x: 0, y: 1)]
+    let begun = Outline.closing(crowded)
+    check(begun == [crowded[3], crowded[0], crowded[1], crowded[2]], "the outline begins on its longest side: \(begun)")
+
     func offers(_ r: String) -> Bool { HoloTools.schemas(for: r).contains { ($0["function"] as? [String: Any])?["name"] as? String == "trace_area" } }
     check(offers("Trace the lava field on Google Earth") && offers("Draw a polygon around the lake"), "the tool comes with a shape to draw")
     check(!offers("What is the weather tomorrow?"), "and only then")
