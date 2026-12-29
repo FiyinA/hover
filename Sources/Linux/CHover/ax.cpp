@@ -172,13 +172,20 @@ HVElement *reference(GVariant *v) {
   if (!*b || strstr(p, "/null")) return nullptr;
   return made(b, p);
 }
+/// Not those of a sheet: LibreOffice says it has two billion cells, and would make every one of them before it answers, frozen until its
+/// memory is full. `hv_ax_at` still finds the one at a place.
 std::vector<HVElement *> children(HVElement *e, HVStatus &status) {
-  auto a = ask(e, A, "GetChildren");
+  constexpr int most = 5000, endless = 50000;
   std::vector<HVElement *> out;
+  auto count = std::move(ask(e->bus, e->path, {property(A, "ChildCount")})[0]);
+  // One that does not answer is not made to wait twice.
+  if (count.status == HV_UNREADABLE) return status = HV_UNREADABLE, out;
+  if (double n = number(count, 0); n < 0 || n > endless) return status = HV_OK, out;
+  auto a = ask(e, A, "GetChildren");
   status = a.status;
   if (!a || !g_variant_is_of_type(a.v, G_VARIANT_TYPE("(a(so))"))) return out;
   GVariant *list = g_variant_get_child_value(a.v, 0);
-  for (gsize i = 0, n = std::min<gsize>(g_variant_n_children(list), 5000); i < n; i++) {
+  for (gsize i = 0, n = std::min<gsize>(g_variant_n_children(list), most); i < n; i++) {
     GVariant *one = g_variant_get_child_value(list, i);
     if (auto c = reference(one)) out.push_back(c);
     g_variant_unref(one);
