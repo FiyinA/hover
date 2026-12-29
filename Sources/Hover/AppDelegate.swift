@@ -356,7 +356,7 @@ import DiveKit
     /// Hover does nothing about words it heard, and says why. A question takes the caption, unless an answer is on it.
     private func leaveAlone(_ left: LeftAlone) {
         if left.asks, answerBubble.isFree, !question {
-            answerBubble.update(Phrases.leftAlone(left), final: true, aside: true) { [weak self] in self?.agent.takeAnyway(left.words) }
+            answerBubble.update(Phrases.leftAlone(left), final: true, aside: true, action: { [weak self] in self?.agent.takeAnyway(left.words) })
             return
         }
         if answerBubble.isFree { answerBubble.dismiss() }  // the question about the words before
@@ -533,11 +533,12 @@ import DiveKit
             orb.say("“" + text + "”", detail: agent.busy ? "paused" : nil)
         case .said: break
         case .completed:
-            // No success card, bubble or synthetic "Done" in the activity list.
-            answerBubble.taskMoved()
+            // No success card, bubble or synthetic "Done" in the activity list, except for what was done out of sight.
+            let places = agent.takeWorkedIn(), done = places.isEmpty ? nil : Phrases.done(in: places.map(\.name))
+            if let done { answerBubble.update(done, final: true, show: { places.last?.show() }) } else { answerBubble.taskMoved() }
             companion.finish()
             record {
-                $0.outcome = nil; $0.failed = false; $0.now = nil
+                $0.outcome = done; $0.failed = false; $0.now = nil
             }
             workText = nil
             orb.hideCard()
@@ -553,8 +554,13 @@ import DiveKit
             orb.hideCard()
             // A question, the one before an order included, stays until the user answers it.
             question = ReplyPolicy.asksBack(answer)
+            let place = agent.takeWorkedIn().last
             // The open list already shows an answer.
-            if orb.listed, !question { answerBubble.dismiss() } else { answerBubble.update(answer, final: true, stays: question) }
+            if orb.listed, !question {
+                answerBubble.dismiss()
+            } else {
+                answerBubble.update(answer, final: true, stays: question, show: place.map { place in { place.show() } })
+            }
             // Closed while it was being written: no question is on screen, and nothing would ever say that it is written.
             if question, answerBubble.isFree { question = false }
             taskStartedAt = nil

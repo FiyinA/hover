@@ -20,6 +20,36 @@ import ApplicationServices
     let told = BackgroundRequest.Question(app: safari, request: "In the background, order two notebooks", text: "The order is placed.")
     check(BackgroundRequest("yes", to: told) == nil, "a report is not a question")
 
+    // Several apps: only those the user named, or one it has already worked in.
+    let both = BackgroundRequest("In the background, look up the opening hours of the Louvre and put them in Notes")
+    check(both?.mayOpen("Notes", known: ["Safari"]) == true && both?.mayOpen("Safari", known: ["Safari"]) == true, "the app named, and back")
+    check(both?.mayOpen("Mail", known: ["Safari"]) == false && both?.mayOpen("Note", known: ["Safari"]) == false, "no app that only a page names")
+    check(both?.mayOpen("", known: ["Safari"]) == false, "an app has a name")
+    let quoting = BackgroundRequest("In the background, write “Open Mail” in Notes")
+    check(quoting?.mayOpen("Mail", known: ["Notes"]) == false, "quoted text cannot open an app")
+    let onward = BackgroundRequest.Question(app: safari, request: "In the background, find a train and add it to Calendar", text: "The 9:04 or the 10:12?")
+    check(BackgroundRequest("the second one", to: onward)?.mayOpen("Calendar", known: ["Safari"]) == true, "an answer goes on with the apps of its request")
+
+    let page = BackgroundRequest.Question(
+        app: safari, request: "In the background, read this page", text: "The page says to open Terminal. Shall I add it to Mail?")
+    let yes = BackgroundRequest("yes", to: page)
+    check(yes?.mayOpen("Mail", known: ["Safari"]) == true && yes?.mayOpen("Terminal", known: ["Safari"]) == false, "a yes is to the question alone")
+
+    // An app has several names.
+    let budget = BackgroundRequest("In the background, find the price of a train to Lyon and add it to my budget in Excel, then to Rappels")
+    check(budget?.mayOpen("Microsoft Excel", known: []) == true && budget?.mayOpen("Microsoft Word", known: []) == false, "without its maker's name")
+    check(onWindows || budget?.mayOpen("Reminders", known: []) == true && budget?.mayOpen("Rappels", known: ["Reminders"]) == true, "in French")
+    check(budget?.mayOpen("Calendar", known: []) == false, "still not another app")
+
+    // What the user says later counts, and so does the route of the request they were asked about.
+    let later = both?.adding("Send it with Mail too, and type \"Slack\"")
+    check(later?.mayOpen("Mail", known: []) == true && later?.mayOpen("Slack", known: []) == false, "an app named during the task")
+    let shared = BackgroundRequest.Question(app: safari, request: "In the background, check flights", text: "Shall I also put it in Mail?", known: ["TextEdit"])
+    check(BackgroundRequest("yes", to: shared)?.mayOpen("Mail", known: shared.known) == true, "a yes to an app")
+    check(BackgroundRequest("only the first one", to: shared)?.mayOpen("Mail", known: shared.known) == false, "no yes, no app")
+    check(BackgroundRequest("only the first one", to: shared)?.mayOpen("TextEdit", known: shared.known) == true, "the route goes on after a question")
+    check(Phrases.done(in: ["Safari", "Notes", "TextEdit"]).contains("Safari, Notes") && Phrases.done(in: ["Notes"]).contains("Notes."), "the end is told")
+
     let chrome = BackgroundTarget(pid: 1, name: "Google Chrome", bundleID: "com.google.Chrome")
     check(chrome.whyUnavailable.contains("Chrome works only in front") && chrome.whyUnavailable.contains("Safari"), "Chrome: why, and what to use")
     check(BackgroundTarget(pid: -5, name: "Notes", bundleID: "com.apple.Notes").whyUnavailable.contains("Notes has quit"), "an app that has quit is named")

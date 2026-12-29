@@ -31,6 +31,13 @@ final class ReplyPage: DropPage {
     var onWritten: (() -> Void)?
     /// What a press does, for those who cannot click it.
     var action: (() -> Void)? { didSet { setAccessibilityRole(action == nil ? .group : .button) } }
+    /// A button under the last word.
+    var button: ChipButton? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let button { button.isHidden = true; addSubview(button) }
+        }
+    }
     private var text = "", complete = false, width: CGFloat = 0, dirty = false, told = false
 
     init(onClose: @escaping () -> Void, onReply: @escaping () -> Void) {
@@ -54,7 +61,13 @@ final class ReplyPage: DropPage {
             setAccessibilityLabel(answer.plain)
         }
         let written = answer.written
-        let size = NSSize(width: max(replies ? reply.wide + 20 : 64, written.width + Self.left + Self.right), height: written.height + 2 * Self.top)
+        var size = NSSize(width: max(replies ? reply.wide + 20 : 64, written.width + Self.left + Self.right), height: written.height + 2 * Self.top)
+        if let button, isDone {
+            button.isHidden = false
+            button.setFrameOrigin(NSPoint(x: Self.left, y: Self.top + written.height + 8))
+            // The bead takes the pointer near the lower edge.
+            size = NSSize(width: max(size.width, button.frame.maxX + Self.left), height: button.frame.maxY + (replies ? 22 : Self.top))
+        }
         cross.setFrameOrigin(NSPoint(x: size.width - 9 - CloseCross.side, y: cross.frame.minY))
         return size
     }
@@ -75,7 +88,10 @@ final class ReplyPage: DropPage {
         }
         return writes
     }
-    override func target(_ p: NSPoint) -> NSView? { cross.frame.insetBy(dx: -4, dy: -4).contains(p) ? cross : nil }
+    override func target(_ p: NSPoint) -> NSView? {
+        if let button, !button.isHidden, button.frame.contains(p) { return button }
+        return cross.frame.insetBy(dx: -4, dy: -4).contains(p) ? cross : nil
+    }
     override func accessibilityPerformPress() -> Bool { action?(); return action != nil }
 }
 

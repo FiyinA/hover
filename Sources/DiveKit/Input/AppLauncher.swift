@@ -6,8 +6,18 @@ public enum AppLauncher {
         "chrome": "com.google.Chrome", "googlechrome": "com.google.Chrome", "谷歌浏览器": "com.google.Chrome",
         "safari": "com.apple.Safari", "finder": "com.apple.finder", "访达": "com.apple.finder",
         "terminal": "com.apple.Terminal", "终端": "com.apple.Terminal", "notes": "com.apple.Notes",
-        "备忘录": "com.apple.Notes", "systemsettings": "com.apple.systempreferences", "系统设置": "com.apple.systempreferences",
+        "rappels": "com.apple.reminders", "calendrier": "com.apple.iCal", "raccourcis": "com.apple.shortcuts", "musique": "com.apple.Music",
+        "excel": "com.microsoft.Excel", "备忘录": "com.apple.Notes", "systemsettings": "com.apple.systempreferences", "系统设置": "com.apple.systempreferences",
     ]
+
+    /// What a user may call this app: its name, without its maker's, and the names above.
+    static func names(of app: String) -> Set<String> {
+        let url = resolveExact(app), id = url.flatMap(identifier)
+        var names = Set([app, url?.deletingPathExtension().lastPathComponent].compactMap { $0 }.map(Agent.normalize))
+        for maker in ["microsoft ", "google ", "adobe "] { names.formUnion(names.filter { $0.hasPrefix(maker) }.map { String($0.dropFirst(maker.count)) }) }
+        if let id { names.formUnion(aliases.filter { $0.value == id }.keys) }
+        return names.filter { !$0.isEmpty }
+    }
 
     static func normalize(_ s: String) -> String {
         s.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ".app", with: "")

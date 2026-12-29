@@ -87,6 +87,8 @@ import Foundation
 
     func asks(_ name: String, _ count: Int) -> String? { F.question(name, ["names": Array(repeating: "a", count: count), "to": "~/Documents/Bills"]) }
     check(asks("trash_files", 1) == "Move 1 item to the Trash", "a deletion is asked")
+    let many = F.which(["at": NSHomeDirectory() + "/Desktop/", "names": ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]])
+    check(many == " in ~/Desktop: a.txt, b.txt, c.txt and 2 more", "which files, when the user does not see them:\(many)")
     check(
         asks("move_files", 5) == nil && asks("move_files", 6) == "Move 6 items to Bills" && asks("rename_files", 6) == "Rename 6 items", "so are many changes")
 
@@ -111,5 +113,9 @@ import Foundation
     }
     check(F.tools.isSubset(of: tools(true)) && F.tools.isDisjoint(with: tools(false)), "offered only with Finder in front")
     check(!OutcomeVerifier.mayChangeState("list_files") && F.tools.filter { OutcomeVerifier.mayChangeState($0) }.count == 4, "only listing changes nothing")
-    check(!F.tools.contains { BackgroundRequest.permits($0, browser: false) }, "not in the background")
+    check(
+        F.tools.allSatisfy {
+            BackgroundRequest.permits($0, browser: false, app: "com.apple.finder") && !BackgroundRequest.permits($0, browser: false, app: "com.apple.Notes")
+        },
+        "in the background, only while it works in Finder")
 }

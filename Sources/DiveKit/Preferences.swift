@@ -130,9 +130,9 @@ public enum Preferences {
     /// Go to a tab that is already open for an address instead of opening it again
     public static var reuseTabs: Bool { store.object(forKey: "reuseTabs") as? Bool ?? true }
 
-    /// Work in the app in front without your pointer or screen (also in the Hover menu)
+    /// Work in the app in front without your pointer or screen (also in the Hover menu). On the Mac only
     public static var background: Bool {
-        get { store.bool(forKey: "background") }
+        get { BackgroundRequest.isAvailable && store.bool(forKey: "background") }
         set { store.set(newValue, forKey: "background") }
     }
 

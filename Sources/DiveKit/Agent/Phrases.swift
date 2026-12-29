@@ -29,6 +29,14 @@ import Foundation
     /// `english` in the language of the user. Anything that is not one of Hover's own sentences comes back as it is.
     public static func shown(_ english: String) -> String { french ? inFrench(english) : english }
 
+    /// The end of a background task that has nothing else to say.
+    public static func done(in apps: [String]) -> String {
+        let and = french ? " et " : " and "
+        let list = apps.count > 1 ? apps.dropLast().joined(separator: ", ") + and + apps[apps.count - 1] : apps.first ?? ""
+        return (french ? "C’est fait dans " : "Done in ") + list + "."
+    }
+    public static var show: String { french ? "Afficher" : "Show" }
+
     /// Asks whether words were for Hover, in their own language: they are no request yet, so the language of the rest stays.
     public static func leftAlone(_ left: LeftAlone) -> String {
         let words = left.words.count > 90 ? left.words.prefix(90).trimmingCharacters(in: .whitespaces) + "…" : left.words

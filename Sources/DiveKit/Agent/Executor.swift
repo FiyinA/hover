@@ -57,6 +57,8 @@ public enum InkEvent: Sendable {
     var backgroundField: AXElement?
     /// The list of choices the last background click read: the text that follows picks one. No choices: a button of the page.
     var backgroundList: (element: AXElement, choices: [String]?)?
+    /// The search of a page that cmd+f opened: the words that follow are looked for in the page.
+    var backgroundSearch: PageSearch?
     /// Recently executed lines, for the "Confirmed commands" context.
     public private(set) var confirmed: [String] = []
 
@@ -156,7 +158,7 @@ public enum InkEvent: Sendable {
 
     /// Waits until the user has been quiet long enough for this command (up to 20 s).
     func waitForQuiet(_ command: Command) async throws {
-        // In the background the user's own clicks and keys go to their app, not to ours: nothing to wait for.
+        // In the background the user's own clicks and keys go to their app: only those in the app worked in count (`TouchPause`).
         guard command.waitsForUser, background == nil else { return }
         let deadline = ProcessInfo.processInfo.systemUptime + 20
         let interrupted = userInterrupted
@@ -218,7 +220,7 @@ public enum InkEvent: Sendable {
                 }
                 do {
                     try await waitForQuiet(command)
-                    if command.waitsForUser, background == nil { try await pause.passed(since: chosen) }
+                    if command.waitsForUser { try await pause.passed(since: chosen) }
                     if let why = await refusal?(line) { throw InputError(why) }
                     try Task.checkCancellation()
                     if let reached = InputDriver.reached { reached(line); throw InputError("a self-test") }
@@ -405,7 +407,7 @@ public enum InkEvent: Sendable {
     /// Forgets what belongs to the request before. A voice session makes many without `reset`.
     func beginRequest() {
         focus = nil; userInterrupted = false; openedTab = false
-        backgroundField = nil; backgroundList = nil
+        backgroundField = nil; backgroundList = nil; backgroundSearch = nil
         lastUnread = nil; confirmedPaste = nil
     }
 
@@ -423,7 +425,7 @@ public enum InkEvent: Sendable {
 
     private func execute(_ command: Command, frame: Frame, batch: inout BatchResult, witness: ClickWitness?) async throws -> String? {
         if let target = background, command.touchesDesktop {
-            return try await executeInBackground(command, frame: frame, target: target, witness: witness)
+            return try await executeBehind(command, frame: frame, target: target, witness: witness)
         }
         clipboard.settleClick()
         switch command {

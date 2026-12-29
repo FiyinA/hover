@@ -47,9 +47,22 @@ enum FinderScript {
                 if (/^\/(System|Library|Applications|usr|bin|sbin|etc|private\/etc)\//.test(p) || (p.startsWith(home + 'Library/') && !p.startsWith(cloud))) throw new Error('system:' + p);
                 return f;
             }
-            const start = front(), here = path(start);
+            /** "~/Documents" does not depend on the window in front. */
+            const from = to => to.startsWith('~') ? app.home() : front();
+            const start = q.in ? walk(from(q.in), q.in) : q.folder ? walk(from(q.folder), q.folder) : front(), here = path(start);
             if (q.at && q.at !== here) throw new Error('changed');
             const names = f => f.items.name();
+            /** Finder sorts a folder it had not read yet while it answers: the names must be in one order before and after. */
+            function columns(f) {
+                for (let i = 0; i < 4; i++) {
+                    const all = names(f), n = all.length;
+                    if (!n) return { all, kinds: [], sizes: [], dates: [], classes: [] };
+                    const kinds = f.items.kind(), sizes = f.items.size(), dates = f.items.modificationDate(), classes = f.items.class();
+                    if ([kinds, sizes, dates, classes].every(l => l.length === n) && names(f).join('/') === all.join('/')) return { all, kinds, sizes, dates, classes };
+                    delay(0.1);
+                }
+                throw new Error('changed');
+            }
             /** What is really there under the names Holo gave: it may not see the extension. */
             function find(all, asked) {
                 const gone = [], found = asked.map(a => {
@@ -71,9 +84,7 @@ enum FinderScript {
             }
             const tasks = {
                 list() {
-                    const f = q.folder ? walk(start, q.folder) : start, all = names(f), n = all.length;
-                    const kinds = n ? f.items.kind() : [], sizes = n ? f.items.size() : [], dates = n ? f.items.modificationDate() : [], classes = n ? f.items.class() : [];
-                    if ([kinds, sizes, dates, classes].some(l => l.length !== n)) throw new Error('changed');
+                    const f = start, { all, kinds, sizes, dates, classes } = columns(f);
                     let items = all.map((name, i) => ({ name: name, kind: kinds[i], folder: classes[i] === 'folder', size: sizes[i], date: dates[i] ? dates[i].getTime() : 0 }))
                         .filter(x => !x.name.startsWith('.') && (!q.match || plain(x.name).includes(plain(q.match))));
                     const total = items.length, by = { name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }), date: (a, b) => b.date - a.date, size: (a, b) => (b.size || 0) - (a.size || 0) };

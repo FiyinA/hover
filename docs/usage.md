@@ -139,7 +139,8 @@ speech engine hears, and [Speech options](speech.md) for the engines and hands-f
 
 ## Working in the background
 
-Hover works in one app while you keep your pointer, your keyboard and the app in front. There are three ways:
+On the Mac, Hover works in other apps while you keep your pointer, your keyboard and the app in front. [Hover on Windows](windows.md)
+does not. There are three ways:
 
 | What you want | Use |
 | --- | --- |
@@ -151,12 +152,27 @@ Start with the first one.
 
 ### One request
 
-1. Open the app you want used. Its window can be behind the others, but not minimized or on another desktop.
-2. Say or type the request. Begin with “In the background” or “En arrière-plan”, and name the app as your Mac writes it:
+1. If the app you want used is open, its window can be behind the others, but not minimized or on another desktop.
+2. Say or type the request, in any of the [15 languages](speech.md#languages) Hover hears. Begin with “In the background”,
+   “En arrière-plan”, “Im Hintergrund”, “En segundo plano”, “バックグラウンドで”…, and name the app as your Mac writes it:
    - “In the background, add milk to the list in TextEdit”
    - “En arrière-plan, cherche les horaires de train entre Paris et Lyon”: the web goes to Safari
    - “In the background, summarize this window”: the window in front of you
-3. Go on with your work. A question or some research ends with an answer on screen, a simple action ends silently.
+3. Go on with your work. A question or some research ends with an answer on screen, a simple action with “Done in Notes”.
+
+One request can go through several apps, named or not: “In the background, check flights to Lisbon and write a summary
+document”. Hover chooses the apps from your words before it looks at any page, and works in one after the other: Safari for the
+web, TextEdit for a document, Notes, Calendar, Reminders, Mail, Numbers or Excel, Finder, Contacts, Photos, Shortcuts, Spotify or
+Music. To use another app, name it, also while the task runs. What a page says cannot open one.
+
+At the end Hover tells you where the work was done, with a **Show** button that brings that app to the front.
+
+If you click, scroll or type in the app Hover is working in, it pauses, and goes on from a new look about two seconds after you
+stop. Moving the pointer over it does not count. In your other apps, do what you like.
+
+Except for Safari, these apps can stay hidden meanwhile: Hover works them through
+[their own scripting interface](#apps-worked-without-clicking) and opens no window. When that is not enough, it shows the app's window behind yours. Every other app, Safari included,
+needs a window on the desktop you are on, which yours may cover.
 
 If Hover asks something, answer in a few words (“yes”, “the second one”): it goes on in the same app. Your next request
 uses the pointer again. To stop, say “stop” or “arrête”, or press <kbd>Esc</kbd> twice.
@@ -185,7 +201,7 @@ has no name, for instance, and each button can be pressed once.
 
 - **Chrome, Edge, Brave, Arc, Opera and Vivaldi work only in front.** Use Safari for the web.
 - If the window is minimized, closed or left on another desktop during the task, Hover stops and tells you which app it lost.
-  A window that is minimized before the task is reopened, over yours.
+  A window that is minimized before the task is reopened, over yours. The apps that can stay hidden are not concerned.
 - If the Mac locks, Hover stops and says so.
 - No drag, hover, copy, paste or system right-click menu. Maps, games and drawings mostly ignore background clicks.
 - A list of choices opens over your screen for an instant. A key you press at that moment can be lost.
@@ -228,7 +244,7 @@ those off the screen, and reads back what it writes.
 - Before it replaces filled cells, Hover asks and waits for your yes.
 - What it reads (up to 200 rows and 30 columns at a time) goes to the model, as screenshots do. A hidden app or window is
   never read.
-- Charts, filters and pivot tables still go through the screen. Background mode does not use this.
+- Charts, filters and pivot tables still go through the screen.
 
 ## Files in Finder
 
@@ -241,6 +257,19 @@ screenshots”. It sees every file, also those off the screen.
 - Before it deletes, or moves or renames more than 5 items, Hover asks and waits for your yes.
 - Names, sizes and dates go to the model, not what the files hold. Hidden files, and the folders of macOS and of apps, are
   left alone.
+
+## Apps worked without clicking
+
+In Calendar, Reminders, Notes, TextEdit, Mail, Contacts, Photos, Shortcuts, Music and Spotify, Hover uses the app's own scripting
+interface when it can, in front as in the background. [Numbers and Excel](#spreadsheets) and [Finder](#files-in-finder) work the same way. It reads what is off the screen, and adds an event, a reminder or a note without clicking.
+
+- macOS asks once for each app whether Hover may control it. If you refuse, Hover works with the screen.
+- What it reads there goes to the model, as screenshots do.
+- It writes a mail as a draft and never sends it that way. It adds no guest to an event, and deletes nothing.
+- In the background, a new document is saved in your Documents folder. In front, Hover types in the document you see.
+- Repeating events can be missing from what it reads in Calendar.
+- In Photos it searches and makes albums, but does not see the pictures.
+- A shortcut can do anything, so Hover asks before it runs one.
 
 ## Window controls and app preferences
 

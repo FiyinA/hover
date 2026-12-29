@@ -83,7 +83,8 @@ public struct MadeTool: Codable, Equatable, Sendable {
 
     static func isName(_ s: String) -> Bool { s.range(of: "^[a-z][a-z0-9_]{2,39}$", options: .regularExpression) != nil }
     private static func isArgument(_ s: String) -> Bool { s.range(of: "^[A-Za-z_][A-Za-z0-9_]{0,39}$", options: .regularExpression) != nil }
-    private static let taken = offered.union(own).union(HoloTools.schemas.compactMap { ($0["function"] as? [String: Any])?["name"] as? String })
+    private static let taken = offered.union(own).union(AppEvents.tools).union(
+        HoloTools.schemas.compactMap { ($0["function"] as? [String: Any])?["name"] as? String })
 
     /// An object, also when Holo wrote it as text.
     public static func object(_ value: Any?) -> [String: Any]? {

@@ -6,7 +6,9 @@ import UniformTypeIdentifiers
 enum FinderFiles {
     static let tools: Set<String> = ["list_files", "move_files", "rename_files", "new_folder", "trash_files"]
 
-    static func inFront() -> AppScript.Target? { AppScript.inFront(["com.apple.finder": "Finder"]) }
+    static let apps = ["com.apple.finder": "Finder"]
+
+    static func inFront() -> AppScript.Target? { AppScript.inFront(apps) }
 
     // MARK: what Holo asks for
 
@@ -16,6 +18,12 @@ enum FinderFiles {
 
     /// The script's input for a call, checked. Throws what Holo must correct.
     static func query(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
+        var q = try asked(name, args)
+        if name != "list_files", let folder = args["folder"] as? String, !folder.isEmpty { q["in"] = try place(folder) }
+        return q
+    }
+
+    private static func asked(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
         func names(_ value: Any?, example: String) throws -> [String] {
             guard let list = value as? [String], !list.isEmpty else { throw InputError("\(name) needs names, e.g. \(example).") }
             guard list.count <= maxItems else { throw InputError("At most \(maxItems) items per call: do it in several calls.") }
@@ -120,13 +128,20 @@ enum FinderFiles {
     static func question(_ name: String, _ query: [String: Any]) -> String? {
         let names = query["names"] as? [String] ?? [], n = names.count, items = "\(n) item\(n == 1 ? "" : "s")"
         switch name {
-        case "trash_files": return "Move \(items) to the Trash"
+        case "trash_files": return "Move \(items)" + ((query["in"] as? String).map { " of \(line($0))" } ?? "") + " to the Trash"
         case "move_files" where n > fewItems:
             let to = (query["to"] as? String ?? "").split(separator: "/").last ?? ""
             return "Move \(items) to \(["..", "~", "."].contains(to) ? "another folder" : String(to))"
         case "rename_files" where n > fewItems: return "Rename \(items)"
         default: return nil
         }
+    }
+
+    /// For a question about files that the user does not see: their folder, and the first of them.
+    static func which(_ look: [String: Any]) -> String {
+        let names = look["names"] as? [String] ?? [], more = names.count - 3
+        let folder = (look["at"] as? String).map { " in " + short($0) } ?? ""
+        return folder + (names.isEmpty ? "" : ": " + names.prefix(3).map(line).joined(separator: ", ")) + (more > 0 ? " and \(more) more" : "")
     }
 
     // MARK: running
