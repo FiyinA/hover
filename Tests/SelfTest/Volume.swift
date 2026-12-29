@@ -115,7 +115,14 @@ import Foundation
     try Data("<kml/>".utf8).write(to: file)
     check(read(claim).contains("in the folder Mes documents"), "the final check reads that it is there")
     check(read(claim, since: Date(timeIntervalSinceNow: 60)).isEmpty, "one from before the task proves nothing")
-    try Data("<kml/>".utf8).write(to: folder.appendingPathComponent("Lava field 2021.kml"))
-    check(read("I saved it as Lava field 2021.kml in Documents.").hasPrefix("The file Lava field 2021.kml is"), "a name with spaces is found on the disk")
+    for (name, said) in [
+        ("Lava field 2021.kml", "I saved it as Lava field 2021.kml in Documents."),
+        ("Champ de lave.kml", "Le fichier «\u{A0}Champ de lave.kml\u{A0}» est enregistré."),
+        ("Budget.numbers", "Saved as Budget.numbers."), ("Two words.txt", "Saved as 'Two words.txt'."), ("Notes.txt", "The note is saved (Notes.txt)."),
+        ("R&D.pdf", "Saved as R&D.pdf."), ("Paris, 2021.tar.gz", "Saved as Paris, 2021.tar.gz."),
+    ] {
+        try Data("x".utf8).write(to: folder.appendingPathComponent(name))
+        check(read(said).hasPrefix("The file \(name) is"), "a name is found as people write it: \(said)")
+    }
     check(SavedFiles.usual.count == 4 && SavedFiles.usual.allSatisfy(\.isFileURL), "the system says where people save")
 }

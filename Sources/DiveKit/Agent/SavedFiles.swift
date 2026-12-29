@@ -6,18 +6,18 @@ enum SavedFiles {
     /// The names in a text that have an extension, each with the words before it, the longest first: only the disk can tell where
     /// "I saved it as Lava field.kml" begins to be a name.
     static func names(in text: String) -> [[String]] {
-        let pattern = #"[\p{L}\p{N}_(][\p{L}\p{N}_.()\-]*\.[A-Za-z][A-Za-z0-9]{1,4}(?![\p{L}\p{N}/])"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        // What ends a name on every system, and the marks a report puts around one.
+        let ends = "\"“”„«»*`:/\\\n"
+        guard let regex = try? NSRegularExpression(pattern: #"[^\s"“”„«»*`:/\\]+\.[A-Za-z][A-Za-z0-9]{1,9}(?![\p{L}\p{N}/\\])"#) else { return [] }
         var found: [[String]] = []
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let range = Range(match.range, in: text) else { continue }
-            let before = text[..<range.lowerBound].split(omittingEmptySubsequences: false) { "\"“”«»*`:/\\\n".contains($0) }.last ?? ""
-            var name = String(text[range]), names = [name]
-            for word in before.split(separator: " ").suffix(7).reversed() {
-                name = word + " " + name
-                names.append(name)
+            let line = text[..<range.upperBound].split(omittingEmptySubsequences: false) { ends.contains($0) }.last ?? ""
+            let names = line.split(whereSeparator: \.isWhitespace).suffix(8).flatMap { word -> [String] in
+                let name = line[word.startIndex...], bare = name.drop { "('‘[".contains($0) }
+                return bare.startIndex == name.startIndex ? [String(name)] : [String(name), String(bare)]
             }
-            if !found.contains(names.reversed()) { found.append(names.reversed()) }
+            if !found.contains(names) { found.append(names) }
         }
         return found
     }
