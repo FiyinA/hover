@@ -16,9 +16,18 @@
         /// The app in front if it is one of these, unless its window or the app is hidden from Holo.
         static func inFront(_ apps: [String: String]) -> Target? {
             guard let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier, let name = apps[id],
-                !HiddenApps.hides(id), HiddenWindows.front == nil
+                !HiddenApps.hides(id), HiddenWindows.front == nil, name != "Finder" || tellsFolder
             else { return nil }
             return Target(bundleID: id, name: name == "Finder" ? app.localizedName ?? "Files" : name, pid: app.processIdentifier)
+        }
+
+        /// Whether the folder in front is known. Only GNOME's files app tells it: with Thunar or Nemo every file tool would fail, and Holo
+        /// works the window instead.
+        private static var tellsFolder: Bool {
+            var path: UnsafeMutablePointer<UInt16>?, chosen: UnsafeMutablePointer<UInt16>?
+            guard let shown = NSWorkspace.shared.folderInFront, hv_folder_shown(shown, &path, &chosen) else { return false }
+            hv_free(path); hv_free(chosen)
+            return true
         }
 
         /// `slow`: what Holo is told when the app does not answer.

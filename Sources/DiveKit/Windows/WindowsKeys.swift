@@ -118,6 +118,11 @@
         #if os(Linux)
             /// Then, on what the words above have made of it.
             private static let linux: [(String, String)] = [
+                // The files app can be in front without telling its folder.
+                (
+                    "File Explorer is not in front. Open the folder first.",
+                    "No files app that tells its folder is in front. Open the folder, or work in its window."
+                ),
                 ("the Start menu", "the app menu"), ("File Explorer", "the files app"), ("the Recycle Bin", "the Trash"), ("the taskbar", "the dock"),
                 ("la barre des tâches", "le dock"), ("(Home, This PC, a search, a dialog)", "(Recent, a search, a dialog)"), ("Ctrl+Win+", "Ctrl+Super+"),
                 ("Windows", "Linux"),
