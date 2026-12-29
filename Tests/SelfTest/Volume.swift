@@ -91,3 +91,38 @@ import Foundation
         "the final check sees what no screenshot shows")
     check(!text([]).contains("systemReadings"), "and reads as before without it")
 }
+
+@MainActor func savedFileChecks() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("hover-saved-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    // Named by the system: "Documents" on one computer, something else on another.
+    let folder = home.appendingPathComponent("Mes documents"), folders = [folder, home]
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let began = Date(timeIntervalSinceNow: -5), file = folder.appendingPathComponent("Lava.kml")
+    func read(_ claim: String, since start: Date? = nil) -> String { SavedFiles.readings(claim, since: start ?? began, in: folders).joined(separator: "\n") }
+    check(
+        SavedFiles.names(in: "Saved as **Lava.kml** in Documents: 7.24 km², see example.com/map. Done.") == [["Lava.kml"]],
+        "the file named in a report, not its figures or its links")
+    check(SavedFiles.names(in: "Saved as \"Lava field.kml\".") == [["Lava field.kml", "field.kml"]], "a name can have spaces")
+    let claim = "Saved as **Lava.kml** in Documents."
+    check(read(claim).isEmpty, "a file that is not there is no proof")
+    let bare = folder.appendingPathComponent("Lava")
+    try Data("<kml/>".utf8).write(to: bare)
+    check(read(claim).contains("without its extension"), "a name that lost its extension is said")
+    try FileManager.default.removeItem(at: bare)
+    try Data().write(to: file)
+    check(read(claim).isEmpty, "nor is an empty one, which a download leaves until it ends")
+    try Data("<kml/>".utf8).write(to: file)
+    check(read(claim).contains("in the folder Mes documents"), "the final check reads that it is there")
+    check(read(claim, since: Date(timeIntervalSinceNow: 60)).isEmpty, "one from before the task proves nothing")
+    for (name, said) in [
+        ("Lava field 2021.kml", "I saved it as Lava field 2021.kml in Documents."),
+        ("Champ de lave.kml", "Le fichier «\u{A0}Champ de lave.kml\u{A0}» est enregistré."),
+        ("Budget.numbers", "Saved as Budget.numbers."), ("Two words.txt", "Saved as 'Two words.txt'."), ("Notes.txt", "The note is saved (Notes.txt)."),
+        ("R&D.pdf", "Saved as R&D.pdf."), ("Paris, 2021.tar.gz", "Saved as Paris, 2021.tar.gz."),
+    ] {
+        try Data("x".utf8).write(to: folder.appendingPathComponent(name))
+        check(read(said).hasPrefix("The file \(name) is"), "a name is found as people write it: \(said)")
+    }
+    check(SavedFiles.usual.count == 4 && SavedFiles.usual.allSatisfy(\.isFileURL), "the system says where people save")
+}

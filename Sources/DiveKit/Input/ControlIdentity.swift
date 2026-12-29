@@ -201,6 +201,12 @@ struct NativeClick: Sendable {
     let correction: (x: Int, y: Int)?
     let blocked: Bool
 
+    /// Chrome answers a first question about a place from memory, which can be the map under a bar of icons: the next answer is right.
+    private static func again(_ point: CGPoint, _ pid: pid_t?) -> ClickWitness? {
+        usleep(50_000)
+        return ClickWitness.capture(point, pid: pid)
+    }
+
     static func prepare(at point: CGPoint, label: String, frame: Frame, pid: pid_t?, correct: Bool) -> Self {
         let result = correct ? AXTarget.resolve(point: point, described: label, pid: pid) : nil
         let rejected = Self(resolution: result, witness: nil, correction: nil, blocked: true)
@@ -209,14 +215,15 @@ struct NativeClick: Sendable {
             guard let element = result.element, let grid = frame.grid(element.center) else { return rejected }
             let destination = frame.point(Double(grid.x), Double(grid.y))
             let number = AXTarget.number(in: label), byNumber = number != nil && number == AXTarget.number(in: element.name)
-            guard let bound = ClickWitness.capture(destination, pid: pid) else {
+            let byIcon = result.under.map { AXTarget.pickIcon(label, instead: $0, among: [element], at: point) != nil } ?? false
+            guard let bound = ClickWitness.capture(destination, pid: pid) ?? again(destination, pid) else {
                 // A table cell is not one of the controls a witness follows: the hit test decides.
                 guard byNumber, element.role == "AXCell", let there = AXTarget.element(at: destination, pid: pid), CFEqual(there.ref, element.ref)
                 else { return rejected }
                 return Self(resolution: result, witness: nil, correction: grid, blocked: false)
             }
             guard CFEqual(bound.ref, element.ref), bound.identity.pid == element.pid, !bound.identity.secure,
-                bound.identity.enabled, byNumber || AXTarget.exactLabel(label, bound.identity.label)
+                bound.identity.enabled, byNumber || byIcon || AXTarget.exactLabel(label, bound.identity.label)
             else { return rejected }
             return Self(resolution: result, witness: bound, correction: grid, blocked: false)
         }

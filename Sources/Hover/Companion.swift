@@ -4,8 +4,9 @@ import DiveKit
 /// The agent's hand on the mouse, and nothing else: a ring around the pointer (or Hover's own arrow, of glass with `glassLook`), a wave where it presses, and a small tag that
 /// says what it touched.
 ///
-/// It shows only while Hover really moves the mouse; it goes as soon as the agent lets go (1.2 s without a move) or the user
-/// moves the mouse. What Hover is doing overall (listening, thinking, done) is the orb's job.
+/// One pointer at a time. From the agent's first move to the end of its task, only its own arrow shows; the user's comes back as soon as they
+/// touch the mouse. Between two moves too: an arrow that changed at each step looked like two. The ring, which goes around the real arrow,
+/// leaves 1.2 s after a move. What Hover is doing overall (listening, thinking, done) is the orb's job.
 @MainActor final class Companion {
     private let panel = OverlayPanel()
     private let hand = HandView()
@@ -19,8 +20,11 @@ import DiveKit
     private var link: FrameLink?
     private var last: CFTimeInterval = 0
 
-    /// Without a move for this long, the agent has let go of the mouse.
+    /// The ring leaves this long after the last move.
     private static let release: Double = 1.2
+    /// Farther than this from the agent's arrow, the mouse was moved by the user, whether or not the agent was told. A hand that rests
+    /// on the trackpad moves it by less.
+    private static let astray: CGFloat = 12
 
     init() { panel.contentView = hand }
 
@@ -30,7 +34,7 @@ import DiveKit
         // With the ring, the real arrow is the one that shows.
         let arrow = Preferences.glassLook || Preferences.agentPointer == "arrow"
         show(at: quartz, arrow: arrow)
-        if arrow { SystemCursor.hidden = true }
+        guard !arrow else { return }
         let work = DispatchWorkItem { [weak self] in self?.hide() }
         letGo = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.release, execute: work)
@@ -64,8 +68,9 @@ import DiveKit
     func hide() {
         letGo?.cancel(); letGo = nil
         shown = false; marks = false
-        SystemCursor.hidden = false
         hand.leave()
+        SystemCursor.hidden = false
+        link?.rate = 120
     }
 
     private func show(at quartz: CGPoint, arrow: Bool) {
@@ -77,13 +82,21 @@ import DiveKit
         let visible = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
         hand.go(to: NSPoint(x: tip.x - screen.frame.minX, y: tip.y - screen.frame.minY), in: visible, arrow: arrow, jump: moved || link == nil)
         shown = true
-        guard link == nil else { return }
+        SystemCursor.hidden = arrow
+        guard link == nil else { link?.rate = 120; return }
         panel.orderFrontRegardless()
         last = 0
         link = FrameLink(hand) { [weak self] in self?.frame($0) }
     }
 
     private func frame(_ now: CFTimeInterval) {
+        SystemCursor.stayHidden()
+        if shown, hand.still {
+            // Nothing to draw: it only looks at where the mouse is.
+            let mouse = NSEvent.mouseLocation
+            guard SystemCursor.hidden, hypot(mouse.x - tip.x, mouse.y - tip.y) > Self.astray else { link?.rate = 30; return }
+            hide()
+        }
         let dt = last == 0 ? 1 / 60 : min(0.05, now - last)
         last = now
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -126,6 +139,8 @@ private final class HandView: LayerView {
     private var visible = NSRect.zero
     /// Since the last press, and how long the tag still stays.
     private var pressed: CGFloat = 9, hold: CGFloat = 0
+    /// Drawn, and nothing of it moves until the next `go` or `press`.
+    private(set) var still = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -165,6 +180,7 @@ private final class HandView: LayerView {
     /// `jump`: it was not there. It grows where it is instead of coming from afar.
     func go(to p: NSPoint, in visible: NSRect, arrow shows: Bool, jump: Bool) {
         self.visible = visible
+        still = false
         if jump { x.jump(p.x); y.jump(p.y) } else { x.to = p.x; y.to = p.y }
         on.to = 1
         arrow.isHidden = !shows; ring.isHidden = shows
@@ -202,12 +218,24 @@ private final class HandView: LayerView {
     func press(saying text: String) {
         give.v = -9
         pressed = 0
+        still = false
         guard !text.isEmpty else { return }
         label.text = text
         says.to = 1; hold = 1.5
     }
 
-    func leave() { on.to = 0; says.to = 0; hold = 0 }
+    /// The arrow goes at once, since the real one is back in its place.
+    func leave() {
+        if arrow.isHidden {
+            on.to = 0
+        } else {
+            on.jump(0)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            arrow.opacity = 0
+            CATransaction.commit()
+        }
+        says.to = 0; hold = 0; still = false
+    }
 
     /// True once nothing of it is left.
     func tick(_ dt: CGFloat) -> Bool {
@@ -239,7 +267,8 @@ private final class HandView: LayerView {
 
         label.alphaValue = says.x.clamped(0, 1)
         if says.x > 0.01 { label.hang(from: NSPoint(x: x.x, y: y.x), in: visible.insetBy(dx: 8, dy: 8), out: says.x) }
-        return !moving && seen < 0.02 && k == 1
+        still = !moving && k == 1 && hold <= 0
+        return still && seen < 0.02
     }
 }
 
@@ -352,6 +381,13 @@ private final class OverlayPanel: NSPanel {
                 isHidden = newValue
                 if newValue { CGDisplayHideCursor(CGMainDisplayID()) } else { CGDisplayShowCursor(CGMainDisplayID()) }
             }
+        }
+        @_silgen_name("CGCursorIsVisible") private static func visible() -> Int32
+        /// macOS shows its arrow again each time another app comes to the front, and hiding it once more needs a show first.
+        static func stayHidden() {
+            guard isHidden, visible() != 0 else { return }
+            CGDisplayShowCursor(CGMainDisplayID())
+            CGDisplayHideCursor(CGMainDisplayID())
         }
     }
 #endif

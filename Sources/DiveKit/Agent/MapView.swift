@@ -62,7 +62,12 @@ enum MapView {
     /// `request`: normalized, between spaces.
     static func hints(_ request: String) -> [String] {
         func has(_ words: [String]) -> Bool { words.contains { request.contains($0) } }
-        if has([" google earth ", " earth google "]) { return [earth] + (has([" pin ", " pins ", " placemark", " kml "]) ? [pins] : []) }
+        if has([" google earth ", " earth google "]) {
+            let draws = has(HoloTools.outlineWords.filter { $0 != "google earth" } + [" shape", " draw "])
+            let before = has([" histor", " timeline", " before ", " ago ", " avant ", " satellite image", " imagery"])
+            return [earth] + (has([" pin ", " pins ", " placemark", " kml "]) ? [pins] : []) + (draws ? [shapes] : []) + (before ? [past] : [])
+                + (has([" present", " slideshow", " fly over ", " flyover "]) ? [presentation] : [])
+        }
         if has([" openstreetmap ", " open street map "]) { return [openStreetMap] }
         return has([" maps ", " map ", " street view ", " directions "]) && !has([" apple maps "]) ? [maps] : []
     }
@@ -85,7 +90,8 @@ enum MapView {
         The map moves to it by itself, and the next screenshot comes with its latitude and longitude: take them from there, press nothing on the map.
         """
     private static let earth = """
-        Google Earth opens on what is asked with go_to_url. A place found by its name, seen from above: https://earth.google.com/web/search/Mont+Blanc. \
+        A tab of Google Earth already open on the place is used as it is: press that tab, search nothing. \
+        Otherwise Google Earth opens on what is asked with go_to_url. A place found by its name, seen from above: https://earth.google.com/web/search/Mont+Blanc. \
         A view of your choice, best for a mountain or a monument, whose shape shows only from the side: \
         https://earth.google.com/web/@LAT,LNG,4700a,15000d,35y,90h,65t,0r, where LAT,LNG are latitude and longitude of the thing itself, never of the camera, \
         a: height of the ground there in meters, d: meters from the camera to it (a monument 800, a mountain 15000, a city 20000, an island 300000), \
@@ -95,6 +101,28 @@ enum MapView {
         It takes about 5 seconds to show: wait. If a window about news is in the way, close it. \
         If a search shows several pins or a whole region, search again with the full name in English and the country. \
         A region or a long valley has its middle anywhere: search a viewpoint or a peak in it instead.
+        """
+    private static let shapes = """
+        To draw a shape on Google Earth: look straight down (0t), with the whole area clear of the right third of the page, where a panel opens \
+        while you draw. Then call trace_area once on the area, and press nothing before: it turns the drawing tool on, finds the edge, \
+        clicks every corner and closes the shape. Thin dashed white lines on the map are borders, not your drawing. \
+        The panel then gives its area in km². Press Save to project (the first time, choose Local KML file). \
+        The name is then selected in the panel: write the name and submit. Its colors are under Edit: Fill (color, then opacity: 50% shows well) and Outline; \
+        then press Done. The map is only in this tab until you press Save as at the top: keep .kml at the end of the file's name. \
+        The title at the top left stays Untitled KML file, also once saved under another name: leave it. \
+        A shape that went wrong: close its panel with the cross before it is saved, and start again. \
+        Once something is drawn, never go to an address in this tab, which would lose it: move with the search field and the page's own buttons. \
+        To see it from the side, press the 3D button at the bottom right once: the view tilts and turns around it by itself.
+        """
+    private static let past = """
+        How a place looked before, on Google Earth: press the clock with an arrow around it in the toolbar. A bar with a line of years opens over the map: \
+        press a dot of the line, left of the year in question, or the small arrows around the date, and wait until the bottom of the page says 100% before you look. \
+        The cross at the right end of that bar brings back the pictures of today; close it before you draw.
+        """
+    private static let presentation = """
+        To present a map on Google Earth, full screen and without the tools: press the play icon left of Add to map project; the arrows at the bottom left \
+        go from one place to the next, the arrow at the top left ends it. What each place shows is set under its Edit, More settings: \
+        turn and tilt the map first (3D button), then press Capture this view.
         """
     private static let pins = """
         To make a map with pins on Google Earth without an account: open the first place with its search address, press Save to project in its card, \

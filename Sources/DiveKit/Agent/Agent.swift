@@ -1769,6 +1769,7 @@ import ImageIO
         var progress = TaskEvidence()
         /// What the Mac reported that no screenshot shows, for the checks.
         var readings: [String] = []
+        let began = Date()
         var notebook = Notebook()
         /// Holo was asked to read its comparison over.
         var reviewed = false
@@ -1816,6 +1817,8 @@ import ImageIO
         var unseen = false
         /// The boxes beside a click on one, as they were before it.
         var toggles: Toggles?
+        /// This write is done in two parts (`writesBehind`).
+        var inParts = false
     }
 
     /// What a step's tool calls are checked against: the screenshot Holo saw, and how the step was asked.
@@ -2617,8 +2620,10 @@ import ImageIO
         let window = windowInFront()
         return await guardrail.read(
             tool, lines: lines, args: args, witness: witness, frame: frame, pid: executor.background?.pid, mail: SendRule.isMail(window),
-            app: executor.background.map { $0.bundleID } ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier, window: window)
+            app: executor.background.map { $0.bundleID } ?? bundleInFront(), window: window)
     }
+    /// A self-test sets it.
+    var bundleInFront: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
 
     private func scene(_ request: String, frame: Frame, gen: Int, client: HoloClient?, step: Int) -> ActionGuard.Scene {
         let words = request.components(separatedBy: "\n(Before this").first ?? request
@@ -2727,7 +2732,7 @@ import ImageIO
             OutcomeVerifier.checksReport(needsProof: needsProof, changed: run.changed, wantsText: replyPolicy.wantsText && !gathered, reasoning: reasons)
         else { return .accepted }
         let request = run.request, gen = run.gen, step = run.step, previous = before ?? run.beforeAction
-        let readings = run.readings + run.notebook.evidence
+        let readings = run.readings + run.notebook.evidence + SavedFiles.readings(claim, since: run.began)
         func check(_ frame: Frame, look: Int) async -> OutcomeVerifier.Assessment {
             await verify(
                 .result, request: request, claim: claim, frame: frame, previous: previous, readings: readings, gen: gen,
@@ -2899,7 +2904,8 @@ import ImageIO
             if (backgroundApp != nil && (call.name == "go_to_url" || opened.map { Self.normalize($0) != Self.normalize(target.name) } ?? false))
                 || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name), app: target.bundleID))
                 || [
-                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display", Watch.name,
+                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "trace_area", "look_at_display",
+                    Watch.name,
                     Reflex.name,
                     Reflex.again,
                 ].contains(call.name)
@@ -3007,13 +3013,15 @@ import ImageIO
             if out.copied { run.copiedNotPasted = true; run.tableCopied = call.name == "copy_table" } else { turn.failed = true }
             return .next
         }
-        if ["read_diagram", "draw_diagram", "pixel_art"].contains(call.name) {
+        if ["read_diagram", "draw_diagram", "pixel_art", "trace_area"].contains(call.name) {
             if turn.failed || turn.answer != nil { turn.outputs.append("skipped: an earlier call in this turn failed or answered"); return .next }
             restartable = false; turn.ran = true
             let out =
                 call.name == "pixel_art"
                 ? await pixelArt(call.args, step: step, gen: gen)
-                : await diagramTool(call.name, args: call.args, frame: frame, step: step, gen: gen)
+                : call.name == "trace_area"
+                    ? await traceArea(call.args, frame: frame, step: step, gen: gen)
+                    : await diagramTool(call.name, args: call.args, frame: frame, step: step, gen: gen)
             turn.outputs.append(out.text)
             if out.failed { turn.failed = true }
             turn.touched = turn.touched || out.touched
@@ -3846,18 +3854,76 @@ import ImageIO
         return .next
     }
 
+    /// The app that has a window at a point, and the one in front. Nil for what never comes to the front: the Dock, a file panel, Hover's
+    /// own windows. A self-test sets it.
+    lazy var appAt: @MainActor (CGPoint) -> (pid: pid_t, front: pid_t?)? = { [unowned self] point in
+        guard let pid = AXTarget.appBelow(point), NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular else { return nil }
+        return (pid, observationPID)
+    }
+
+    /// A write into the window of another app. The checks of an action look at the app and the window in front: its click goes first, alone,
+    /// and brings that window there. Then the whole call is checked on a new look, as if Holo had just made it. Nil: its app is in front.
+    private func writesBehind(
+        _ call: HoloClient.ToolCall, _ translated: HoloTools.Step, checkCondition: Bool,
+        _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn
+    ) async -> CallResult? {
+        guard call.name == "write", executor.background == nil, !turn.touched, !turn.inParts, translated.lines.count > 1,
+            let point = translated.lines.first.flatMap({ Self.clickPoint($0, frame: c.frame) }), let front = c.frontAtLook,
+            let there = appAt(point), there.front == front, there.pid != front
+        else { return nil }
+        turn.inParts = true
+        let before = turn, pointers = run.pointers
+        var click = translated
+        click.lines = [translated.lines[0]]
+        let clicked = await act(call, click, pointer: nil, checkCondition: checkCondition, c, &run, &turn)
+        guard case .next = clicked, turn.touched, !turn.failed else { return clicked }
+        // The app comes to the front a moment later, and a second click sooner than that would make a double one.
+        let started = ProcessInfo.processInfo.systemUptime
+        var now = appAt(point), waited = 0.0
+        while !Task.isCancelled, waited < 0.5 || waited < 1 && now?.pid != now?.front {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            now = appAt(point)
+            waited = ProcessInfo.processInfo.systemUptime - started
+        }
+        guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+        log?.event("writeBehind", metrics: .init(step: run.step, ms: Int(waited * 1000)))
+        let report = turn.outputs.last ?? ""
+        run.pointers = pointers
+        turn = before
+        turn.ran = true
+        defer { turn.touched = true; turn.needsFreshFrame = true }
+        // When nothing came to the front, the app in front is still the one that Holo saw there: checked and typed in as before.
+        guard undisturbed, let now, now.pid == there.pid, now.front == there.pid || now.front == front,
+            let frame = await capture(run.gen), frame.displayID == c.frame.displayID
+        else {
+            turn.outputs.append(report + "\n✗ Not typed: the screen changed after the click. Look at the new one, then write again.")
+            turn.failed = true
+            return .next
+        }
+        guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+        let context = StepContext(client: c.client, frame: frame, frontAtLook: now.front, text: screenText(frame.jpeg))
+        if let check = await humanCheck(context, call, &run) {
+            turn.outputs.append(HumanCheck.refusal)
+            turn.failed = true
+            turn.humanCheck = check
+            return .next
+        }
+        return await dispatch(call, context, &run, &turn)
+    }
+
     /// A tool call that acts on the screen: its lines adjusted, its target checked, then run.
     private func act(
         _ call: HoloClient.ToolCall, _ translated: HoloTools.Step, pointer: PointerAction?, checkCondition: Bool,
         _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn
     ) async -> CallResult {
+        if let result = await writesBehind(call, translated, checkCondition: checkCondition, c, &run, &turn) { return result }
         let frame = c.frame, gen = run.gen, step = run.step, request = run.request
         restartable = false; turn.ran = true
         if let caption = translated.caption { emit(gen, .caption(caption)) }
         var lines = translated.lines
         // Writing into the text being edited right there (after a double-click and cmd+a): the write's own
         // click would move the caret and drop the selection, so the new text was added, not swapped in.
-        if executor.background == nil, call.name == "write", lines.first?.hasPrefix("click ") == true,
+        if executor.background == nil, call.name == "write", lines.count > 1, lines.first?.hasPrefix("click ") == true,
             let wx = (call.args["x"] as? Double) ?? (call.args["x"] as? Int).map(Double.init),
             let wy = (call.args["y"] as? Double) ?? (call.args["y"] as? Int).map(Double.init),
             FieldText.editing(at: frame.point(wx, wy))
@@ -3988,6 +4054,11 @@ import ImageIO
         return await execute(call, translated, click, pointer: pointer, checkCondition: checkCondition, c, &run, &turn)
     }
 
+    /// What macOS says of a click's target. A self-test sets it.
+    var control: @Sendable (CGPoint, String, Frame, pid_t?, Bool) -> NativeClick = {
+        NativeClick.prepare(at: $0, label: $1, frame: $2, pid: $3, correct: $4)
+    }
+
     /// Before a click: the native control under the point (bound, corrected or refused), the screen still as Holo
     /// saw it at the target, and the judge for a risky one while the pointer travels. Nil: the click can go.
     private func checkClick(
@@ -4017,9 +4088,7 @@ import ImageIO
             let label = call.args["element"] as? String ?? ""
             let pid = executor.background?.pid
             let correct = settings.accessibility && click.target != nil
-            let native = await Task.detached(priority: .userInitiated) { [frame] in
-                NativeClick.prepare(at: xy, label: label, frame: frame, pid: pid, correct: correct)
-            }.value
+            let native = await Task.detached(priority: .userInitiated) { [frame, control] in control(xy, label, frame, pid, correct) }.value
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
             click.witness = native.witness
             click.resolution = native.resolution
@@ -4202,7 +4271,7 @@ import ImageIO
     /// what the user agreed to.
     func attempt(
         _ call: HoloClient.ToolCall, request: String, reading: RequestReading = .unread, frame: Frame, log: TaskLog? = nil,
-        reportRefused: Bool = false, sameRequest: Bool = false
+        reportRefused: Bool = false, sameRequest: Bool = false, front: pid_t? = nil
     ) async -> (told: String?, ran: Bool) {
         self.log = log
         var turn = StepTurn()
@@ -4217,7 +4286,7 @@ import ImageIO
         run.looksOnly = LookOnly.asks(request)
         if !sameRequest { guardrail.begin() }
         let context = StepContext(
-            client: connect("self-test"), frame: frame, frontAtLook: nil, text: screenText(frame.jpeg))
+            client: connect("self-test"), frame: frame, frontAtLook: front, text: screenText(frame.jpeg))
         if await ownTool(call, frame: frame, &run, &turn) == nil {
             _ = await act(call, HoloTools.translate(name: call.name, args: call.args), pointer: nil, checkCondition: false, context, &run, &turn)
         }
@@ -5830,6 +5899,189 @@ import ImageIO
         lastPixelArt = art
         log?.event("pixelArt", metrics: .init(step: step, ms: ms(since: t0)), debug: ["drawn": drawn, "parts": art.summary])
         return ("Painted it on Piskel: \(art.summary). If the screenshot shows it, call answer.", false, true)
+    }
+
+    /// The first corners of a shape that was given up, and the page before them: they stay on it, and the next shape would go through them.
+    private var leftCorners: (units: [CGPoint], before: Data)?
+
+    /// trace_area: Holo says where the area is, its edge is read in a sharp picture of the screen, then each corner is clicked with the
+    /// polygon tool that is on, and the first one again to close the shape.
+    private func traceArea(_ args: [String: Any], frame: Frame, step: Int, gen: Int) async -> (text: String, failed: Bool, touched: Bool) {
+        func num(_ v: Any?) -> Double? { (v as? Double) ?? (v as? Int).map(Double.init) ?? (v as? String).flatMap(Double.init) }
+        guard let x = num(args["x"]), let y = num(args["y"]) else { return ("✗ trace_area needs x and y, a point inside the area.", true, false) }
+        let more = (args["more"] as? [[Any]] ?? []).compactMap { p in p.count == 2 ? num(p[0]).flatMap { a in num(p[1]).map { (a, $0) } } : nil }
+        let inside = ([(x, y)] + more.prefix(8)).map { frame.point($0.0, $0.1) }
+        let what = args["element"] as? String ?? "the area"
+        emit(gen, .caption("Finding the edge · " + what))
+        let t0 = ProcessInfo.processInfo.systemUptime
+        if let hidden = HiddenWindows.front { return ("✗ \(hidden) is hidden from you: nothing was done.", true, false) }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return ("✗ No app in front.", true, false) }
+        AXTarget.expose(app.processIdentifier)
+        // A few points in from the sides: a click there would take hold of the window.
+        let page = BrowserTabs.webArea(in: app.processIdentifier).flatMap(Displays.frame(of:)) ?? Displays.focusedWindowFrame() ?? frame.bounds
+        let room = page.intersection(frame.bounds).insetBy(dx: 6, dy: 6)
+        guard room.width > 100, room.height > 100, inside.contains(where: room.contains) else {
+            return ("✗ (\(Int(x)), \(Int(y))) is not in the page or window in front.", true, false)
+        }
+        let found: Outline.Found?, before: Data
+        do {
+            try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
+            guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
+            // Its shortcut keeps the tool on when it is already. Its panel opens late: Holo pressed another icon of the toolbar meanwhile.
+            if MapView.site(BrowserTabs.page(in: app.processIdentifier)) == .earth {
+                let closed = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false)
+                try await executor.input.press(["cmd", "shift", "l"])
+                for _ in 0..<12 {
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    let now = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false)
+                    if FrameDiff.effect(closed, now, focus: nil) != .unchanged { break }
+                }
+            }
+            // A drawing tool writes a label beside the pointer: over the area, the outline would go around it.
+            if let away = Outline.farthest(from: inside, in: room) {
+                await executor.input.move(to: away)
+            }
+            // The label follows the pointer late when the page is slow, and crosses the area on its way: the picture is taken once nothing moves.
+            var sharp = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false), still = 0
+            for _ in 0..<8 where still < 3 {
+                try await Task.sleep(nanoseconds: 300_000_000)
+                let now = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false)
+                still = FrameDiff.effect(sharp, now, focus: nil) == .unchanged ? still + 1 : 0
+                sharp = now
+            }
+            before = sharp.jpeg
+            if let left = leftCorners {
+                leftCorners = nil
+                let still = await Task.detached { Outline.marked(left.units, before: left.before, after: sharp.jpeg).count > 1 }.value
+                guard !still else {
+                    return (
+                        "✗ The corners of the shape you gave up are still on the page, and this one would go through them. Close the drawing panel with "
+                            + "its cross, turn the drawing tool on again, then call trace_area.", true, false
+                    )
+                }
+            }
+            let bounds = sharp.bounds
+            func unit(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - bounds.minX) / bounds.width, y: (p.y - bounds.minY) / bounds.height) }
+            let within = CGRect(origin: unit(room.origin), size: CGSize(width: room.width / bounds.width, height: room.height / bounds.height))
+            let points = inside.map(unit)
+            guard let image = FrameDiff.image(sharp.jpeg) else { throw ScreenError.capture("unreadable picture") }
+            let read = await Task.detached {
+                Outline.picture(image).map {
+                    Outline.near(
+                        points[0], and: Array(points.dropFirst()), in: $0, within: within, apart: Outline.apart / bounds.width, reach: 110 / bounds.width)
+                }
+            }.value
+            guard let areas = read else { throw ScreenError.capture("unreadable picture") }
+            // Even a single one is looked at: a window over the page has clear edges too.
+            if let client, !areas.isEmpty {
+                emit(gen, .caption("Checking the edge · " + what))
+                found = await Outline.choose(areas, on: image, element: what, client: client, model: settings.model).map { areas[$0] }
+            } else {
+                found = nil
+            }
+            log?.event("areaFound", metrics: .init(step: step, ms: ms(since: t0)), debug: ["areas": areas.count, "found": found?.corners.count ?? 0])
+        } catch { return ("✗ " + error.localizedDescription, true, false) }
+        guard let found else {
+            return (
+                "✗ No area with a clear edge at (\(Int(x)), \(Int(y))) that looks like \(what): point at the middle of its own color, away from its border and "
+                    + "from labels, or zoom in on it.", true, false
+            )
+        }
+        let past = found.past.joined(separator: " and ")
+        if !found.past.isEmpty, args["visible_part"] as? Bool != true {
+            return (
+                "✗ The area goes on past the \(past) of the page. Zoom out or move the view until all of it shows, then call trace_area again; "
+                    + "with visible_part true, only what shows is traced.", true, false
+            )
+        }
+        let corners = Outline.closing(found.corners, ratio: frame.bounds.height / frame.bounds.width).map {
+            CGPoint(x: frame.bounds.minX + $0.x * frame.bounds.width, y: frame.bounds.minY + $0.y * frame.bounds.height)
+        }
+        // The picture shows the map where a window hidden from Holo stands over it: a corner there would be a click in that window.
+        for corner in corners {
+            if let why = executor.unseen(at: corner) { return ("✗ Nothing drawn: part of the outline cannot be clicked. " + why, true, true) }
+        }
+        let units = corners.map {
+            CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
+        }
+        let input = executor.input
+        screen?.markAction()
+        var placed = 0
+        do {
+            for (i, corner) in (corners + [corners[0]]).enumerated() {
+                try Task.checkCancellation()
+                try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
+                guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+                    throw InputError("Another app came in front.")
+                }
+                emit(gen, .caption("Tracing · \(what) · \(min(i + 1, corners.count))/\(corners.count)"))
+                if i == 3 {
+                    // Without the drawing tool, or with a window over the page, the next clicks would press what is there.
+                    var after: Data?, marked = false
+                    for wait in [0, 700, 1500] as [UInt64] where !marked {
+                        try await Task.sleep(nanoseconds: wait * 1_000_000)
+                        guard let now = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg else { continue }
+                        after = now
+                        marked = await Task.detached { Outline.marked(Array(units[..<3]), before: before, after: now).count > 1 }.value
+                    }
+                    guard let after else { throw InputError("The screen could not be read.") }
+                    guard marked else {
+                        throw InputError(
+                            "nothing shows where the first corners were clicked. The drawing tool is not on, or a window covers the area: look at the screenshot, close that window, turn the tool on, then call trace_area again."
+                        )
+                    }
+                    // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
+                    let covered = await Task.detached { Outline.covered(Array(units[3...]), before: before, after: after) }.value
+                    if !covered.isEmpty {
+                        throw InputError(
+                            "a panel opened over \(covered.count) of the next corners. Close the drawing panel with its cross to remove the corners already there, close any other panel, move the view so that the area is clear of them, turn the drawing tool on again, then call trace_area."
+                        )
+                    }
+                }
+                if i == corners.count {
+                    // The page closes a shape once it has seen the pointer rest on its first corner.
+                    await input.move(to: corner)
+                    try await Task.sleep(nanoseconds: 600_000_000)
+                }
+                if let why = executor.unseen(at: corner) { throw InputError(why) }
+                try await input.click(corner)
+                placed += 1
+                try? await Task.sleep(nanoseconds: 90_000_000)
+            }
+        } catch {
+            if input.holdsAnything { input.releaseAll() }
+            // Whatever stopped it, a panel or the user's hand.
+            if placed > 1 { leftCorners = (Array(units.prefix(min(3, placed))), before) }
+            log?.event("areaTraced", metrics: .init(step: step), debug: ["corners": corners.count, "placed": placed, "error": "\(error)"])
+            return ("✗ Stopped after \(placed) of \(corners.count) corners: \(error.localizedDescription)", true, true)
+        }
+        // The page now measures the shape and lays its panel out again: the next picture must show the buttons where they will stay.
+        var seen = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false), still = 0
+        for _ in 0..<14 where still < 3 {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard let now = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false), let last = seen else { break }
+            still = (FrameDiff.change(last, now, region: CGRect(x: 0, y: 0, width: 1000, height: 1000)) ?? 1) < 0.02 ? still + 1 : 0
+            seen = now
+        }
+        // A page that is late can miss clicks, and the shape then cuts across the area.
+        var lost = 0
+        if let after = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg {
+            lost = units.count - (await Task.detached { Outline.marked(units, before: before, after: after).count }.value)
+        }
+        log?.event("areaTraced", metrics: .init(step: step, ms: ms(since: t0)), debug: ["corners": corners.count, "past": past, "lost": lost])
+        guard lost < 3 else {
+            leftCorners = (Array(units.prefix(3)), before)
+            return (
+                "✗ The page took only \(corners.count - lost) of the \(corners.count) corners: the shape cuts across \(what). Close the drawing panel with "
+                    + "its cross, turn the drawing tool on again, then call trace_area.", true, true
+            )
+        }
+        return (
+            "Traced \(what) with \(corners.count) corners and closed the shape on the first one."
+                + (past.isEmpty ? "" : " It is cut at the \(past) of the page.")
+                + " Check on the screenshot that the shape is there and follows the area.", false, true
+        )
     }
 
     /// Text that describes an action to do ("Click the Show both button", "I will now open…") rather than

@@ -38,6 +38,7 @@ Every way to act goes through the same check, just before it happens:
 | ⌘Return, ⌘⇧D in a mail | Sends |
 | ⌘Delete, ⌘⇧Delete | Deletes, except in a text, where it removes a line |
 | `write` with Return, or with a line break in a one-line field | As Return in that field |
+| `write` in the window of another app | Its click brings that window to the front, then the text is checked there like any other |
 | Menu item | As a click |
 | Drag | Deletes when it ends on the Trash |
 | Address | `tel:`, `facetime:` and meeting links call; `shortcuts:`, `javascript:` and installers run something; `/delete`, `/logout`, `/unsubscribe`… do what they say |
