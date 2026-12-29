@@ -7,15 +7,6 @@ enum FinderFiles {
     static let tools: Set<String> = ["list_files", "move_files", "rename_files", "new_folder", "trash_files"]
 
     static func inFront() -> AppScript.Target? { AppScript.inFront(["com.apple.finder": "Finder"]) }
-    /// What Holo is told when there is none.
-    static var missing: String {
-        #if os(Linux)
-            // The files app can be in front without telling its folder.
-            return "No files app that tells its folder is in front. Open the folder, or work in its window."
-        #else
-            return localWords("Finder is not in front. Open the folder first.")
-        #endif
-    }
 
     // MARK: what Holo asks for
 

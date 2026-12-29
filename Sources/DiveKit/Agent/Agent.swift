@@ -3568,7 +3568,7 @@ import ImageIO
     private func finderWork(_ call: HoloClient.ToolCall) -> ScriptedWork {
         ScriptedWork(
             name: "finder", caption: OutcomeVerifier.mayChangeState(call.name) ? "Working on the files" : "Reading the folder",
-            missing: FinderFiles.missing, inFront: finderInFront,
+            missing: localWords("Finder is not in front. Open the folder first."), inFront: finderInFront,
             prepare: { target in
                 var query = try FinderFiles.query(call.name, call.args)
                 let question = FinderFiles.question(call.name, query)
