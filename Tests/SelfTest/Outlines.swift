@@ -36,13 +36,21 @@ import Foundation
     let lake = Outline.find(in: picture(), around: [at(300, 250)], within: all, apart: apart)
     check(lake != nil && lake!.past.isEmpty, "the edge of a lake is found from one point in it")
     if let corners = lake?.corners {
-        let path = CGMutablePath()
-        path.addLines(between: corners.map { CGPoint(x: $0.x * CGFloat(w), y: $0.y * CGFloat(h)) })
-        path.closeSubpath()
+        // Counted by hand: only the Mac can ask a path whether a point is in it.
+        let ring = corners.map { CGPoint(x: $0.x * CGFloat(w), y: $0.y * CGFloat(h)) }
+        func ringHolds(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            var odd = false
+            for (i, a) in ring.enumerated() {
+                let b = ring[(i + 1) % ring.count]
+                guard (a.y > y) != (b.y > y) else { continue }
+                if x < a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) { odd.toggle() }
+            }
+            return odd
+        }
         var both = 0, either = 0
         for y in stride(from: 0, to: h, by: 3) {
             for x in stride(from: 0, to: w, by: 3) {
-                let a = inLake(x, y), b = path.contains(CGPoint(x: x, y: y))
+                let a = inLake(x, y), b = ringHolds(CGFloat(x), CGFloat(y))
                 if a && b { both += 1 }
                 if a || b { either += 1 }
             }
