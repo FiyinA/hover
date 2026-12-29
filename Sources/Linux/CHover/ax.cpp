@@ -172,13 +172,20 @@ HVElement *reference(GVariant *v) {
   if (!*b || strstr(p, "/null")) return nullptr;
   return made(b, p);
 }
+/// Not those of a sheet: LibreOffice says it has two billion cells, and would make every one of them before it answers, frozen until its
+/// memory is full. `hv_ax_at` still finds the one at a place.
 std::vector<HVElement *> children(HVElement *e, HVStatus &status) {
-  auto a = ask(e, A, "GetChildren");
+  constexpr int most = 5000, endless = 50000;
   std::vector<HVElement *> out;
+  auto count = std::move(ask(e->bus, e->path, {property(A, "ChildCount")})[0]);
+  // One that does not answer is not made to wait twice.
+  if (count.status == HV_UNREADABLE) return status = HV_UNREADABLE, out;
+  if (double n = number(count, 0); n < 0 || n > endless) return status = HV_OK, out;
+  auto a = ask(e, A, "GetChildren");
   status = a.status;
   if (!a || !g_variant_is_of_type(a.v, G_VARIANT_TYPE("(a(so))"))) return out;
   GVariant *list = g_variant_get_child_value(a.v, 0);
-  for (gsize i = 0, n = std::min<gsize>(g_variant_n_children(list), 5000); i < n; i++) {
+  for (gsize i = 0, n = std::min<gsize>(g_variant_n_children(list), most); i < n; i++) {
     GVariant *one = g_variant_get_child_value(list, i);
     if (auto c = reference(one)) out.push_back(c);
     g_variant_unref(one);
@@ -538,21 +545,32 @@ HVStatus hv_ax_focused(HVElement **out) {
   HVElement *top = nullptr;
   auto status = hv_ax_window(front, &top);
   if (status != HV_OK) return status;
-  std::vector<HVElement *> todo{top};
+  // Bars last: LibreOffice has hundreds of menu items before its document.
+  std::vector<HVElement *> todo{top}, bars;
   auto until = g_get_monotonic_time() + 700000;
   size_t at = 0;
-  for (; at < todo.size() && at < 1200; at++) {
-    if (g_get_monotonic_time() > until) break;
+  // A box can say it has the keyboard for what is in it.
+  constexpr size_t none = SIZE_MAX;
+  size_t box = none;
+  for (; at < 1200; at++) {
+    if (at == todo.size()) todo.insert(todo.end(), bars.begin(), bars.end()), bars.clear();
+    if (at == todo.size() || g_get_monotonic_time() > until) break;
     Kind k;
     if (kind(todo[at], &k) != HV_OK) continue;
-    if (has(k.states, ATSPI_STATE_FOCUSED) && !top_role(k.role)) return *out = keep(todo, at), HV_OK;
+    if (has(k.states, ATSPI_STATE_FOCUSED) && !top_role(k.role)) {
+      if (type_of(k.role, k.states) != 50026 || has(k.states, ATSPI_STATE_EDITABLE)) return keep(bars, none), *out = keep(todo, at), HV_OK;
+      if (box == none) box = at, until = std::min<gint64>(until, g_get_monotonic_time() + 200000);
+    }
     if (!has(k.states, ATSPI_STATE_SHOWING) && at) continue;
     HVStatus s;
     auto more = children(todo[at], s);
-    todo.insert(todo.end(), more.begin(), more.end());
+    auto &to = k.role == ATSPI_ROLE_MENU_BAR || k.role == ATSPI_ROLE_TOOL_BAR ? bars : todo;
+    to.insert(to.end(), more.begin(), more.end());
   }
-  bool all = at >= todo.size();
-  keep(todo, SIZE_MAX);
+  bool all = at >= todo.size() && bars.empty();
+  keep(bars, none);
+  if (box != none) return *out = keep(todo, box), HV_OK;
+  keep(todo, none);
   return all ? HV_NONE : HV_UNREADABLE;
 }
 
@@ -651,6 +669,8 @@ HVStatus hv_ax_info(HVElement *e, HVInfo *out) {
   if (aria.empty() && role == ATSPI_ROLE_DOCUMENT_WEB) aria = "document";
   if (aria.empty() && role == ATSPI_ROLE_HEADING) aria = "heading";
   if (aria.empty() && role == role_switch) aria = "switch";
+  // A sheet has the keys for its cells.
+  if (aria.empty() && out->type == 50028 && edit && has(s, ATSPI_STATE_MANAGES_DESCENDANTS)) aria = "grid";
   auto help = said(a[5]);
   if (help.empty()) help = more["placeholder-text"];
   if (help.empty()) help = more["placeholder"];

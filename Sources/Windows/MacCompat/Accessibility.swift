@@ -197,6 +197,7 @@ struct ElementInfo {
         case 50000 where id == "Minimize": return "AXMinimizeButton"
         case 50000 where id == "Maximize" || id == "Restore": return "AXZoomButton"
         case 50004 where aria == "searchbox": return "AXSearchField"
+        case 50028 where aria == "grid": return "AXEditableTable"
         case 50032: return dialog || className == "#32770" ? "AXDialog" : "AXStandardWindow"
         default: return ""
         }
