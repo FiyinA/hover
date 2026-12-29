@@ -5830,6 +5830,9 @@ import ImageIO
         return ("Painted it on Piskel: \(art.summary). If the screenshot shows it, call answer.", false, true)
     }
 
+    /// The first corners of a shape that was given up, and the page before them: they stay on it, and the next shape would go through them.
+    private var leftCorners: (units: [CGPoint], before: Data)?
+
     /// trace_area: Holo says where the area is, its edge is read in a sharp picture of the screen, then each corner is clicked with the
     /// polygon tool that is on, and the first one again to close the shape.
     private func traceArea(_ args: [String: Any], frame: Frame, step: Int, gen: Int) async -> (text: String, failed: Bool, touched: Bool) {
@@ -5850,8 +5853,31 @@ import ImageIO
         }
         let found: Outline.Found?, before: Data
         do {
-            let sharp = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false)
+            // A drawing tool writes a label beside the pointer: over the area, the outline would go around it.
+            if let away = Outline.farthest(from: inside, in: room) {
+                try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
+                guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
+                await executor.input.move(to: away)
+            }
+            // The label follows the pointer late when the page is slow, and crosses the area on its way: the picture is taken once nothing moves.
+            var sharp = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false), still = 0
+            for _ in 0..<8 where still < 3 {
+                try await Task.sleep(nanoseconds: 300_000_000)
+                let now = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false)
+                still = FrameDiff.effect(sharp, now, focus: nil) == .unchanged ? still + 1 : 0
+                sharp = now
+            }
             before = sharp.jpeg
+            if let left = leftCorners {
+                leftCorners = nil
+                let still = await Task.detached { Outline.marked(left.units, before: left.before, after: sharp.jpeg).count > 1 }.value
+                guard !still else {
+                    return (
+                        "✗ The corners of the shape you gave up are still on the page, and this one would go through them. Close the drawing panel with "
+                            + "its cross, turn the drawing tool on again, then call trace_area.", true, false
+                    )
+                }
+            }
             let bounds = sharp.bounds
             func unit(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - bounds.minX) / bounds.width, y: (p.y - bounds.minY) / bounds.height) }
             let within = CGRect(origin: unit(room.origin), size: CGSize(width: room.width / bounds.width, height: room.height / bounds.height))
@@ -5864,10 +5890,8 @@ import ImageIO
                 }
             }.value
             guard let areas = read else { throw ScreenError.capture("unreadable picture") }
-            // One clear area: no need to ask. Several, or one beside the point: Holo looks at them drawn.
-            if areas.count == 1, areas[0].past.isEmpty == false || areas[0].contains(points[0]) {
-                found = areas[0]
-            } else if let client, !areas.isEmpty {
+            // Even a single one is looked at: a window over the page has clear edges too.
+            if let client, !areas.isEmpty {
                 emit(gen, .caption("Checking the edge · " + what))
                 found = await Outline.choose(areas, on: image, element: what, client: client, model: settings.model).map { areas[$0] }
             } else {
@@ -5888,7 +5912,7 @@ import ImageIO
                     + "with visible_part true, only what shows is traced.", true, false
             )
         }
-        let corners = Outline.closing(found.corners).map {
+        let corners = Outline.closing(found.corners, ratio: frame.bounds.height / frame.bounds.width).map {
             CGPoint(x: frame.bounds.minX + $0.x * frame.bounds.width, y: frame.bounds.minY + $0.y * frame.bounds.height)
         }
         let input = executor.input
@@ -5913,7 +5937,7 @@ import ImageIO
                         try await Task.sleep(nanoseconds: wait * 1_000_000)
                         guard let now = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg else { continue }
                         after = now
-                        marked = await Task.detached { Outline.covered(Array(units[..<3]), before: before, after: now, least: 6).count > 1 }.value
+                        marked = await Task.detached { Outline.marked(Array(units[..<3]), before: before, after: now).count > 1 }.value
                     }
                     if let after {
                         guard marked else {
@@ -5924,8 +5948,9 @@ import ImageIO
                         // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
                         let covered = await Task.detached { Outline.covered(Array(units[3...]), before: before, after: after) }.value
                         if !covered.isEmpty {
+                            leftCorners = (Array(units[..<3]), before)
                             throw InputError(
-                                "a panel opened over \(covered.count) of the next corners. Undo this shape, move the view so that the area is clear of the panel, then call trace_area again."
+                                "a panel opened over \(covered.count) of the next corners. Close the drawing panel with its cross to remove the corners already there, close any other panel, move the view so that the area is clear of them, turn the drawing tool on again, then call trace_area."
                             )
                         }
                     }
@@ -5952,7 +5977,21 @@ import ImageIO
             still = (FrameDiff.change(last, now, region: CGRect(x: 0, y: 0, width: 1000, height: 1000)) ?? 1) < 0.02 ? still + 1 : 0
             seen = now
         }
-        log?.event("areaTraced", metrics: .init(step: step, ms: ms(since: t0)), debug: ["corners": corners.count, "past": past])
+        // A page that is late can miss clicks, and the shape then cuts across the area.
+        var lost = 0
+        if let after = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg {
+            let units = corners.map {
+                CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
+            }
+            lost = units.count - (await Task.detached { Outline.marked(units, before: before, after: after).count }.value)
+        }
+        log?.event("areaTraced", metrics: .init(step: step, ms: ms(since: t0)), debug: ["corners": corners.count, "past": past, "lost": lost])
+        guard lost < 3 else {
+            return (
+                "✗ The page took only \(corners.count - lost) of the \(corners.count) corners: the shape cuts across \(what). Close the drawing panel with "
+                    + "its cross, turn the drawing tool on again, then call trace_area.", true, true
+            )
+        }
         return (
             "Traced \(what) with \(corners.count) corners and closed the shape on the first one."
                 + (past.isEmpty ? "" : " It is cut at the \(past) of the page.")

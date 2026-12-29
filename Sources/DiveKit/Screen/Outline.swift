@@ -143,15 +143,14 @@ enum Outline {
         return Array(kept.prefix(3))
     }
 
-    /// The same outline, begun where its side to the last corner is the longest. A page closes a shape on a click near its first corner:
-    /// a last corner beside it would close the shape already, and the click meant to close it would take hold of that corner.
-    static func closing(_ corners: [CGPoint]) -> [CGPoint] {
-        func side(_ i: Int) -> CGFloat {
-            let a = corners[i], b = corners[(i + corners.count - 1) % corners.count]
-            return hypot(a.x - b.x, a.y - b.y)
+    /// The same outline, begun at the corner that has the most room around it. A page closes a shape on a click near its first corner:
+    /// with another corner close by, on either side of a narrow place, the shape would end there and the next clicks would be lost.
+    static func closing(_ corners: [CGPoint], ratio: CGFloat = 1) -> [CGPoint] {
+        func room(_ i: Int) -> CGFloat {
+            corners.indices.filter { $0 != i }.map { hypot(corners[$0].x - corners[i].x, (corners[$0].y - corners[i].y) * ratio) }.min() ?? 0
         }
-        guard let first = corners.indices.max(by: { side($0) < side($1) }) else { return corners }
-        return Array(corners[first...] + corners[..<first])
+        guard corners.count > 3, let start = corners.indices.max(by: { room($0) < room($1) }) else { return corners }
+        return Array(corners[start...] + corners[..<start])
     }
 
     private static func same(_ f: Found, _ g: Found) -> Bool {
@@ -222,20 +221,40 @@ enum Outline {
         return nil
     }
 
-    /// Of `points`, in the unit square, those where the picture is another one now. `least`: 25 for a panel over it, 6 for a mark or a line.
-    static func covered(_ points: [CGPoint], before: Data, after: Data, least: Float = 25) -> [CGPoint] {
+    /// The corner of `room` with the most room between it and all of `points`: where the pointer is out of the way.
+    static func farthest(from points: [CGPoint], in room: CGRect) -> CGPoint? {
+        [(room.minX, room.minY), (room.maxX, room.minY), (room.minX, room.maxY), (room.maxX, room.maxY)].map { CGPoint(x: $0.0, y: $0.1) }
+            .max { a, b in
+                func near(_ c: CGPoint) -> CGFloat { points.map { hypot($0.x - c.x, $0.y - c.y) }.min() ?? 0 }
+                return near(a) < near(b)
+            }
+    }
+
+    /// Of `points`, in the unit square, those a window opened over: all of their surroundings are another picture. A mark, a line or the
+    /// name of a place, which lights up under the pointer, only change some of them.
+    static func covered(_ points: [CGPoint], before: Data, after: Data) -> [CGPoint] {
+        around(points, 8, before: before, after: after) { changes in changes.filter { $0 > 12 }.count * 10 >= changes.count * 6 }
+    }
+
+    /// Of `points`, those where something is drawn now, be it a mark or a line.
+    static func marked(_ points: [CGPoint], before: Data, after: Data) -> [CGPoint] {
+        around(points, 4, before: before, after: after) { changes in changes.reduce(0, +) > 6 * Float(changes.count) }
+    }
+
+    /// `changed`: how much each pixel around a point changed.
+    private static func around(_ points: [CGPoint], _ reach: Int, before: Data, after: Data, _ changed: ([Float]) -> Bool) -> [CGPoint] {
         guard let a = FrameDiff.image(before).flatMap(picture), let b = FrameDiff.image(after).flatMap(picture), a.width == b.width, a.height == b.height
         else { return [] }
         return points.filter { p in
             let x = Int(p.x * CGFloat(a.width)), y = Int(p.y * CGFloat(a.height))
-            var changed: Float = 0, count: Float = 0
-            for v in max(0, y - 4)...max(0, min(a.height - 1, y + 4)) {
-                for u in max(0, x - 4)...max(0, min(a.width - 1, x + 4)) {
+            var changes: [Float] = []
+            for v in max(0, y - reach)...max(0, min(a.height - 1, y + reach)) {
+                for u in max(0, x - reach)...max(0, min(a.width - 1, x + reach)) {
                     let i = v * a.width + u
-                    changed += abs(a.l[i] - b.l[i]) + abs(a.a[i] - b.a[i]) + abs(a.b[i] - b.b[i]); count += 1
+                    changes.append(abs(a.l[i] - b.l[i]) + abs(a.a[i] - b.a[i]) + abs(a.b[i] - b.b[i]))
                 }
             }
-            return count > 0 && changed / count > least
+            return !changes.isEmpty && changed(changes)
         }
     }
 

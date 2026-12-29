@@ -71,10 +71,31 @@ import Foundation
     check(ground.isEmpty, "nothing on plain ground: \(ground.count)")
     check(Outline.drawn(inside[0].corners, on: blank()) != nil, "an outline can be drawn to be judged")
 
-    // A page closes a shape on a click near its first corner: the last corner must be far from it.
+    // A page closes a shape on a click near its first corner: no other corner may be near it.
     let crowded = [CGPoint(x: 0, y: 0), CGPoint(x: 5, y: 0), CGPoint(x: 5, y: 9), CGPoint(x: 0, y: 1)]
     let begun = Outline.closing(crowded)
-    check(begun == [crowded[3], crowded[0], crowded[1], crowded[2]], "the outline begins on its longest side: \(begun)")
+    check(begun == [crowded[2], crowded[3], crowded[0], crowded[1]], "the outline begins at the corner with the most room: \(begun)")
+
+    // The page writes a label beside the pointer: it is moved out of the way before the edge is read.
+    let room = CGRect(x: 10, y: 20, width: 100, height: 50)
+    let away = Outline.farthest(from: [CGPoint(x: 100, y: 60), CGPoint(x: 60, y: 30)], in: room)
+    check(away == CGPoint(x: 10, y: 70), "the pointer waits in the corner farthest from the area: \(String(describing: away))")
+
+    // A window over the next corners stops the tracing; the mark of a corner or a name that lights up does not.
+    func page(_ boxes: [CGRect]) -> Data {
+        let context = CGContext(
+            data: nil, width: 960, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(CGColor(red: 0.2, green: 0.25, blue: 0.2, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 960, height: 600))
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        for box in boxes { context.fill(CGRect(x: box.minX, y: 600 - box.maxY, width: box.width, height: box.height)) }
+        return ScreenCapture.encodeJPEG(context.makeImage()!)!
+    }
+    let clear = page([]), corner = [CGPoint(x: 0.5, y: 0.5)]
+    let window = page([CGRect(x: 440, y: 260, width: 300, height: 200)]), line = page([CGRect(x: 380, y: 298, width: 200, height: 4)])
+    check(Outline.covered(corner, before: clear, after: window) == corner, "a window over a corner")
+    check(Outline.covered(corner, before: clear, after: line).isEmpty, "a line through it is no window")
+    check(Outline.marked(corner, before: clear, after: line) == corner && Outline.marked(corner, before: clear, after: clear).isEmpty, "but it is a mark")
 
     func offers(_ r: String) -> Bool { HoloTools.schemas(for: r).contains { ($0["function"] as? [String: Any])?["name"] as? String == "trace_area" } }
     check(offers("Trace the lava field on Google Earth") && offers("Draw a polygon around the lake"), "the tool comes with a shape to draw")
