@@ -79,7 +79,8 @@ uint64_t hv_process_started(int32_t pid);
 
 typedef struct {
   /// 1 pressed, 2 moved, 3 released, 4 wheel, 5 key, 6 letters, 7 has the keyboard, 8 lost it, 9 close, 10 moved or resized, 11 left by the
-  /// pointer, 12 a shortcut of everywhere, 13 the displays changed, 14 words from another copy of Hover, 15 the layout changed
+  /// pointer, 12 a shortcut of everywhere, 13 the displays changed, 14 words from another copy of Hover, 15 the layout changed,
+  /// 16 minimized (button 1) or shown again (button 0)
   int32_t kind;
   uint32_t window;
   int32_t x, y, button, code, wheel_down, wheel_right;

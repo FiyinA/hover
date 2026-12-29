@@ -346,12 +346,52 @@ struct Group {
   cairo_path_t *clip;
   cairo_pattern_t *mask;
   double opacity;
+  /// What the mask is made of, for one that goes out from its middle.
+  std::vector<float> halo;
+};
+struct Halo {
+  std::vector<float> made_of;
+  double x, y;
+  int w, h;
+  cairo_surface_t *mask;
 };
 }  // namespace
 static std::vector<Group> groups;
+static std::vector<Halo> halos;
+
+/// Computed for each pixel, it is by far the slowest part of a page that moves: the last ones are kept.
+static void halo(const Group &g) {
+  cairo_identity_matrix(pen);
+  double l, t, r, b;
+  cairo_clip_extents(pen, &l, &t, &r, &b);
+  Halo made{g.halo, std::floor(l), std::floor(t), 0, 0, nullptr};
+  made.w = (int)(std::ceil(r) - made.x), made.h = (int)(std::ceil(b) - made.y);
+  if (made.w <= 0 || made.h <= 0) return;
+  auto kept = std::find_if(halos.begin(), halos.end(), [&](auto &o) {
+    return o.x == made.x && o.y == made.y && o.w == made.w && o.h == made.h && o.made_of == made.made_of;
+  });
+  if (kept == halos.end()) {
+    made.mask = cairo_image_surface_create(CAIRO_FORMAT_A8, made.w, made.h);
+    auto m = cairo_create(made.mask);
+    cairo_matrix_t place;
+    cairo_matrix_multiply(&place, &g.place, &base);
+    cairo_translate(m, -made.x, -made.y);
+    cairo_transform(m, &place);
+    cairo_set_source(m, g.mask);
+    cairo_paint(m);
+    cairo_destroy(m);
+    if (halos.size() >= 4) {
+      cairo_surface_destroy(halos.front().mask);
+      halos.erase(halos.begin());
+    }
+    halos.push_back(made);
+    kept = halos.end() - 1;
+  }
+  cairo_mask_surface(pen, kept->mask, kept->x, kept->y);
+}
 void hv_group_push(const hv_path *clip, float opacity, const hv_fade *fade) {
   if (!pen) return;
-  Group g{now, nullptr, nullptr, opacity};
+  Group g{now, nullptr, nullptr, opacity, {}};
   if (clip) {
     trace(pen, *clip);
     g.clip = cairo_copy_path(pen);
@@ -361,6 +401,11 @@ void hv_group_push(const hv_path *clip, float opacity, const hv_fade *fade) {
     g.mask = fade->radial ? cairo_pattern_create_radial(fade->x0, fade->y0, 0, fade->x0, fade->y0, fade->x1)
                           : cairo_pattern_create_linear(fade->x0, fade->y0, fade->x1, fade->y1);
     for (int32_t i = 0; i < fade->count; i++) cairo_pattern_add_color_stop_rgba(g.mask, fade->at[i], 0, 0, 0, fade->alpha[i] * opacity);
+    if (fade->radial) {
+      g.halo = {(float)now.xx, (float)now.yx, (float)now.xy, (float)now.yy, (float)now.x0, (float)now.y0, fade->x0, fade->y0, fade->x1, opacity};
+      g.halo.insert(g.halo.end(), fade->at, fade->at + fade->count);
+      g.halo.insert(g.halo.end(), fade->alpha, fade->alpha + fade->count);
+    }
   }
   groups.push_back(g);
   cairo_push_group(pen);
@@ -390,7 +435,8 @@ void hv_group_pop(void) {
     cairo_path_destroy(g.clip);
   }
   if (g.mask) {
-    cairo_mask(pen, g.mask);
+    if (g.halo.empty()) cairo_mask(pen, g.mask);
+    else halo(g);
     cairo_pattern_destroy(g.mask);
   } else {
     cairo_paint_with_alpha(pen, g.opacity);

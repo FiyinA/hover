@@ -28,7 +28,7 @@ struct Own {
   int kind;
   Colormap colors = 0;
   x::Box frame;
-  bool shown = false, through = false;
+  bool shown = false, through = false, minimized = false;
   XIC words = nullptr;
   // What it shows: kept, to be shown again when it was covered without a compositor.
   Pixmap picture = 0;
@@ -124,7 +124,7 @@ uint32_t hv_own_make(int32_t kind, const char *title) {
   a.background_pixmap = None;
   a.bit_gravity = NorthWestGravity;
   a.event_mask = ExposureMask | StructureNotifyMask | FocusChangeMask | KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
-                 PointerMotionMask | LeaveWindowMask | EnterWindowMask;
+                 PointerMotionMask | LeaveWindowMask | EnterWindowMask | (kind == 2 ? PropertyChangeMask : 0);
   Window w = XCreateWindow(l.d, l.root, 0, 0, 1, 1, 0, depth, InputOutput, v, CWColormap | CWOverrideRedirect | CWBorderPixel | CWBackPixmap | CWBitGravity | CWEventMask, &a);
   XClassHint name{(char *)"hover", (char *)"Hover"};
   XSetClassHint(l.d, w, &name);
@@ -247,14 +247,15 @@ bool hv_own_is(uint32_t id) { return x::own(id); }
 
 // MARK: what they show
 
-/// Memory the server reads by itself, when it is on the same machine.
-static struct Shared {
+/// Memory the server reads by itself, when it is on the same machine. One for each depth, since the orb and the ordinary windows are
+/// drawn in turn: neither has to make it again.
+struct Shared {
   XImage *image = nullptr;
   XShmSegmentInfo info{};
-  int w = 0, h = 0, depth = 0;
-  bool refused = false;
-} shared;
-static void let_go(Display *d) {
+  int w = 0, h = 0;
+};
+static bool shared_refused;
+static void let_go(Display *d, Shared &shared) {
   if (!shared.image) return;
   XShmDetach(d, &shared.info);
   XSync(d, False);
@@ -263,17 +264,19 @@ static void let_go(Display *d) {
   shmdt(shared.info.shmaddr);
   shared.image = nullptr;
 }
-static bool room(Display *d, Visual *v, int depth, int w, int h) {
-  if (shared.refused) return false;
-  if (shared.image && shared.depth == depth && shared.w >= w && shared.h >= h) return true;
-  let_go(d);
+static Shared *room(Display *d, Visual *v, int depth, int w, int h) {
+  static std::map<int, Shared> kept;
+  if (shared_refused) return nullptr;
+  auto &shared = kept[depth];
+  if (shared.image && shared.w >= w && shared.h >= h) return &shared;
+  let_go(d, shared);
   w = (std::max(w, shared.w) + 127) / 128 * 128, h = (std::max(h, shared.h) + 127) / 128 * 128;
-  shared.refused = true;
-  if (!XShmQueryExtension(d)) return false;
+  shared_refused = true;
+  if (!XShmQueryExtension(d)) return nullptr;
   auto image = XShmCreateImage(d, v, (unsigned)depth, ZPixmap, nullptr, &shared.info, (unsigned)w, (unsigned)h);
-  if (!image) return false;
+  if (!image) return nullptr;
   shared.info.shmid = shmget(IPC_PRIVATE, (size_t)image->bytes_per_line * h, IPC_CREAT | 0600);
-  if (shared.info.shmid < 0) return XDestroyImage(image), false;
+  if (shared.info.shmid < 0) return XDestroyImage(image), nullptr;
   shared.info.shmaddr = image->data = (char *)shmat(shared.info.shmid, nullptr, 0);
   shared.info.readOnly = True;
   // Refused through a remote display: the error is told on this connection only.
@@ -290,10 +293,10 @@ static bool room(Display *d, Visual *v, int depth, int w, int h) {
     shmdt(shared.info.shmaddr);
     image->data = nullptr;
     XDestroyImage(image);
-    return false;
+    return nullptr;
   }
-  shared.image = image, shared.w = w, shared.h = h, shared.depth = depth, shared.refused = false;
-  return true;
+  shared.image = image, shared.w = w, shared.h = h, shared_refused = false;
+  return &shared;
 }
 
 bool stage_show(uint32_t id, const uint8_t *pixels, int stride, int width, int height, int px, int py) {
@@ -317,12 +320,12 @@ bool stage_show(uint32_t id, const uint8_t *pixels, int stride, int width, int h
     both = whole;
   }
   // The old place and the new one change together: no trail, no blink.
-  bool fast = room(l.d, a.visual, a.depth, both.w, both.h);
+  Shared *fast = room(l.d, a.visual, a.depth, both.w, both.h);
   std::vector<uint8_t> own;
   uint8_t *to;
   int row;
   if (fast) {
-    to = (uint8_t *)shared.image->data, row = shared.image->bytes_per_line;
+    to = (uint8_t *)fast->image->data, row = fast->image->bytes_per_line;
   } else {
     row = both.w * 4;
     own.resize((size_t)row * both.h);
@@ -336,7 +339,7 @@ bool stage_show(uint32_t id, const uint8_t *pixels, int stride, int width, int h
       memcpy(line + (now.x - both.x) * 4, pixels + (size_t)from * stride + (now.x - px) * 4, (size_t)now.w * 4);
   }
   if (fast) {
-    XShmPutImage(l.d, o.picture, gc, shared.image, 0, 0, both.x, both.y, (unsigned)both.w, (unsigned)both.h, False);
+    XShmPutImage(l.d, o.picture, gc, fast->image, 0, 0, both.x, both.y, (unsigned)both.w, (unsigned)both.h, False);
   } else {
     auto image = XCreateImage(l.d, a.visual, (unsigned)a.depth, ZPixmap, 0, (char *)to, (unsigned)both.w, (unsigned)both.h, 32, row);
     XPutImage(l.d, o.picture, gc, image, 0, 0, both.x, both.y, (unsigned)both.w, (unsigned)both.h);
@@ -498,6 +501,15 @@ static void take(x::Link &l, XEvent &e) {
       o.frame = {rx, ry, e.xconfigure.width, e.xconfigure.height};
       tell(e.xconfigure.window, o);
       out.kind = 10, out.x = rx, out.y = ry, out.wheel_right = o.frame.w, out.wheel_down = o.frame.h;
+      break;
+    }
+    case PropertyNotify: {
+      if (o.kind != 2 || e.xproperty.atom != x::atom(l.d, "_NET_WM_STATE")) return;
+      auto states = x::longs(l.d, e.xproperty.window, "_NET_WM_STATE", XA_ATOM);
+      bool minimized = std::find(states.begin(), states.end(), (long)x::atom(l.d, "_NET_WM_STATE_HIDDEN")) != states.end();
+      if (minimized == o.minimized) return;
+      o.minimized = minimized;
+      out.kind = 16, out.button = minimized;
       break;
     }
     case ClientMessage:
