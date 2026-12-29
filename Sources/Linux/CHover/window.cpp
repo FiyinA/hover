@@ -408,7 +408,6 @@ static void take(x::Link &l, XEvent &e) {
     auto k = (XkbEvent *)&e;
     // The letters Hover lends a free key for a moment change nothing of the layout.
     if (k->any.xkb_type == XkbStateNotify && !(k->state.changed & XkbGroupStateMask)) return;
-    x::keys_changed();
     out.kind = 15;
     waiting.push_back(out);
     return;

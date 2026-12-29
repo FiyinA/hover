@@ -11,7 +11,6 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <deque>
@@ -301,8 +300,24 @@ static xkb_context *context() {
   static xkb_context *c = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
   return c;
 }
-static std::atomic<int> generation{1};
-void x::keys_changed() { generation++; }
+/// Where the layout stands now. True when a key may write something else than at the last call.
+static bool keys_changed(Display *d, XkbStateRec *state) {
+  static int event = [&] {
+    int opcode, first = 0, error, major = XkbMajorVersion, minor = XkbMinorVersion;
+    unsigned what = XkbNewKeyboardNotifyMask | XkbMapNotifyMask;
+    if (XkbQueryExtension(d, &opcode, &first, &error, &major, &minor)) XkbSelectEvents(d, XkbUseCoreKbd, what, what);
+    return first;
+  }();
+  // Asked first: the server tells of a change before it answers what comes after it.
+  XkbGetState(d, XkbUseCoreKbd, state);
+  bool changed = false;
+  while (XPending(d)) {
+    XEvent e;
+    XNextEvent(d, &e);
+    changed |= e.type == event || e.type == MappingNotify;
+  }
+  return changed;
+}
 
 hv_layout *hv_layout_open(const char *name) {
   if (name) {
@@ -315,22 +330,17 @@ hv_layout *hv_layout_open(const char *name) {
   auto &l = ask();
   std::lock_guard g(l.lock);
   if (!l.d) return nullptr;
-  // Read again only when it may have changed: this is asked for each letter.
+  // Read again only when it has changed: this is asked for each letter.
   static xkb_keymap *kept = nullptr;
-  static double at = 0;
-  static int made = 0;
-  if (!kept || made != generation || seconds() - at > 2) {
+  XkbStateRec state = {};
+  if (keys_changed(l.d, &state) || !kept) {
     xcb_connection_t *c = XGetXCBConnection(l.d);
     int32_t id = xkb_x11_get_core_keyboard_device_id(c);
     static bool ready = xkb_x11_setup_xkb_extension(c, 1, 0, XKB_X11_SETUP_XKB_EXTENSION_NO_FLAGS, nullptr, nullptr, nullptr, nullptr);
-    if (!ready || id < 0) return nullptr;
-    xkb_keymap *map = xkb_x11_keymap_new_from_device(context(), c, id, XKB_KEYMAP_COMPILE_NO_FLAGS);
-    if (!map) return nullptr;
     if (kept) xkb_keymap_unref(kept);
-    kept = map, at = seconds(), made = generation;
+    kept = ready && id >= 0 ? xkb_x11_keymap_new_from_device(context(), c, id, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr;
+    if (!kept) return nullptr;
   }
-  XkbStateRec state = {};
-  XkbGetState(l.d, XkbUseCoreKbd, &state);
   return new hv_layout{xkb_keymap_ref(kept), state.group};
 }
 void hv_layout_close(hv_layout *l) {
