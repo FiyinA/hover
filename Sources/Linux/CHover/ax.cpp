@@ -648,6 +648,8 @@ HVStatus hv_ax_info(HVElement *e, HVInfo *out) {
   out->password = role == ATSPI_ROLE_PASSWORD_TEXT;
   out->dialog = role == ATSPI_ROLE_DIALOG || role == ATSPI_ROLE_ALERT || role == ATSPI_ROLE_FILE_CHOOSER || role == ATSPI_ROLE_COLOR_CHOOSER;
   bool act = can.count("org.a11y.atspi.Action"), text = can.count(T), edit = has(s, ATSPI_STATE_EDITABLE);
+  // A number that can be typed is a field, with two arrows beside it. Qt does not call its own editable, but lets their text be changed.
+  if (role == ATSPI_ROLE_SPIN_BUTTON && (edit || can.count("org.a11y.atspi.EditableText"))) out->type = 50004, edit = true;
   uint32_t p = 0;
   bool chosen = out->type == 50013 || out->type == 50019 || role == ATSPI_ROLE_RADIO_MENU_ITEM;
   if (chosen) p |= HV_SELECT;
