@@ -36,8 +36,8 @@ import Carbon.HIToolbox
     let append: Bool
     /// Select everything first: only when no focus can be read (`focusUnreadable`), where Holo sees the field on the screenshot.
     var replace = false
-    /// A paragraph or a sheet of an office document: Return there starts a line or goes to the next cell, and sends nothing.
-    var document = false
+    /// The key between two lines, in the paragraph or the sheet of a document. Nil in a page.
+    var document: LineBreak?
 
     /// No accessibility tree (`hover-run` with `HOVER_AX` off): Holo still sees the screenshot, but which element has the keys can't be
     /// read, so the keys go where Holo clicked, as in a game.
@@ -199,7 +199,9 @@ import Carbon.HIToolbox
             let decision = decide(sheet: sheet, held: AXRead.string(focused, kAXValueAttribute), mode: mode)
             log(["focus": sheet ? "sheet" : "paragraph", "role": role, "blind": decision == .type])
             if case .refuse(let why) = decision { throw InputError(why) }
-            return Self(pid: pid, window: window, text: text, append: mode == .append, document: true)
+            // Return goes to the next cell of a sheet. The box of a chat can look like a paragraph: there it would send each line.
+            let lineBreak = sheet ? .full : LineBreak.kind(of: focused, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+            return Self(pid: pid, window: window, text: text, append: mode == .append, document: lineBreak)
         }
     #endif
 
