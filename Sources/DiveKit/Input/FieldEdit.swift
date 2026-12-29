@@ -43,7 +43,7 @@ extension FieldText {
             }
             guard let ref = FieldText.focusedField() else { throw InputError(WriteEvidence.missing) }
             AXUIElementSetMessagingTimeout(ref, 0.045)
-            let role = AXRead.string(ref, kAXRoleAttribute)
+            let role = AXRead.role(ref)
             let kind = AXRead.string(ref, kAXSubroleAttribute)
             let protected =
                 (role + kind).range(of: "secure|password", options: [.regularExpression, .caseInsensitive]) != nil
@@ -80,7 +80,7 @@ extension FieldText {
             // Not in an app that is a page of its own (WebShell): Tab indents a list in Obsidian or Notion, and code in VS Code.
             if let refusal = WriteEvidence.leaves(text, oneLine: single, page: Browser.frontmostIsBrowser) { throw InputError(refusal) }
             let mode: WriteEvidence.Mode = single && requested == .insert ? .replace : requested
-            let before = AXRead.attr(ref, kAXValueAttribute) as? String
+            let before = AXRead.text(ref)
             var selection: NSRange?
             if mode == .insert, let raw = AXRead.attr(ref, kAXSelectedTextRangeAttribute),
                 CFGetTypeID(raw) == AXValueGetTypeID()
@@ -112,7 +112,7 @@ extension FieldText {
 
         func readback() -> WriteEvidence.Status {
             guard isCurrent() else { return .changedTarget }
-            return evidence.status(after: AXRead.attr(ref, kAXValueAttribute) as? String, sameTarget: true)
+            return evidence.status(after: AXRead.text(ref), sameTarget: true)
         }
 
         /// Allow a short accessibility update delay, without sleeping on the normal path.

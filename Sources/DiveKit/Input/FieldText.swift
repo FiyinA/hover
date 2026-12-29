@@ -16,14 +16,14 @@ public enum FieldText {
     public static func prepareReplace(with text: String, input: InputDriver) async -> String? {
         exposeWebContent()
         guard let field = focusedElement() else { return nil }
-        let role = string(field, kAXRoleAttribute) ?? ""
+        let role = AXRead.role(field)
         let subrole = string(field, kAXSubroleAttribute) ?? ""
         let singleLine = ["AXTextField", "AXComboBox", "AXSearchField"].contains(role) || subrole == "AXSearchField"
         guard singleLine, subrole != "AXSecureTextField" else { return nil }
-        let value = (string(field, kAXValueAttribute) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (AXRead.text(field) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value != text.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         // Select everything in the field; the typing then replaces it.
-        var range = CFRange(location: 0, length: (string(field, kAXValueAttribute) ?? "").utf16.count)
+        var range = CFRange(location: 0, length: (AXRead.text(field) ?? "").utf16.count)
         if let axRange = AXValueCreate(.cfRange, &range),
             AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, axRange) == .success,
             selectedLength(field) == range.length
@@ -55,7 +55,7 @@ public enum FieldText {
     @MainActor static func focusedField() -> AXUIElement? {
         exposeWebContent()
         guard let field = focusedElement() else { return nil }
-        guard ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(string(field, kAXRoleAttribute) ?? ""),
+        guard ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(AXRead.role(field)),
             string(field, kAXSubroleAttribute) != "AXSecureTextField"
         else { return nil }
         return field
@@ -88,7 +88,7 @@ public enum FieldText {
     /// cmd+a where Accessibility cannot select (a canvas editor, some web editors).
     @MainActor public static func selectAll(input: InputDriver) async {
         if let field = focusedField() {
-            let length = (string(field, kAXValueAttribute) ?? "").utf16.count
+            let length = (AXRead.text(field) ?? "").utf16.count
             var range = CFRange(location: 0, length: length)
             if length == 0 { return }
             if let ax = AXValueCreate(.cfRange, &range),
@@ -104,7 +104,7 @@ public enum FieldText {
     /// Puts the caret at the end of the focused field's text.
     @MainActor public static func caretToEnd(input: InputDriver) async {
         if let field = focusedField() {
-            var range = CFRange(location: (string(field, kAXValueAttribute) ?? "").utf16.count, length: 0)
+            var range = CFRange(location: (AXRead.text(field) ?? "").utf16.count, length: 0)
             if let ax = AXValueCreate(.cfRange, &range),
                 AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, ax) == .success
             {
@@ -117,7 +117,7 @@ public enum FieldText {
     /// What the focused field holds now (for Holo: did the text land as meant?), nil if it is not a readable field.
     @MainActor public static func focusedValue() -> String? {
         guard let field = focusedField() else { return nil }
-        return string(field, kAXValueAttribute)
+        return AXRead.text(field)
     }
 
     /// A text being edited right there (the caret is in an editable field or text area that covers `point`):
@@ -126,7 +126,7 @@ public enum FieldText {
     public static func editing(at point: CGPoint) -> Bool {
         exposeWebContent()
         guard let field = focusedElement() else { return false }
-        let role = string(field, kAXRoleAttribute) ?? ""
+        let role = AXRead.role(field)
         guard ["AXTextArea", "AXTextField", "AXSearchField", "AXComboBox"].contains(role), let frame = Displays.frame(of: field) else { return false }
         return frame.insetBy(dx: -12, dy: -12).contains(point)
     }

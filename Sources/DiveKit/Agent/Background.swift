@@ -454,11 +454,7 @@ extension Executor {
             try await ProcessInput.type(text, lineBreak: .kind(app: target.bundleID), to: target, halted: { input.halted })
             return "typed into \(target.name)"
         }
-        func value() -> String {
-            var v: CFTypeRef?
-            AXUIElementCopyAttributeValue(field.ref, kAXValueAttribute as CFString, &v)
-            return (v as? String) ?? ""
-        }
+        func value() -> String { AXRead.text(field.ref) ?? "" }
         let before = value()
         // A one-line field holding something else is replaced, as in the foreground.
         let replace = mode == .replace || (mode == .insert && singleLine && !before.isEmpty && before != text)
