@@ -43,6 +43,10 @@ import ApplicationServices
         var announce: (UserAsk.Question) -> Void = { _ in }
         /// Brings the app back to the front if the answer took it away, then the screen as it is.
         var again: () async -> Frame? = { nil }
+        /// Closes the menu the action is in, when it would take the keys of the answer.
+        var closes: () async -> Void = {}
+        /// Opens it again after a yes, on the same thing, then the screen as it is.
+        var reopens: () async -> Frame? = { nil }
         /// What must be the same after the answer: the app and the window.
         var place: () -> String = { "" }
         var log: (_ event: String, _ ms: Int?, _ fields: [String: Any]) -> Void = { _, _, _ in }
@@ -183,6 +187,8 @@ import ApplicationServices
             text: text, detail: words.detail, point: scene.background ? nil : action.point.map { scene.frame.point($0.x, $0.y) }, french: french,
             effect: effect)
         let place = scene.place(), before = await scene.again() ?? scene.frame, started = ProcessInfo.processInfo.systemUptime
+        await scene.closes()
+        guard !Task.isCancelled else { return .held(ActionGate.declined) }
         scene.announce(question)
         scene.log("guardrailAsked", nil, ["effect": effect?.rawValue ?? "unknown", "tool": action.tool, "text": words.text, "detail": words.detail])
         let answer = await asks.ask(question)
@@ -196,11 +202,13 @@ import ApplicationServices
         case .yes: break
         }
         // The answer may have taken a while: only the action they agreed to, on the thing they saw.
-        let now = await scene.again()
-        guard !Task.isCancelled else { return .held(ActionGate.declined) }
-        guard Self.same(place, scene.place()), same(action, seen: scene.frame, before: before, now: now, background: scene.background) else {
-            return .held(ActionGate.moved)
+        func stands(_ now: Frame?) -> Bool {
+            Self.same(place, scene.place()) && same(action, seen: scene.frame, before: before, now: now, background: scene.background)
         }
+        var kept = stands(await scene.again())
+        if !kept, !Task.isCancelled, let open = await scene.reopens() { kept = stands(open) }
+        guard !Task.isCancelled else { return .held(ActionGate.declined) }
+        guard kept else { return .held(ActionGate.moved) }
         if let effect { opened = action.inDialog() ? nil : (effect, ProcessInfo.processInfo.systemUptime) }
         return .agreed
     }

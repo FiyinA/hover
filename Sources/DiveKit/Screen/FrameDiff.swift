@@ -80,11 +80,11 @@ public enum FrameDiff {
     /// Whether something changed on the row of a click between two pictures of a display, be it one digit: the quantity beside
     /// a “+”, which can be the width of a card away. `ViewPrint` and `effect` average that away. The mouse pointer is in the
     /// pictures too, and Holo's aim varies by a few pixels: where it was, `pointers`, is left out. The last one is the click.
-    static func changedBeside(_ pointers: [(x: Double, y: Double)], _ a: Data, _ b: Data) -> Bool {
+    static func changedBeside(_ pointers: [(x: Double, y: Double)], _ a: Data, _ b: Data, height: Double = 50) -> Bool {
         guard a != b, let click = pointers.last, let ia = image(a), let ib = image(b), ia.width == ib.width, ia.height == ib.height
         else { return false }
         let w = Double(ia.width) / 1000, h = Double(ia.height) / 1000
-        let row = region(around: click.x, click.y, radius: 200).intersection(CGRect(x: 0, y: click.y - 50, width: 1000, height: 100))
+        let row = region(around: click.x, click.y, radius: 200).intersection(CGRect(x: 0, y: click.y - height, width: 1000, height: 2 * height))
         let crop = CGRect(x: row.minX * w, y: row.minY * h, width: row.width * w, height: row.height * h).integral
         guard let ca = ia.cropping(to: crop), let cb = ib.cropping(to: crop), let pa = gray(ca), let pb = gray(cb) else { return false }
         // A pointer with its shadow, and the blocks of 8 pixels that JPEG spreads it over.
