@@ -76,12 +76,13 @@ import Foundation
     let begun = Outline.closing(crowded)
     check(begun == [crowded[2], crowded[3], crowded[0], crowded[1]], "the outline begins at the corner with the most room: \(begun)")
 
-    // A part of an area follows its edge on one side and cuts through it on the other; what is beside it is no part of it.
+    // A piece cut off an area follows its edge most of the way; what stands in the middle of it, or beside it, does not.
     let field = [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.2), CGPoint(x: 0.8, y: 0.8), CGPoint(x: 0.2, y: 0.8)]
     let half = [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.5, y: 0.2), CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.5, y: 0.8), CGPoint(x: 0.2, y: 0.8)]
-    check(Outline.holds(field, half), "the half of a field is a part of it")
-    check(!Outline.holds(half, field), "a field is no part of its half")
-    check(!Outline.holds(field, half.map { CGPoint(x: $0.x + 0.5, y: $0.y) }), "a neighbor is no part of a field")
+    check(Outline.isPart(half, of: field), "the half of a field is a part of it")
+    check(!Outline.isPart(field, of: half), "a field is no part of its half")
+    check(!Outline.isPart(half.map { CGPoint(x: $0.x + 0.5, y: $0.y) }, of: field), "a neighbor is no part of a field")
+    check(!Outline.isPart(field.map { CGPoint(x: $0.x / 4 + 0.4, y: $0.y / 4 + 0.4) }, of: field), "an island is no part of its lake")
 
     // The page writes a label beside the pointer: it is moved out of the way before the edge is read.
     let room = CGRect(x: 10, y: 20, width: 100, height: 50)

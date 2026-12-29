@@ -140,25 +140,28 @@ enum Outline {
         var kept: [Found] = []
         for area in whole where !kept.contains(where: { same($0, area) }) && area.sharpness > whole[0].sharpness * 0.7 { kept.append(area) }
         if kept.isEmpty, let pointed = found[0].first { return [pointed] }
-        // Inside a larger area with a sharper edge, it is only a part of it, like the darkest side of a field: Holo took one for the whole.
-        let parts = kept.map { part in kept.contains { $0.share > part.share && $0.sharpness >= part.sharpness && holds($0.corners, part.corners) } }
+        // Of a lava field, the darkest side and the field without its crater are found too: Holo took one of them for the whole.
+        let parts = kept.map { f in kept.contains { $0.share > f.share && $0.sharpness > f.sharpness * 0.9 && isPart(f.corners, of: $0.corners) } }
         return Array(zip(kept, parts).filter { !$0.1 }.map(\.0).prefix(3))
     }
 
-    /// Whether an outline is inside another one, whose edge it may follow.
-    static func holds(_ outer: [CGPoint], _ inner: [CGPoint], slack: CGFloat = 0.008) -> Bool {
+    /// Whether an outline only cuts a piece off another one: it is inside it and follows its edge most of the way. What stands in the
+    /// middle of an area, like an island in a lake, has an edge of its own.
+    static func isPart(_ inner: [CGPoint], of outer: [CGPoint], slack: CGFloat = 0.008) -> Bool {
         let sides = zip(outer, outer.dropFirst() + outer.prefix(1))
-        let held = inner.filter { p in
-            var inside = false
+        var inside = 0, shared = 0
+        for p in inner {
+            var isInside = false, isShared = false
             for (a, b) in sides {
                 let along = CGVector(dx: b.x - a.x, dy: b.y - a.y), length = along.dx * along.dx + along.dy * along.dy
                 let t = length > 0 ? min(1, max(0, ((p.x - a.x) * along.dx + (p.y - a.y) * along.dy) / length)) : 0
-                if hypot(a.x + t * along.dx - p.x, a.y + t * along.dy - p.y) < slack { return true }
-                if (a.y > p.y) != (b.y > p.y), p.x < a.x + (p.y - a.y) / (b.y - a.y) * along.dx { inside.toggle() }
+                if hypot(a.x + t * along.dx - p.x, a.y + t * along.dy - p.y) < slack { isShared = true }
+                if (a.y > p.y) != (b.y > p.y), p.x < a.x + (p.y - a.y) / (b.y - a.y) * along.dx { isInside.toggle() }
             }
-            return inside
+            inside += isInside || isShared ? 1 : 0
+            shared += isShared ? 1 : 0
         }
-        return held.count * 10 >= inner.count * 9
+        return inside * 10 >= inner.count * 9 && shared * 10 >= inner.count * 6
     }
 
     /// The same outline, begun at the corner that has the most room around it. A page closes a shape on a click near its first corner:
