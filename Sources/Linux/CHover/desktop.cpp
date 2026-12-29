@@ -378,6 +378,16 @@ void hv_window_activate(uint32_t id) {
   }
   // 2: as a taskbar asks, for the user.
   tell(l.d, l.root, id, "_NET_ACTIVE_WINDOW", 2, CurrentTime);
+  // Hover's field takes the keyboard without telling the window manager. After a menu was closed, xfwm4 thinks that this window still has
+  // it, and does nothing.
+  Window focus = 0;
+  int revert;
+  XGetInputFocus(l.d, &focus, &revert);
+  auto active = longs(l.d, l.root, "_NET_ACTIVE_WINDOW", XA_WINDOW);
+  if ((focus <= 1 || own(focus)) && !active.empty() && active[0] == (long)id) {
+    XSetInputFocus(l.d, id, RevertToParent, CurrentTime);
+    XFlush(l.d);
+  }
 }
 void hv_window_minimize(uint32_t id) {
   auto &l = ask();
