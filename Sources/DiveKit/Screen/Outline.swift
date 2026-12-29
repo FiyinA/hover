@@ -39,6 +39,11 @@ enum Outline {
 
     /// nil: nothing there has an edge. `apart`: the least distance between two corners, over the width of the picture.
     static func find(in picture: Picture, around seeds: [CGPoint], within: CGRect, most: Int = 60, apart: CGFloat) -> Found? {
+        find(in: picture, sharp: change(picture), around: seeds, within: within, most: most, apart: apart)
+    }
+
+    /// `sharp`: how much the picture changes at each pixel, the same whatever the points.
+    private static func find(in picture: Picture, sharp: [Float], around seeds: [CGPoint], within: CGRect, most: Int = 60, apart: CGFloat) -> Found? {
         let w = picture.width, h = picture.height
         func at(_ p: CGPoint) -> (Int, Int) { (min(w - 1, max(0, Int(p.x * CGFloat(w)))), min(h - 1, max(0, Int(p.y * CGFloat(h))))) }
         let allowed = (
@@ -47,7 +52,7 @@ enum Outline {
         )
         let starts = seeds.map(at).filter { allowed.x.contains($0.0) && allowed.y.contains($0.1) }
         guard !starts.isEmpty else { return nil }
-        let far = difference(picture, from: starts), sharp = change(picture)
+        let far = difference(picture, from: starts)
         let room = allowed.x.count * allowed.y.count
         var best: (score: Float, mask: [Bool])?
         for limit in stride(from: Float(1.5), through: 7, by: 0.5) {
@@ -105,12 +110,13 @@ enum Outline {
                 starts.append([CGPoint(x: point.x + r * cos(angle), y: point.y + r * sin(angle) / ratio)])
             }
         }
+        let sharp = change(picture)
         var found = [Found?](repeating: nil, count: starts.count)
         found.withUnsafeMutableBufferPointer { out in
             nonisolated(unsafe) let out = out
             let starts = starts
             DispatchQueue.concurrentPerform(iterations: starts.count) { i in
-                out[i] = find(in: picture, around: starts[i].filter(within.contains), within: within, apart: apart)
+                out[i] = find(in: picture, sharp: sharp, around: starts[i].filter(within.contains), within: within, apart: apart)
             }
         }
         // What was pointed at, when it has an edge of its own, wins over a neighbor that is hardly sharper.

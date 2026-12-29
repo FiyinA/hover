@@ -13,18 +13,23 @@ import Foundation
         let dx = Double(x - 300) / 170, dy = Double(y - 200) / 110
         return dx * dx + dy * dy < 1 && !(x > 280 && x < 330 && y < 160)
     }
-    func picture(lake: (Int, Int, Int) = (40, 45, 60), shift: Int = 0) -> Outline.Picture {
-        var rgb = [UInt8](repeating: 0, count: w * h * 3)
-        for y in 0..<h {
-            for x in 0..<w {
+    // `every`: one pixel out of so many, for what is tried from many points.
+    func picture(lake: (Int, Int, Int) = (40, 45, 60), shift: Int = 0, every: Int = 1) -> Outline.Picture {
+        var rgb: [UInt8] = []
+        for y in stride(from: 0, to: h, by: every) {
+            for x in stride(from: 0, to: w, by: every) {
                 let island = abs(x - 220) < 18 && abs(y - 220) < 14
                 let c = inLake(x - shift, y) && !island ? lake : (120, 105, 85), s = speckle(9)
-                rgb[(y * w + x) * 3] = UInt8(max(0, min(255, c.0 + s)))
-                rgb[(y * w + x) * 3 + 1] = UInt8(max(0, min(255, c.1 + s)))
-                rgb[(y * w + x) * 3 + 2] = UInt8(max(0, min(255, c.2 + s)))
+                for part in [c.0, c.1, c.2] { rgb.append(UInt8(max(0, min(255, part + s)))) }
             }
         }
-        return Outline.picture(rgb: rgb, stride: 3, width: w, height: h)
+        return Outline.picture(rgb: rgb, stride: 3, width: w / every, height: h / every)
+    }
+    func blank() -> CGImage {
+        let context = CGContext(
+            data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        return context.makeImage()!
     }
     func at(_ x: Int, _ y: Int) -> CGPoint { CGPoint(x: Double(x) / Double(w), y: Double(y) / Double(h)) }
     let all = CGRect(x: 0, y: 0, width: 1, height: 1), apart: CGFloat = 0.01
@@ -56,6 +61,15 @@ import Foundation
     check(
         Outline.find(in: picture(), around: [at(300, 250)], within: CGRect(x: 0, y: 0, width: 1, height: 0.2), apart: apart) == nil,
         "a point outside the page is not followed")
+
+    // A point on the ground beside the lake still finds the lake; a point in it is taken at its word.
+    let beside = Outline.near(at(300, 140), and: [], in: picture(every: 4), within: all, apart: apart, reach: 0.11)
+    check(beside.first?.contains(at(400, 260)) == true && beside.first?.past.isEmpty == true, "a point beside the lake finds the lake: \(beside.count)")
+    let inside = Outline.near(at(300, 250), and: [], in: picture(every: 4), within: all, apart: apart, reach: 0.11)
+    check(inside.count == 1 && inside[0].contains(at(300, 250)), "one area, no need to ask: \(inside.count)")
+    let ground = Outline.near(at(300, 250), and: [], in: picture(lake: (120, 105, 85), every: 4), within: all, apart: apart, reach: 0.11)
+    check(ground.isEmpty, "nothing on plain ground: \(ground.count)")
+    check(Outline.drawn(inside[0].corners, on: blank()) != nil, "an outline can be drawn to be judged")
 
     func offers(_ r: String) -> Bool { HoloTools.schemas(for: r).contains { ($0["function"] as? [String: Any])?["name"] as? String == "trace_area" } }
     check(offers("Trace the lava field on Google Earth") && offers("Draw a polygon around the lake"), "the tool comes with a shape to draw")
