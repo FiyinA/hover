@@ -83,6 +83,7 @@ or a rule in the code.
 | --- | --- | --- |
 | Excalidraw | `read_diagram`, `draw_diagram` | Reads a diagram from the camera or the screen, then draws it box by box ([Diagram.swift](https://github.com/hcompai/hover/blob/main/Sources/DiveKit/Agent/Diagram.swift)) |
 | Piskel | `pixel_art` | Draws a sprite and pastes it in Piskel's own format, then changes it on request ([PixelArt.swift](https://github.com/hcompai/hover/blob/main/Sources/DiveKit/Agent/PixelArt.swift)) |
+| Google Earth on the web | `trace_area` | Finds the edge of an area in the picture (a lava field, a lake) and clicks its corners with the drawing tool of the page, which it opens. On another map or drawing page, that tool is chosen first ([Outline.swift](https://github.com/hcompai/hover/blob/main/Sources/DiveKit/Screen/Outline.swift)) |
 | Google Sheets | `copy_table` | Copies a table from any web page; numbers stay numbers in Google Sheets ([PageTable.swift](https://github.com/hcompai/hover/blob/main/Sources/DiveKit/Input/PageTable.swift)) |
 | macOS sound | `set_volume` | Sets the volume without Control Center ([SoundOutput.swift](https://github.com/hcompai/hover/blob/main/Sources/DiveKit/Input/SoundOutput.swift)) |
 
