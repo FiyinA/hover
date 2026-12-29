@@ -95,10 +95,11 @@ struct PrimaryButton: ButtonStyle {
 
 struct QuietButton: ButtonStyle {
     @Environment(\.palette) private var p
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(SetupTheme.sans(13, .medium))
-            .foregroundStyle(p.ink)
+            .foregroundStyle(enabled ? p.ink : p.faint)
             .padding(.horizontal, 14).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(p.raised))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.hairline, lineWidth: 1))

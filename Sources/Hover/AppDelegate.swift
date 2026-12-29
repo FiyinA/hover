@@ -174,6 +174,7 @@ import DiveKit
         setup.model.onSpeechChanged = { [weak self] in
             ScribeLink.shared.shutdown(closeActive: true)
             if self?.agent.voiceActive == true && ScribeLink.enabled { ScribeLink.shared.prepare() }
+            if FinalWords.available { Task { _ = await FinalWords.start() } }
             self?.buildMenu()
         }
         setup.model.onVoiceSettled = { [weak self] in
@@ -609,24 +610,31 @@ import DiveKit
         var out: [(id: String, title: String)] = []
         if CloudSpeech.hasElevenLabs, !LocalOnly.on { out.append(("elevenlabs", "ElevenLabs")) }
         if Credentials.gradiumKey() != nil, !LocalOnly.on { out.append(("gradium", "Gradium")) }
+        for service in VoiceServer.services where VoiceServer.connected(service.engine) != nil && !LocalOnly.on {
+            out.append((service.engine, service.item.title))
+        }
+        if let server = VoiceServer.connected(VoiceServer.own), LocalOnly.allows(server.base) { out.append((VoiceServer.own, server.model)) }
         out.append(("local", Parakeet.installed ? "On this Mac (Parakeet)" : "On this Mac (download…)"))
         if let url = Preferences.whisperURL, LocalOnly.allows(URL(string: url)) { out.append(("whisper-gpu", "Whisper large-v3 · GPU pod")) }
         return out
     }
 
-    /// The engine the menus show as in use: a cloud engine without its key falls back to this Mac.
+    /// The engine in use: a cloud engine without its key falls back to this Mac.
     static var speechEngineInUse: String {
         let engine = CloudSpeech.engine
-        return ["gradium", "elevenlabs"].contains(engine) && !ScribeLink.enabled ? "local" : engine
+        if engine == "whisper-gpu" { return engine }
+        return ScribeLink.enabled || VoiceServer.current != nil ? engine : "local"
     }
 
     /// Applies from the next thing the user says: the pre-connected cloud session is replaced by one of the new engine.
     func hear(with engine: String, called title: String) {
-        // The model is not on this Mac yet: its download is in the Vault.
+        // The model is not on this Mac yet: its download is in Settings.
         if engine == "local", !Parakeet.installed { return openVault() }
         Preferences.speechEngine = engine
         ScribeLink.shared.shutdown()
         if ScribeLink.enabled { ScribeLink.shared.prepare() }
+        if FinalWords.available { Task { _ = await FinalWords.start() } }
+        SetupWindowController.shared.model.refreshKeys()
         buildMenu()
         orb.say("Speech: \(title)", quiet: true, hold: 3)
     }
@@ -717,7 +725,7 @@ import DiveKit
     /// The terms come first, then the choice of a voice.
     private func canListen() -> Bool { termsAccepted() && voiceChosen() }
 
-    /// Whether something can hear the user; otherwise opens the Vault, where they choose what does.
+    /// Whether something can hear the user; otherwise opens Settings, where they choose what does.
     private func voiceChosen() -> Bool {
         if SetupWindowController.shared.model.voiceComing { sayVoiceIsComing(); return false }
         if Ears.available { return true }

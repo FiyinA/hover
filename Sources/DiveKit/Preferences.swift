@@ -192,7 +192,8 @@ public enum Preferences {
     public static var speechLocale: String { store.string(forKey: "speechLocale") ?? "en-US" }
 
     /// Speech to text: ElevenLabs Scribe (when an ElevenLabs account or key is connected); Gradium (when a Gradium key
-    /// is in the Vault); Parakeet on the Mac (`local`, once downloaded); or
+    /// is in the Vault); Parakeet on the Mac (`local`, once downloaded);
+    /// `mistral`, `openai`, `groq` or `other` (`VoiceServer`); or
     /// Whisper large-v3 on a GPU pod (see below). Not set, the best connected one (`CloudSpeech.engine`)
     public static var speechEngine: String? {
         get { store.string(forKey: "speechEngine") }
@@ -212,6 +213,17 @@ public enum Preferences {
     public static var smartTurn: Bool { store.bool(forKey: "smartTurn") }
 
     public static var vocabulary: String { store.string(forKey: "vocabulary") ?? "" }
+
+    /// The user's own speech server (`speechEngine other`), as typed in Settings
+    public static var voiceURL: String? {
+        get { store.string(forKey: "voiceURL") }
+        set { store.set(newValue, forKey: "voiceURL") }
+    }
+
+    public static var voiceModel: String? {
+        get { store.string(forKey: "voiceModel") }
+        set { store.set(newValue, forKey: "voiceModel") }
+    }
 
     /// The GPU Whisper endpoint (OpenAI-compatible `/audio/transcriptions`)
     public static var whisperURL: String? { store.string(forKey: "whisperURL") }

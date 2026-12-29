@@ -977,11 +977,11 @@ import ImageIO
     }
 
     private static let speechUnanswered =
-        "Your speech to text service did not answer. Check its connection in the Vault, or "
+        "Your speech to text service did not answer. Check its connection in Settings, or "
         + "download the voice model there to use this Mac instead."
     static let languageUnanswered =
         "Your speech to text service did not answer, and the voice model on this Mac does not know the language you chose. "
-        + "Check the connection of the service in the Vault."
+        + "Check the connection of the service in Settings."
     private var ears: Ears?
     private var voice: VoiceIO?
     private let mouth = Mouth()
@@ -5303,7 +5303,7 @@ import ImageIO
             if OwnServer.lacksRoom(message) { return "The context of your model server is too small. Start it with 32,768 tokens or more. It said\(said)" }
             switch code {
             case 401, 403: return "Your model server refused the key. Nothing was sent anywhere else."
-            case 404, 405: return "Your model server answered \(code)\(said) Check its address and its model in the Vault."
+            case 404, 405: return "Your model server answered \(code)\(said) Check its address and its model in Settings."
             case 503: return "Your model server is still loading its model, or is busy. Wait a moment, then ask again. Nothing was sent anywhere else."
             case 500...599: return "Your model server has a problem\(said) Look at its log, then ask again. Nothing was sent anywhere else."
             default: return "Your model server answered \(code)\(said)"
@@ -5315,7 +5315,7 @@ import ImageIO
             return "Your model server stopped before the end of its answer. Look at its log, then ask again. Nothing was sent anywhere else."
         }
         if error is URLError {
-            return "Your model server does not answer. Check that it is running, and its address in the Vault. Nothing was sent anywhere else."
+            return "Your model server does not answer. Check that it is running, and its address in Settings. Nothing was sent anywhere else."
         }
         return error.localizedDescription
     }

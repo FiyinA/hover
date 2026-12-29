@@ -34,7 +34,20 @@ public enum Vault {
         detail: "Use a key with speech-to-text access. Scribe transcribes your audio in the cloud.",
         required: false, link: URL(string: "https://elevenlabs.io/app/settings/api-keys"), linkTitle: "Manage keys",
         placeholder: "ElevenLabs API key")
-    public static let items = [hModels, elevenLabs, gradium]
+    public static let mistral = Item(
+        id: "MISTRAL_API_KEY", title: "Mistral", detail: "Voxtral transcribes your audio in the cloud.",
+        required: false, link: URL(string: "https://console.mistral.ai/api-keys"), linkTitle: "Get a key", placeholder: "Mistral API key")
+    public static let openAI = Item(
+        id: "OPENAI_API_KEY", title: "OpenAI", detail: "OpenAI transcribes your audio in the cloud.",
+        required: false, link: URL(string: "https://platform.openai.com/api-keys"), linkTitle: "Get a key", placeholder: "OpenAI API key")
+    public static let groq = Item(
+        id: "GROQ_API_KEY", title: "Groq", detail: "Whisper transcribes your audio in Groq’s cloud.",
+        required: false, link: URL(string: "https://console.groq.com/keys"), linkTitle: "Get a key", placeholder: "Groq API key")
+    /// The key of the user's own speech server (`VoiceServer.own`), if it asks for one.
+    public static let ownVoice = Item(
+        id: "VOICE_API_KEY", title: "Other", detail: "Any server with OpenAI’s transcription API, on this Mac or elsewhere.",
+        required: false, link: nil, linkTitle: "", placeholder: "Optional")
+    public static let items = [hModels, elevenLabs, gradium, mistral, openAI, groq, ownVoice]
 
     /// One file per bundle id, so a preview build never touches the installed app's keys.
     static let file = SecretFile(
@@ -118,7 +131,8 @@ public enum Vault {
             request.httpMethod = "POST"
             request.setValue(key, forHTTPHeaderField: "xi-api-key")
         default:
-            return .ok("Saved")
+            guard let service = VoiceServer.services.first(where: { $0.item.id == name }) else { return .ok("Saved") }
+            return await VoiceServer.check(service.base, key: key, model: service.model)
         }
         request.timeoutInterval = 10
         do {

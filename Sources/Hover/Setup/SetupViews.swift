@@ -19,7 +19,7 @@ struct SetupRoot: View {
                 if model.mode == .settings {
                     switch model.tab {
                     case .permissions: PermissionsPage(model: model, compact: true)
-                    case .vault: VaultPage(model: model, compact: true).padding(.vertical, 8)
+                    case .vault: ModelVoicePage(model: model)
                     case .shortcuts: ShortcutsPage()
                     case .advanced: MenuPage(model: model)
                     }
@@ -28,7 +28,7 @@ struct SetupRoot: View {
                     case .welcome: WelcomePage(start: { model.next() })
                     case .terms: TermsPage(model: model)
                     case .permissions: PermissionsPage(model: model, compact: false)
-                    case .vault: VaultPage(model: model, compact: false)
+                    case .vault: VaultPage(model: model)
                     case .speech: SpeechPage(model: model)
                     case .ready: ReadyPage()
                     }
@@ -40,7 +40,11 @@ struct SetupRoot: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .background(p.ground)
+        .disabled(sheet != nil).accessibilityHidden(sheet != nil)
+        .overlay { if let sheet { ConnectSheet(model: model, sheet: sheet) } }
     }
+
+    private var sheet: SetupModel.Sheet? { model.mode == .settings && model.tab == .vault ? model.sheet : nil }
 
     @ViewBuilder private var header: some View {
         if model.mode == .settings {
@@ -407,48 +411,27 @@ struct UpdateRow: View {
     }
 }
 
+/// Setup's model step. Settings has the same choice in `ModelVoicePage`.
 struct VaultPage: View {
     @ObservedObject var model: SetupModel
-    let compact: Bool
     @Environment(\.palette) private var p
     @State private var advanced = false
 
     var body: some View {
-        Group {
-            if compact {
-                // Everything rarely fits at once with a server on another machine and cloud voices connected.
-                ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView { content.padding(.bottom, 16) }.scrollIndicators(.never)
-                }
-            } else {
-                content
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .padding(.top, compact ? 0 : 4)
-        .onChange(of: model.hasHoloKey) { _, _ in advanced = false }
-        .onAppear { model.listOwnModels() }
-        .onDisappear { model.leaveVault() }
+        content
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.top, 4)
+            .onChange(of: model.hasHoloKey) { _, _ in advanced = false }
+            .onAppear { model.listOwnModels() }
+            .onDisappear { model.leaveVault() }
     }
 
     private var content: some View {
-        VStack(spacing: compact ? 12 : 16) {
-            if !compact {
-                PageTitle(title: "Where should the model run?", lead: "It reads your screen and decides each click. This choice decides where your data goes.")
-                    .arrive(0)
-            }
-            ServerChoice(model: model, compact: compact)
+        VStack(spacing: 16) {
+            PageTitle(title: "Where should the model run?", lead: "It reads your screen and decides each click. This choice decides where your data goes.")
+                .arrive(0)
+            ServerChoice(model: model)
             if model.source == .own { OwnServerPanel(model: model) } else { hAccount }
-            // Not under the form: the page would scroll, and the field lose the keyboard, as the address is typed.
-            if compact, model.source == .h || model.ownServer != nil {
-                LocalVoiceCard(model: model)
-                if !model.localOnly {
-                    ForEach(Vault.items.filter { !$0.required }) { item in
-                        SpeechConnectionCard(model: model, item: item)
-                    }
-                }
-            }
         }
         .padding(.horizontal, 48)
     }
@@ -465,32 +448,20 @@ struct VaultPage: View {
                     }.buttonStyle(QuietButton()).help("Your requests and screen images will go to H’s servers")
                 }
                 .padding(16).panel()
-            } else if model.hasHoloKey && !compact && !advanced {
+            } else if model.hasHoloKey && !advanced {
                 VStack(spacing: 14) {
                     VaultStatus(model: model, item: Vault.hModels)
                     Button("Manage connection") { advanced = true }.buttonStyle(LinkButton())
                 }
                 .padding(.top, 24)
-            } else if model.hasHoloKey || advanced {
+            } else if advanced {
                 VaultCard(model: model, item: Vault.hModels)
-                if advanced {
-                    Button(model.hasHoloKey ? "Back to account" : "Back to sign-in") {
-                        advanced = false
-                        model.replacing.remove(Vault.hModels.id)
-                        model.drafts["HOLO_API_KEY"] = nil
-                        if !model.hasHoloKey { model.checks["HOLO_API_KEY"] = nil }
-                    }.buttonStyle(LinkButton())
-                }
-            } else if compact {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("H account").font(SetupTheme.sans(14, .semibold)).foregroundStyle(p.ink)
-                        loginDetail
-                    }
-                    Spacer()
-                    loginActions.disabled(model.elevenWaiting)
-                }
-                .padding(16).panel()
+                Button(model.hasHoloKey ? "Back to account" : "Back to sign-in") {
+                    advanced = false
+                    model.replacing.remove(Vault.hModels.id)
+                    model.drafts["HOLO_API_KEY"] = nil
+                    if !model.hasHoloKey { model.checks["HOLO_API_KEY"] = nil }
+                }.buttonStyle(LinkButton())
             } else {
                 VStack(spacing: 14) {
                     loginActions
@@ -527,8 +498,7 @@ struct VaultPage: View {
                         Text("Sign in with H")
                         Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
                     }
-                    .frame(width: compact ? 144 : nil)
-                }.buttonStyle(PrimaryButton()).keyboardShortcut(compact ? nil : .defaultAction)
+                }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
                 Button("Advanced") {
                     model.cancelSignIn()
                     advanced = true
@@ -552,7 +522,7 @@ struct SpeechPage: View {
             )
             .arrive(0)
             VStack(spacing: 12) {
-                if !model.localOnly { SpeechConnectionCard(model: model, item: Vault.elevenLabs) }
+                if !model.localOnly { ElevenLabsCard(model: model) }
                 LocalVoiceCard(model: model)
             }
             .arrive(0.08)
@@ -562,11 +532,10 @@ struct SpeechPage: View {
     }
 }
 
-/// Parakeet: what it is, its download, and its removal in Settings.
+/// Parakeet: what it is, and its download.
 private struct LocalVoiceCard: View {
     @ObservedObject var model: SetupModel
     @Environment(\.palette) private var p
-    @State private var confirmRemoval = false
     private var megabytes: Int { Int(ParakeetDownload.size / 1_000_000) }
 
     var body: some View {
@@ -608,77 +577,52 @@ private struct LocalVoiceCard: View {
         switch model.localVoice {
         case .absent, .failed:
             let title = model.localVoice == .absent ? "Download \(megabytes) MB" : "Try again"
-            if model.mode == .onboarding {
-                Button(title) { model.downloadVoice() }.buttonStyle(PrimaryButton())
-            } else {
-                Button(title) { model.downloadVoice() }.buttonStyle(QuietButton())
-            }
+            Button(title) { model.downloadVoice() }.buttonStyle(PrimaryButton())
         case .downloading: Button("Cancel") { model.cancelVoice() }.buttonStyle(LinkButton())
         case .preparing: StatusMark(kind: .waiting, size: 16)
         case .ready:
-            HStack(spacing: 14) {
-                HStack(spacing: 7) {
-                    StatusMark(kind: .granted, size: 16)
-                    Text("Ready").font(SetupTheme.sans(13, .medium)).foregroundStyle(p.ink)
-                }
-                if model.mode == .settings {
-                    Button("Remove") { confirmRemoval = true }.buttonStyle(LinkButton())
-                        .alert("Remove the voice model?", isPresented: $confirmRemoval) {
-                            Button("Remove", role: .destructive) { model.removeVoice() }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("This frees \(megabytes) MB. You can download it again at any time.")
-                        }
-                }
+            HStack(spacing: 7) {
+                StatusMark(kind: .granted, size: 16)
+                Text("Ready").font(SetupTheme.sans(13, .medium)).foregroundStyle(p.ink)
             }
         }
     }
 }
 
-private struct SpeechConnectionCard: View {
+private struct ElevenLabsCard: View {
     @ObservedObject var model: SetupModel
-    let item: Vault.Item
+    private let item = Vault.elevenLabs
     @Environment(\.palette) private var p
-    private var eleven: Bool { item == Vault.elevenLabs }
-    private var signedIn: Bool { eleven && model.elevenConnected }
     private var hasKey: Bool { model.inVault[item.id] == true || model.elsewhere[item.id] == true }
 
     var body: some View {
-        if signedIn || hasKey || model.replacing.contains(item.id) {
+        if model.elevenConnected || hasKey || model.replacing.contains(item.id) {
             VaultCard(model: model, item: item)
         } else {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(item.title).font(SetupTheme.sans(14, .semibold)).foregroundStyle(p.ink)
-                        if model.mode == .settings {
-                            Text("Optional").font(SetupTheme.sans(12)).foregroundStyle(p.faint)
-                        } else if eleven {
-                            Text("Best quality").font(SetupTheme.sans(12)).foregroundStyle(p.faint)
-                        }
+                        Text("Best quality").font(SetupTheme.sans(12)).foregroundStyle(p.faint)
                     }
                     if case .refused(let text) = model.checks[item.id] {
                         Text(text).font(SetupTheme.sans(12.5)).foregroundStyle(p.bad).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text(
-                            eleven
-                                ? "Your voice is sent to ElevenLabs. Its sign-in asks for more than dictation; a key does not."
-                                : "Gradium transcribes your audio in the cloud. Open Studio to create a key, then paste it here."
-                        )
-                        .font(SetupTheme.sans(12.5)).foregroundStyle(p.soft).fixedSize(horizontal: false, vertical: true)
+                        Text("Your voice is sent to ElevenLabs. Its sign-in asks for more than dictation; a key does not.")
+                            .font(SetupTheme.sans(12.5)).foregroundStyle(p.soft).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer()
                 VStack(spacing: 10) {
-                    if eleven && model.elevenWaiting {
+                    if model.elevenWaiting {
                         HStack(spacing: 7) {
                             StatusMark(kind: .waiting, size: 15)
                             Text("Waiting for your browser…").font(SetupTheme.sans(13, .medium)).foregroundStyle(p.ink)
                         }
                         Button("Cancel") { model.cancelSignIn() }.buttonStyle(LinkButton()).keyboardShortcut(.cancelAction)
                     } else {
-                        if !eleven || ElevenLabsConnection.supported {
-                            Button(action: connect) {
+                        if ElevenLabsConnection.supported {
+                            Button(action: model.connectElevenLabs) {
                                 HStack(spacing: 7) {
                                     Text("Connect \(item.title)")
                                     Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
@@ -686,7 +630,7 @@ private struct SpeechConnectionCard: View {
                                 .frame(width: 152)
                             }.buttonStyle(QuietButton()).disabled(model.signingIn || model.elevenWaiting)
                         }
-                        Button(eleven && !ElevenLabsConnection.supported ? "Use API key" : "Advanced") {
+                        Button(!ElevenLabsConnection.supported ? "Use API key" : "Advanced") {
                             manual()
                         }.buttonStyle(LinkButton()).help("Enter your \(item.title) API key")
                     }
@@ -699,15 +643,6 @@ private struct SpeechConnectionCard: View {
     private func manual() {
         model.checks[item.id] = nil
         model.replacing.insert(item.id)
-    }
-
-    private func connect() {
-        if eleven {
-            model.connectElevenLabs()
-        } else {
-            manual()
-            if let link = item.link { NSWorkspace.shared.open(link) }
-        }
     }
 }
 
@@ -726,8 +661,8 @@ struct VaultCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(item.title).font(SetupTheme.sans(14, .semibold)).foregroundStyle(p.ink)
-                if item.required || model.mode == .settings {
-                    Text(item.required ? "Required" : "Optional").font(SetupTheme.sans(12)).foregroundStyle(p.faint)
+                if item.required {
+                    Text("Required").font(SetupTheme.sans(12)).foregroundStyle(p.faint)
                 }
                 Spacer()
                 if !signedIn, let link = item.link {

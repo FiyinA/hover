@@ -11,7 +11,7 @@ public enum WhisperGPU {
         c.timeoutIntervalForRequest = 8
         return LocalOnly.session(c, for: url)
     }
-    private static func session(for url: URL) -> URLSession { LocalOnly.isLoopback(url) ? localSession : session }
+    static func session(for url: URL) -> URLSession { LocalOnly.isLoopback(url) ? localSession : session }
 
     /// The GPU Whisper endpoint (…/v1) when the speech engine is `whisper-gpu`, otherwise nil.
     public static var remote: URL? {
@@ -43,16 +43,21 @@ public enum WhisperGPU {
 
     /// The OpenAI-style transcription request for the GPU endpoint (multipart: the clip as WAV, model, language, prompt).
     static func remoteRequest(_ base: URL, pcm: Data, prompt: String) -> URLRequest {
+        var fields = [("model", remoteModel), ("response_format", "json"), ("temperature", "0")]
+        if let language = SpokenLanguage.chosen { fields.append(("language", language)) }
+        if !prompt.isEmpty { fields.append(("prompt", prompt)) }
+        var request = upload(to: base, fields: fields, pcm: pcm)
+        authorize(&request, base)
+        return request
+    }
+
+    static func upload(to base: URL, fields: [(String, String)], pcm: Data) -> URLRequest {
         let boundary = "hover-\(UUID().uuidString)"
         var body = Data()
         func field(_ name: String, _ value: String) {
             body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
         }
-        field("model", remoteModel)
-        field("response_format", "json")
-        field("temperature", "0")
-        if let language = SpokenLanguage.chosen { field("language", language) }
-        if !prompt.isEmpty { field("prompt", prompt) }
+        for (name, value) in fields { field(name, value) }
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"u.wav\"\r\nContent-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
         body.append(wav(pcm))
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
@@ -60,7 +65,6 @@ public enum WhisperGPU {
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
-        authorize(&request, base)
         return request
     }
 

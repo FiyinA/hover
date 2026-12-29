@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor final class SetupModel: ObservableObject {
     enum Page: Int, CaseIterable { case welcome, terms, permissions, vault, speech, ready }
     enum Mode { case onboarding, settings }
-    enum Tab: String, CaseIterable { case permissions = "Permissions", vault = "Vault", shortcuts = "Shortcuts", advanced = "Advanced" }
+    enum Tab: String, CaseIterable { case permissions = "Permissions", vault = "Model & Voice", shortcuts = "Shortcuts", advanced = "Advanced" }
 
     @Published var mode: Mode = .onboarding
     @Published var page: Page = .welcome
@@ -27,12 +27,23 @@ import SwiftUI
     @Published var replacing: Set<String> = []
     @Published private var speechSaves: [String: Task<Void, Never>] = [:]
     @Published var useElevenLabs: Bool = CloudSpeech.engine == "elevenlabs"
+    /// What hears the user now: `speechEngine`, or this Mac when the service chosen is not connected.
+    @Published var engineInUse = AppDelegate.speechEngineInUse
+    @Published var ownVoice = VoiceServer.connected(VoiceServer.own)
+    /// What Settings asks for, over the page.
+    enum Sheet: Equatable { case server, add, key(Vault.Item) }
+    @Published var sheet: Sheet?
+    /// The voices of the `add` sheet, and the one it shows.
+    static let moreVoices = [Vault.gradium] + VoiceServer.services.map(\.item) + [Vault.ownVoice]
+    @Published private(set) var adding = Vault.gradium
+    @Published var ownVoiceAddress = ""
+    @Published var ownVoiceModel = ""
     @Published private(set) var checksForUpdates = Preferences.checkForUpdates
     /// The version that is downloaded and waits for a restart.
     @Published var updateReady: String?
     enum SignInState: Equatable { case idle, waiting, finishing, failed(String) }
     @Published private(set) var signIn: SignInState = .idle
-    @Published private(set) var elevenConnected = false
+    @Published var elevenConnected = false
     @Published private(set) var elevenWaiting = false
     /// The voice model on this Mac (Parakeet). `preparing`: macOS compiles it once, which takes a while.
     enum LocalVoice: Equatable { case absent, downloading(Double), preparing, ready, failed(String) }
@@ -166,6 +177,7 @@ import SwiftUI
                 ownState = .idle
                 (ownKey, ownName, ownUnlisted) = ("", "", false)
                 ownModels = ids
+                sheet = nil
                 serverChanged()
             }
         }
@@ -244,6 +256,7 @@ import SwiftUI
         cancelSignIn()
         cancelOwnServer()
         ownKey = ""
+        closeSheet()
         source = ownServer == nil ? .h : .own  // a choice that was not completed changes nothing
         for id in replacing { cancelEdit(id) }
         drafts.removeAll()
@@ -259,9 +272,8 @@ import SwiftUI
             do {
                 try await ElevenLabsConnection.connect()
                 guard !Task.isCancelled else { return }
-                refreshKeys()
                 checks[id] = .ok("Scribe is available")
-                speechConnected(id)
+                speechConnected(id, isNew: true)
             } catch {
                 guard !Task.isCancelled else { return }
                 checks[id] = .refused((error as? ElevenLabsConnection.Failure)?.errorDescription ?? "Sign-in failed. Try again or use Advanced.")
@@ -295,8 +307,7 @@ import SwiftUI
                 guard ok else { localVoice = .failed("The voice model did not start on this Mac. Try again."); return }
                 localVoice = .ready
                 // A connected service stays the user's choice.
-                if !ScribeLink.enabled { Preferences.speechEngine = "local" }
-                onSpeechChanged?()
+                if engineInUse == "local" { use("local") } else { onSpeechChanged?() }
             } catch {
                 guard let self else { return }
                 voiceTask = nil
@@ -317,6 +328,7 @@ import SwiftUI
         do {
             try Parakeet.shared.remove()
             localVoice = .absent
+            refreshKeys()
         } catch { localVoice = .failed("Hover couldn’t remove the voice model from this Mac.") }
         onSpeechChanged?()
     }
@@ -350,10 +362,14 @@ import SwiftUI
         elevenConnected = ElevenLabsConnection.connected
         for item in Vault.items {
             inVault[item.id] = Vault.has(item.id)
-            elsewhere[item.id] = inVault[item.id] != true && currentKey(item.id) != nil
+            // The keys of the other voices are often there for another program.
+            elsewhere[item.id] = inVault[item.id] != true && Self.foundElsewhere.contains(item) && currentKey(item.id) != nil
         }
         useElevenLabs = CloudSpeech.engine == "elevenlabs"
+        engineInUse = AppDelegate.speechEngineInUse
+        ownVoice = VoiceServer.connected(VoiceServer.own)
     }
+    private static let foundElsewhere = [Vault.hModels, Vault.elevenLabs, Vault.gradium]
 
     var hasHoloKey: Bool { inVault["HOLO_API_KEY"] == true || elsewhere["HOLO_API_KEY"] == true }
 
@@ -392,6 +408,7 @@ import SwiftUI
     }
 
     private func store(_ id: String, value: String, verified: Vault.Check? = nil) {
+        let isNew = inVault[id] != true && elsewhere[id] != true
         let ok = Vault.set(id, value)
         guard ok else {
             checks[id] = .refused("Hover couldn’t save it on this Mac")
@@ -400,19 +417,121 @@ import SwiftUI
         drafts[id] = ""
         replacing.remove(id)
         checking.remove(id)
+        sheet = nil
         refreshKeys()
         checks[id] = verified
         if id == Vault.hModels.id {
             onKeysChanged?()
             check(id, isNew: true)
         } else {
-            speechConnected(id)
+            speechConnected(id, isNew: isNew)
         }
     }
 
-    /// Connecting ElevenLabs during setup also selects it. In Settings, the speech choice stays as it is.
-    private func speechConnected(_ id: String) {
-        if mode == .onboarding && id == Vault.elevenLabs.id { setElevenLabs(true) } else { onSpeechChanged?() }
+    /// Connecting a voice also selects it. A new key for one that was there leaves the choice as it is.
+    private func speechConnected(_ id: String, isNew: Bool) {
+        refreshKeys()
+        if isNew, let engine = CloudSpeech.engine(of: id) { use(engine) } else { onSpeechChanged?() }
+    }
+
+    func use(_ engine: String) {
+        Preferences.speechEngine = engine
+        refreshKeys()
+        onSpeechChanged?()
+    }
+
+    // MARK: the lines and the sheet of Settings
+
+    /// The voices the user added.
+    var addedVoices: [Vault.Item] {
+        Self.moreVoices.filter { $0 == Vault.ownVoice ? ownVoice != nil : inVault[$0.id] == true || elsewhere[$0.id] == true }
+    }
+
+    /// With nothing leaving this Mac, only a speech server that is on it.
+    func mayUse(_ item: Vault.Item) -> Bool { !localOnly || item == Vault.ownVoice && ownVoice.map { LocalOnly.isLoopback($0.base) } == true }
+    func mayAdd(_ item: Vault.Item) -> Bool { !localOnly || item == Vault.ownVoice }
+
+    /// What a line says of its connection, when there is something to say.
+    func status(_ id: String) -> (text: String, bad: Bool)? {
+        if checking.contains(id) { return ("Checking…", false) }
+        switch checks[id] {
+        case .ok(let text): return (text, false)
+        case .refused(let text), .unreachable(let text): return (text, true)
+        case nil: return nil
+        }
+    }
+
+    func refusal(_ id: String) -> String? {
+        guard !saving(id), let status = status(id), status.bad else { return nil }
+        return status.text
+    }
+
+    func draft(_ item: Vault.Item) -> String { (drafts[item.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func enterKey(_ item: Vault.Item) {
+        checks[item.id] = nil
+        sheet = .key(item)
+    }
+
+    /// Opens the sheet of the other voices on `item`, by default the first that is not connected.
+    func addVoice(_ item: Vault.Item? = nil) {
+        let item = item ?? Self.moreVoices.first { mayAdd($0) && !addedVoices.contains($0) } ?? Vault.ownVoice
+        if sheet == .add { cancelEdit(adding.id) }
+        checks[item.id] = nil
+        if item == Vault.ownVoice, let ownVoice, sheet != .add || adding != item {
+            ownVoiceAddress = ownVoice.base.absoluteString
+            ownVoiceModel = ownVoice.model
+        }
+        adding = item
+        sheet = .add
+    }
+
+    func closeSheet() {
+        guard let sheet else { return }
+        switch sheet {
+        case .server:
+            cancelOwnServer()
+            ownKey = ""
+        case .add: cancelEdit(adding.id)
+        case .key(let item): cancelEdit(item.id)
+        }
+        self.sheet = nil
+    }
+
+    var canConnectVoice: Bool {
+        guard adding == Vault.ownVoice else { return !draft(adding).isEmpty }
+        return ![ownVoiceAddress, ownVoiceModel].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// Another model on the same server, with the key it already has.
+    var keepsVoiceKey: Bool {
+        draft(Vault.ownVoice).isEmpty && inVault[Vault.ownVoice.id] == true && ownVoice?.base == VoiceServer.address(ownVoiceAddress)
+    }
+
+    func connectVoice() {
+        guard canConnectVoice else { return }
+        let id = adding.id
+        guard adding == Vault.ownVoice else { return save(id) }
+        guard !saving(id) else { return }
+        guard let url = VoiceServer.address(ownVoiceAddress) else {
+            checks[id] = .refused("This is not the address of a server. Example: http://127.0.0.1:8000/v1")
+            return
+        }
+        let key = keepsVoiceKey ? Vault.get(id) ?? "" : draft(adding), name = ownVoiceModel.trimmingCharacters(in: .whitespaces)
+        checks[id] = nil
+        speechSaves[id] = Task {
+            let result = await VoiceServer.check(url, key: key, model: name)
+            guard !Task.isCancelled else { return }
+            speechSaves[id] = nil
+            guard case .ok = result else { checks[id] = result; return }
+            guard VoiceServer.use(url, key: key, model: name) else {
+                checks[id] = .refused("Hover couldn’t save the key on this Mac")
+                return
+            }
+            drafts[id] = nil
+            sheet = nil
+            speechConnected(id, isNew: true)
+        }
     }
 
     /// `isNew`: it was just saved, and Hover is ready if it works.
@@ -423,6 +542,15 @@ import SwiftUI
                 let result = await ElevenLabsConnection.check()
                 checking.remove(id)
                 if elevenConnected { checks[id] = result }
+            }
+            return
+        }
+        if id == Vault.ownVoice.id, let ownVoice {
+            checking.insert(id)
+            Task {
+                let result = await ownVoice.check()
+                checking.remove(id)
+                if ownVoice == self.ownVoice { checks[id] = result }
             }
             return
         }
@@ -438,6 +566,7 @@ import SwiftUI
     }
 
     func remove(_ id: String) {
+        if id == Vault.ownVoice.id { VoiceServer.forget() }
         let disconnect = id == Vault.elevenLabs.id && elevenConnected
         let removed = disconnect ? ElevenLabsConnection.disconnect() : Vault.set(id, nil)
         guard removed else {
@@ -453,7 +582,7 @@ import SwiftUI
 
     func setElevenLabs(_ on: Bool) {
         Preferences.speechEngine = CloudSpeech.setting(elevenLabs: on, hasGradiumKey: Credentials.gradiumKey() != nil)
-        useElevenLabs = on
+        refreshKeys()
         onSpeechChanged?()
     }
 

@@ -69,6 +69,7 @@ SPARKLE=$C/Frameworks/Sparkle.framework
 for part in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE"; do codesign "${SIGN[@]}" "$part"; done
 mkdir -p "$C/Resources/Fonts" && cp Resources/Fonts/* "$C/Resources/Fonts/"
 cp -R Resources/SileroVAD.mlmodelc "$C/Resources/"
+mkdir -p "$C/Resources/Logos" && cp Resources/Logos/*.svg "$C/Resources/Logos/"
 mkdir -p "$C/Resources/Acts" && cp Resources/Acts/* "$C/Resources/Acts/"
 mkdir -p "$C/Resources/Legal" && cp Resources/Legal/*.md "$C/Resources/Legal/"
 if [ ! -f build/Hover.icns ] || [ Resources/HoverIcon.png -nt build/Hover.icns ]; then

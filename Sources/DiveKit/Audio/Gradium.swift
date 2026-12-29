@@ -25,7 +25,7 @@ extension CloudSpeechSession {
     public var late: String { "" }
 }
 
-/// Which speech engine listens: `speechEngine` (elevenlabs, gradium, local, whisper-gpu) when set, else
+/// Which speech engine listens: `speechEngine` (elevenlabs, gradium, local, whisper-gpu, or a `VoiceServer`) when set, else
 /// ElevenLabs when it is connected, else Gradium when there is a Gradium key, else Parakeet on this Mac.
 /// Without its key, a service leaves the voice to Parakeet.
 public enum CloudSpeech {
@@ -35,7 +35,7 @@ public enum CloudSpeech {
     }
 
     static func engine(setting: String?, hasElevenLabs: Bool, hasGradiumKey: Bool, localOnly: Bool = false) -> String {
-        if localOnly { return setting == "whisper-gpu" ? "whisper-gpu" : "local" }
+        if localOnly { return setting.flatMap { ["whisper-gpu", VoiceServer.own].contains($0) ? $0 : nil } ?? "local" }
         // Older versions named the voice on this Mac after Apple's recognizer or Whisper.
         if let setting, !setting.isEmpty { return ["apple", "whisper"].contains(setting) ? "local" : setting }
         return hasElevenLabs ? "elevenlabs" : hasGradiumKey ? "gradium" : "local"
@@ -44,8 +44,18 @@ public enum CloudSpeech {
     /// `speechEngine` once a key leaves the Vault: a choice of that key's engine no longer holds (nil: the default
     /// again), any other choice stays. Adding a key never sets it: the default already prefers ElevenLabs.
     public static func setting(afterRemoving keyID: String, current: String?) -> String? {
-        let engine = ["GRADIUM_API_KEY": "gradium", "ELEVENLABS_API_KEY": "elevenlabs"][keyID]
+        let engine = engine(of: keyID)
         return engine != nil && current == engine ? nil : current
+    }
+
+    /// The engine a key opens; nil for the key of the model.
+    public static func engine(of keyID: String) -> String? {
+        switch keyID {
+        case Vault.elevenLabs.id: return "elevenlabs"
+        case Vault.gradium.id: return "gradium"
+        case Vault.ownVoice.id: return VoiceServer.own
+        default: return VoiceServer.services.first { $0.item.id == keyID }?.engine
+        }
     }
 
     /// `speechEngine` from the Vault's ElevenLabs switch: off is Gradium when it has a key, else the Mac.

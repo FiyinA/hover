@@ -122,6 +122,14 @@ import Foundation
     check(WhisperGPU.remote == nil, "nor a Whisper that runs elsewhere")
     UserDefaults.standard.register(defaults: ["whisperURL": "http://127.0.0.1:18004/v1"])
     check(WhisperGPU.remote != nil, "a Whisper on this Mac stays")
+    let voice = (Preferences.voiceURL, Preferences.voiceModel)
+    defer { (Preferences.voiceURL, Preferences.voiceModel) = voice }
+    (Preferences.speechEngine, Preferences.voiceURL, Preferences.voiceModel) = ("other", "https://stt.example.com/v1", "w")
+    check(VoiceServer.current == nil && VoiceServer.connected("other") != nil && !FinalWords.remote, "nor a speech server that runs elsewhere")
+    Preferences.voiceURL = "http://127.0.0.1:9000/v1"
+    check(VoiceServer.current != nil && CloudSpeech.engine == "other" && FinalWords.knows("ja"), "a speech server on this Mac stays")
+    Preferences.speechEngine = "mistral"
+    check(CloudSpeech.engine == "local", "Mistral is off")
     for (what, call) in [
         ("an address", { _ = try await WebFetch.get("https://example.com") }), ("the sign-in", { try await HSignIn.connect {} }),
     ] as [(String, () async throws -> Void)] {

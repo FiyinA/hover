@@ -131,10 +131,10 @@ import Foundation
             "L’app en arrière-plan n’est pas disponible ou pas prise en charge. Choisissez-en une autre, avec une fenêtre visible.",
         "The background task was interrupted. Check the chosen window.":
             "La tâche en arrière-plan a été interrompue. Regardez la fenêtre choisie.",
-        "Your speech to text service did not answer. Check its connection in the Vault, or download the voice model there to use this Mac instead.":
-            "Votre service de transcription n’a pas répondu. Vérifiez sa connexion dans le Vault, ou téléchargez-y le modèle vocal pour utiliser ce Mac.",
-        "Your speech to text service did not answer, and the voice model on this Mac does not know the language you chose. Check the connection of the service in the Vault.":
-            "Votre service de transcription n’a pas répondu, et le modèle vocal de ce Mac ne connaît pas la langue choisie. Vérifiez la connexion du service dans le Vault.",
+        "Your speech to text service did not answer. Check its connection in Settings, or download the voice model there to use this Mac instead.":
+            "Votre service de transcription n’a pas répondu. Vérifiez sa connexion dans les réglages, ou téléchargez-y le modèle vocal pour utiliser ce Mac.",
+        "Your speech to text service did not answer, and the voice model on this Mac does not know the language you chose. Check the connection of the service in Settings.":
+            "Votre service de transcription n’a pas répondu, et le modèle vocal de ce Mac ne connaît pas la langue choisie. Vérifiez la connexion du service dans les réglages.",
         "Holo is busy (requests-per-minute limit). Try again in a moment.": "Holo est occupé (limite de requêtes par minute). Réessayez dans un instant.",
         "Holo is busy (rate limit). Try again in a moment.": "Holo est occupé (limite de requêtes). Réessayez dans un instant.",
         "The H API key was refused.": "La clé d’API de H a été refusée.",
@@ -157,8 +157,8 @@ import Foundation
             "Votre serveur de modèle a mis trop de temps à répondre. Rien n’a été envoyé ailleurs.",
         "macOS blocks http to a domain name. Use https, or the server’s IP address.":
             "macOS bloque http vers un nom de domaine. Utilisez https, ou l’adresse IP du serveur.",
-        "Your model server does not answer. Check that it is running, and its address in the Vault. Nothing was sent anywhere else.":
-            "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé, et son adresse dans le Vault. Rien n’a été envoyé ailleurs.",
+        "Your model server does not answer. Check that it is running, and its address in Settings. Nothing was sent anywhere else.":
+            "Votre serveur de modèle ne répond pas. Vérifiez qu’il est lancé, et son adresse dans les réglages. Rien n’a été envoyé ailleurs.",
         OwnServer.untrusted: "Ce Mac ne fait pas confiance au certificat du serveur : rien ne lui a été envoyé.",
         OwnServer.notSecure: "La connexion sécurisée au serveur a échoué. Utilise-t-il https ?",
         "Can’t reach H’s server. Check your connection and try again.": "Le serveur de H est injoignable. Vérifiez votre connexion et réessayez.",
@@ -178,8 +178,8 @@ import Foundation
             "Votre serveur de modèle a un problème$1 Regardez son journal, puis redemandez. Rien n’a été envoyé ailleurs."
         ),
         (
-            #"Your model server answered (\d+(?:: [\s\S]+)?\.) Check its address and its model in the Vault\."#,
-            "Votre serveur de modèle a répondu $1 Vérifiez son adresse et son modèle dans le Vault."
+            #"Your model server answered (\d+(?:: [\s\S]+)?\.) Check its address and its model in Settings\."#,
+            "Votre serveur de modèle a répondu $1 Vérifiez son adresse et son modèle dans les réglages."
         ),
         (
             #"The context of your model server is too small\. Start it with 32,768 tokens or more\. It said: ([\s\S]+)"#,

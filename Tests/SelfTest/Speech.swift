@@ -209,6 +209,8 @@ import Foundation
         "GPU Whisper request: multipart model/prompt/WAV to …/audio/transcriptions, no key for a tunnel")
     check(WhisperGPU.remote == nil || UserDefaults.standard.string(forKey: "speechEngine") == "whisper-gpu", "GPU Whisper only with speechEngine whisper-gpu")
 
+    voiceServerRequests()
+
     // The Vault and the speech engine: ElevenLabs by default once connected, and no key change switches it off.
     check(
         CloudSpeech.engine(setting: nil, hasElevenLabs: true, hasGradiumKey: true) == "elevenlabs"
@@ -394,4 +396,54 @@ final class FakeSpeech: CloudSpeechSession, @unchecked Sendable {
     check(order.handOut(2) && !order.handOut(1), "words that come back late never run after newer ones")
     order.start()
     check(order.handOut(3), "the next utterance counts")
+}
+
+/// What each service documents is what it is sent.
+private func voiceServerRequests() {
+    func body(_ base: String, _ model: String, key: String?, prompt: String = "left, right") -> (URLRequest, String) {
+        let request = VoiceServer(base: URL(string: base)!, model: model, key: key).request(pcm: Data(count: 3200), prompt: prompt)
+        return (request, String(decoding: request.httpBody ?? Data(), as: UTF8.self))
+    }
+    for service in VoiceServer.services {
+        let (request, sent) = body(service.base.absoluteString, service.model, key: "secret-key")
+        check(
+            request.url?.absoluteString == service.base.absoluteString + "/audio/transcriptions" && request.url?.scheme == "https"
+                && request.value(forHTTPHeaderField: "Authorization") == "Bearer secret-key" && !sent.contains("secret-key")
+                && sent.contains("name=\"model\"\r\n\r\n\(service.model)\r\n") && sent.contains("RIFF"),
+            "\(service.engine): the recording, its model, the key as a header")
+        check(sent.contains("name=\"prompt\"") == (service.engine != "mistral"), "\(service.engine): hints only where they are documented")
+        check(CloudSpeech.engine(of: service.item.id) == service.engine && !service.item.required, "\(service.engine): its key opens it")
+        check(CloudSpeech.setting(afterRemoving: service.item.id, current: service.engine) == nil, "\(service.engine): without its key, the default again")
+    }
+    check(body("http://127.0.0.1:9000/v1", "w", key: nil).0.value(forHTTPHeaderField: "Authorization") == nil, "no key, no header")
+    let long = body("https://api.groq.com/openai/v1", "w", key: "k", prompt: String(repeating: "a", count: 3000) + "stop").1
+    check(long.contains("aaastop\r\n") && !long.contains(String(repeating: "a", count: 401)), "a long hint keeps its end")
+    for (typed, expected) in [
+        ("localhost:9000", "http://localhost:9000/v1"), ("https://stt.example.com/v1/audio/transcriptions/", "https://stt.example.com/v1"), ("my server", nil),
+    ] as [(String, String?)] {
+        check(VoiceServer.address(typed)?.absoluteString == expected, "speech server “\(typed)”")
+    }
+    func answer(_ status: Int, _ body: String) -> (Data, URLResponse) {
+        (Data(body.utf8), HTTPURLResponse(url: URL(string: "http://127.0.0.1")!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+    check((try? VoiceServer.words(answer(200, #"{"text":" Open Slack. "}"#))) == "Open Slack.", "the words of an answer")
+    check((try? VoiceServer.words(answer(200, #"{"text":""}"#))) == "", "silence is an answer")
+    check((try? VoiceServer.words(answer(401, #"{"text":"no"}"#))) == nil && (try? VoiceServer.words(answer(200, "<html>"))) == nil, "an error is not silence")
+}
+
+/// A key or an address that does not work is told apart before it is saved.
+func voiceServerChecks() async {
+    let url = URL(string: "http://127.0.0.1:9000/v1")!
+    func result(_ status: Int, _ body: String = #"{"text":""}"#) async -> Vault.Check {
+        await VoiceServer.check(url, key: "k", model: "m") { request in
+            check(request.httpBody.map { !$0.isEmpty } == true && request.url?.path == "/v1/audio/transcriptions", "the check transcribes silence")
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let ok = await result(200), refused = await result(401), missing = await result(404), broke = await result(429), page = await result(200, "<html>")
+    check(ok == .ok("Connected"), "a server that transcribes")
+    if case .refused = refused {} else { check(false, "a refused key") }
+    for other in [missing, broke, page] { if case .unreachable = other {} else { check(false, "not the key: \(other)") } }
+    let down = await VoiceServer.check(url, key: "", model: "m") { _ in throw URLError(.cannotConnectToHost) }
+    if case .unreachable = down {} else { check(false, "no server") }
 }

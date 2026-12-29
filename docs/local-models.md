@@ -21,7 +21,7 @@ llama-server -m Holo4-27B.i1-IQ3_XXS.gguf --mmproj mmproj.f16.gguf --alias holo4
   --checkpoint-min-step 256 --image-max-tokens 400 --reasoning-budget 150
 ```
 
-Then, in **Hover → Settings… → Vault**, choose **Your own server** and type `127.0.0.1:8080`.
+Then, in **Hover → Settings… → Model & Voice**, choose **Your own server** and type `127.0.0.1:8080`.
 
 The first file is a compressed copy made by a third party from [H's model](https://huggingface.co/Hcompany/Holo4-27B); the second one,
 which reads the pictures, comes from H. The licence of Holo 4 27B is CC BY-NC 4.0: no commercial use.
