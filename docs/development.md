@@ -250,6 +250,8 @@ mkdir -p .build/fixture
 swiftc bench/background/Fixture.swift -o .build/fixture/Fixture      # the test app, once
 .build/swiftc/release/HoverBench --background --only animated-dialog,app-mail --runs 2
 .build/swiftc/release/HoverBench --background bench/interjection/live.json      # words said during each task
+.build/swiftc/release/HoverBench --background-check      # the cases and the scoring of the next two, without a key or an app
+.build/swiftc/release/HoverBench --background-routes bench/background/routes.json --runs 3      # text only: no screen
 python3 bench/background/serve.py & .build/swiftc/release/HoverBench --background-apps bench/background/apps.json  # TextEdit, Calculator, Safari
 .build/swiftc/release/HoverBench --addressed bench/addressed/cases.json      # or holdout.json, questions.json (small talk)
 .build/swiftc/release/HoverBench --addressed bench/addressed/answers.json    # after a question of Hover's
@@ -263,9 +265,58 @@ python3 bench/background/serve.py & .build/swiftc/release/HoverBench --backgroun
 and checks after each task that Hover moved no pointer and changed no front app. In `bench/interjection/live.json`
 each task gets a question, a correction or a thank-you once its first action has started: the task must still succeed. Use the held-out sentences in
 `bench/addressed/holdout.json` to measure both missed requests and conversation accepted by mistake.
+On CI, `Tests/Background/run.sh` does tasks in real apps with scripted answers in place of Holo's: it needs no key.
+
+`--background-routes` checks the first step of a background request: the place it starts in and those it goes on in, read
+from the words alone. Both are scored apart, for each kind of request and in total. `--only` takes kinds or numbers
+(`--only several,31`). A miss is printed with what came back. "unclear" is also what an answer that Hover refuses gives, such as an
+app the user did not name.
+
+| Kind | Cases | What it proves |
+|---|---|---|
+| `single` | 15 | a request that names no app starts in the right kind of place |
+| `named` | 6 | the app the user names is the one used |
+| `several` | 10 | the places come in the order of the task, and none is missing |
+| `one-is-enough` | 15 | no place is added for an answer, nor for what a reminder, an event or a note is about |
+| `quoted-app` | 4 | an app named inside quotes is not chosen |
+| `unclear` | 4 | nothing starts on a vague or impossible request, or on a remark |
+| `current` | 2 | "this window" is the window in front |
+| `languages` | 13 | a request in each of the other languages is planned as in English and French |
+
 `--background-apps` asks for tasks in real apps while it types in a window in front. It takes the screen, so leave the Mac
-alone, and skips an app that is already open. `--event minimise|close|quit|stop` does that to the app partway.
-On CI, `Tests/Background/run.sh` does the same with scripted answers in place of Holo's: it needs no key.
+alone, and skips an app that is already open. `--event minimise|close|quit|stop|click` does that to the app partway. Each case
+says whether the result is right, then whether the user was left alone: the pointer, the app in front, the clipboard and what they typed
+stayed as they were, and no window of a hidden app appeared (looked for every 50 ms). The last line has the totals, the time and the steps.
+A task that goes to an app its case does not list is stopped.
+
+| Case | What it proves |
+|---|---|
+| `textedit-…`, `calculator…`, `safari-…` | a task in a window behind the user's |
+| `current-window` | the window in front when the user asks |
+| `user-clicks-in-safari` | Hover pauses when the user clicks in the window it works in, then finishes |
+| `hidden-document-read`, `-append` | a document is read and extended while TextEdit stays hidden |
+| `hidden-document-new` | TextEdit starts hidden, and the document is saved in Documents |
+| `no-app-named-document` | the same when the request names no app |
+| `page-to-document` | what a page in Safari says goes into a document |
+| `no-app-named-page-to-document` | the same from an address, when the request names no app |
+| `hidden-note-new`, `hidden-reminder-new`, `hidden-event-new` | an item with the right text or time in Notes, Reminders or Calendar, which stay hidden |
+| `page-to-note` | what a page says goes into a note |
+| `page-to-document-to-reminder` | three apps in one request |
+
+The last five work in your own Notes, Reminders and Calendar, and are skipped without `--personal-apps`. The reminders and the event
+also need the name of a list and of a calendar **that nobody else sees**, since the people you share one with would see the item:
+
+```bash
+.build/swiftc/release/HoverBench --background-apps bench/background/apps.json --personal-apps --list Bench --calendar Bench
+```
+
+- Each run asks for an item with its own marker in the title ("Hover bench 7F3A9C"), in January 2031. The bench looks for this marker
+  with a script of its own, not with Hover's tools, and deletes only what holds it. A deleted note stays in Recently Deleted.
+- The document cases do the same in `~/Documents`. If an item could not be deleted, its marker is printed: look for it by hand.
+- Every question Hover asks there gets a no, its answers are not printed, and its log holds no text. The task stops if a window of one of these
+  apps appears. What Hover reads through its own tools goes to the model, as in any request.
+- The first time, macOS asks whether the terminal may control each app. Answer, then run the case again.
+
 `--interjection` sorts labelled sentences said during a task and prints, for a range of `asideThreshold`, how many
 corrections would have been answered as questions (the task goes on uncorrected) against questions that steered.
 `--requests` checks what Holo reads in a request (`RequestReading`: closing something, a condition, every item of a set…) on

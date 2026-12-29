@@ -115,7 +115,7 @@ public enum AXTarget {
     /// `e` or the nearest ancestor that is a control (at most 5 levels up); `e` itself when none is.
     static func control(from e: AXUIElement) -> AXElement? {
         guard let first = read(e) else { return nil }
-        if first.actionable { return first }
+        if first.actionable { return first.role == "AXImage" && first.name.isEmpty ? button(around: first, e) ?? first : first }
         var node = e
         for _ in 0..<5 {
             guard let parent: AXUIElement = attribute(node, kAXParentAttribute) else { break }
@@ -125,6 +125,22 @@ public enum AXTarget {
             node = parent
         }
         return first
+    }
+
+    /// The icon button that holds a drawing without a name: in a bar of icons, the button has the name and the drawing is under the pointer.
+    private static func button(around drawing: AXElement, _ e: AXUIElement) -> AXElement? {
+        var node = e
+        for _ in 0..<3 {
+            guard let parent: AXUIElement = attribute(node, kAXParentAttribute), let r = read(parent) else { return nil }
+            if isIcon(r) { return holds(r, drawing) ? r : nil }
+            if r.actionable { return nil }
+            node = parent
+        }
+        return nil
+    }
+
+    static func holds(_ button: AXElement, _ drawing: AXElement) -> Bool {
+        button.pid == drawing.pid && !drawing.frame.isEmpty && button.frame.insetBy(dx: -2, dy: -2).contains(drawing.frame)
     }
 
     /// One read of what matters, in a single round trip to the app.
@@ -270,7 +286,7 @@ public enum AXTarget {
         // Right after a page changed, WebKit rebuilds its tree and a hit test can fail once.
         var first = element(at: p, pid: pid)
         if first == nil, pid != nil { usleep(40_000); first = element(at: p, pid: pid) }
-        guard let hit = first else { return Resolution(kind: .none, ms: ms()) }
+        guard var hit = first else { return Resolution(kind: .none, ms: ms()) }
         if hit.actionable {
             if exactLabel(described, hit.name) { return Resolution(kind: .confirmed, element: hit, ms: ms()) }
             // A control without a name (an icon button): Holo aimed at it, pixels decide.
@@ -294,7 +310,12 @@ public enum AXTarget {
             }
             if !hits.isEmpty { return Resolution(kind: .ambiguous, element: hit, ms: ms()) }
         }
-        if let best = numbered(near: hit, at: p, described: described) { return Resolution(kind: .snapped, element: best, under: hit, ms: ms()) }
+        // Chrome answers a first question about a place from memory, which can be the map under a bar of icons: by now it knows.
+        if let now = element(at: p, pid: pid), now.pid == hit.pid { hit = now }
+        if hit.actionable, exactLabel(described, hit.name) { return Resolution(kind: .confirmed, element: hit, ms: ms()) }
+        if let best = numbered(near: hit, at: p, described: described) ?? iconNamed(near: hit, at: p, described: described) {
+            return Resolution(kind: .snapped, element: best, under: hit, ms: ms())
+        }
         return Resolution(kind: hit.actionable ? .mismatch : .unnamed, element: hit, ms: ms())
     }
 
@@ -309,26 +330,31 @@ public enum AXTarget {
         guard let n = number(in: described), let other = number(in: hit.name), other != n, !hit.isSecure else { return nil }
         // The grid around the point: the first element that holds a few cells each way.
         let around = CGRect(x: p.x - cell, y: p.y - cell / 2, width: 2 * cell, height: cell)
+        return pick(n, among: group(around: hit, at: p, within: reach) { $0.contains(around) }, at: p)
+    }
+
+    /// The controls around `hit`: those of its first container that `holds` enough of them, up to `reach` from `p`. Empty when the
+    /// search is cut short, which cannot prove that a control is the only one of its kind.
+    static func group(around hit: AXElement, at p: CGPoint, within reach: CGFloat, holds: (CGRect) -> Bool) -> [AXElement] {
         var grid = hit.ref
         for _ in 0..<8 {
             guard let parent: AXUIElement = attribute(grid, kAXParentAttribute), let r = read(parent), !["AXWindow", "AXApplication"].contains(r.role)
             else { break }
             grid = parent
-            if r.frame.contains(around) { break }
+            if holds(r.frame) { break }
         }
         var stack = [grid], found: [AXElement] = [], seen = 0
         let deadline = ProcessInfo.processInfo.systemUptime + 0.08
         while let node = stack.popLast() {
             seen += 1
-            // A search cut short cannot prove that the number is the only one.
-            guard seen < 500, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+            guard seen < 500, ProcessInfo.processInfo.systemUptime < deadline else { return [] }
             AXUIElementSetMessagingTimeout(node, timeout)
             guard let r = read(node), r.pid == hit.pid else { continue }
             if !r.frame.isEmpty, !r.frame.insetBy(dx: -reach, dy: -reach).contains(p) { continue }
             if r.actionable { found.append(r) }
             if let children: [AXUIElement] = attribute(node, kAXChildrenAttribute) { stack.append(contentsOf: children) }
         }
-        return pick(n, among: found, at: p)
+        return found
     }
 
     /// The only small control within reach that is called by the number `n`: the button rather than the table cell around it.
@@ -341,6 +367,47 @@ public enum AXTarget {
         guard let first = inner.first, inner.allSatisfy({ $0.frame == first.frame }) else { return nil }
         let best = inner.first { $0.role == "AXButton" } ?? first
         return best.enabled ? best : nil
+    }
+
+    // MARK: bars of icons
+
+    /// An icon has no words on the screen, and Holo can press the one next to the icon it describes ("Elevation icon in the left
+    /// sidebar" on "Extract contents"). When the names of a bar's icons tell them apart, the click goes to the one that was described.
+    static func iconNamed(near hit: AXElement, at p: CGPoint, described: String) -> AXElement? {
+        guard isIcon(hit), !iconWords(described).isEmpty else { return nil }
+        let bar = group(around: hit, at: p, within: barReach) { max($0.width / hit.frame.width, $0.height / hit.frame.height) >= 3 }
+        return pickIcon(described, instead: hit, among: bar, at: p)
+    }
+
+    static let barReach: CGFloat = 220
+
+    static func isIcon(_ e: AXElement) -> Bool {
+        e.role == "AXButton" && !e.isSecure && !e.name.isEmpty && e.frame.width > 1 && e.frame.height > 1 && e.frame.width <= cell && e.frame.height <= cell
+    }
+
+    /// The only icon in line with `hit`, of its size, whose name has a word of the description. Nil when `hit` has one too.
+    static func pickIcon(_ described: String, instead hit: AXElement, among bar: [AXElement], at p: CGPoint) -> AXElement? {
+        let said = iconWords(described)
+        func fits(_ e: AXElement) -> Bool { !said.isDisjoint(with: words(e.name)) }
+        guard !said.isEmpty, isIcon(hit), !fits(hit) else { return nil }
+        let named = bar.filter {
+            isIcon($0) && abs($0.frame.width - hit.frame.width) <= 6 && abs($0.frame.height - hit.frame.height) <= 6
+                && min(abs($0.center.x - hit.center.x), abs($0.center.y - hit.center.y)) <= 4
+                && hypot($0.center.x - p.x, $0.center.y - p.y) <= barReach && fits($0)
+        }
+        guard let best = named.first, named.allSatisfy({ $0.frame == best.frame }), best.enabled else { return nil }
+        return best
+    }
+
+    /// The words that name an icon in Holo's description, without the place it is in ("in the left sidebar"). None when it is about
+    /// closing or deleting: such a click never moves.
+    static func iconWords(_ described: String) -> Set<String> {
+        let place = #"(?i)\s+(in|on|of|at|from|next to|near|below|above|under|beside|for|to)\s.*$|\(.*?\)"#
+        let said = words(described.replacingOccurrences(of: place, with: " ", options: .regularExpression))
+        guard Set(said).isDisjoint(with: ["close", "dismiss", "cancel", "delete", "remove", "clear", "trash", "discard", "send", "buy", "pay"]) else {
+            return []
+        }
+        return Set(said.filter { $0.count >= 4 && Int($0) == nil && !filler.contains($0) })
     }
 
     /// The day or page number in a name ("17", "17, Thursday", "Day 17 in the mini calendar"). Nil when it has none, several, only
@@ -377,11 +444,26 @@ public enum AXTarget {
 
     // MARK: acting without the pointer
 
-    /// Presses a button, link, checkbox… through Accessibility. False when the app refuses.
-    @discardableResult
-    public static func press(_ e: AXElement) -> Bool {
-        guard e.enabled, e.pressable else { return false }
-        return AXUIElementPerformAction(e.ref, kAXPressAction as CFString) == .success
+    /// Presses a button, link, checkbox… through Accessibility. `wait`: how long the app has to answer, in seconds. It answers once its
+    /// button has moved, which takes longer than finding it.
+    static func press(_ e: AXElement, wait: Float? = nil) -> Pressed {
+        guard e.enabled, e.pressable else { return .refused }
+        if let wait { AXUIElementSetMessagingTimeout(e.ref, wait) }
+        return Pressed(AXUIElementPerformAction(e.ref, kAXPressAction as CFString))
+    }
+
+    /// What macOS says of a press. An app too slow to answer has often taken it (the = of Calculator): only the errors that come before
+    /// any press say that there was none.
+    enum Pressed: Sendable {
+        case done, unconfirmed, refused
+
+        init(_ code: AXError) {
+            switch code {
+            case .success: self = .done
+            case .actionUnsupported, .notImplemented, .apiDisabled, .illegalArgument: self = .refused
+            default: self = .unconfirmed
+            }
+        }
     }
 
     /// Puts the keyboard focus in a field (never a password field).

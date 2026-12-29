@@ -234,7 +234,9 @@ struct PageTable: Equatable, Sendable {
         AXUIElementSetMessagingTimeout(app, 0.5)
         guard let window = AXRead.node(app, kAXFocusedWindowAttribute) else { return nil }
         var reader = Reader(deadline: ProcessInfo.processInfo.systemUptime + seconds)
-        guard let web = reader.web(in: window) else { return nil }
+        // Safari keeps the page inside its tab group (`PageElements`).
+        guard let web = reader.web(in: window, past: ["AXToolbar", "AXTabGroup", "AXMenuBar"]) ?? reader.web(in: window, past: ["AXToolbar", "AXMenuBar"])
+        else { return nil }
         reader.walk(web, depth: 0)
         var page = Page(heading: reader.headings.last ?? "", address: address(AXRead.attr(web, kAXURLAttribute) as? URL))
         for (table, heading) in reader.tables {
@@ -288,14 +290,14 @@ struct PageTable: Equatable, Sendable {
             return range.location..<range.location + range.length
         }
 
-        mutating func web(in window: AXUIElement) -> AXUIElement? {
+        mutating func web(in window: AXUIElement, past skipped: Set<String>) -> AXUIElement? {
             var level = [window]
             for _ in 0..<40 where !level.isEmpty {
                 var next: [AXUIElement] = []
                 for e in level {
                     let n = node(e)
                     if n.role == "AXWebArea" { return e }
-                    if !["AXToolbar", "AXTabGroup", "AXMenuBar"].contains(n.role) { next += n.children }
+                    if !skipped.contains(n.role) { next += n.children }
                 }
                 level = next
             }

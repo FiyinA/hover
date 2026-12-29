@@ -9,6 +9,11 @@
     enum AppScript {
         struct Target: Sendable, Equatable { let bundleID: String, name: String, pid: pid_t }
 
+        /// Hidden apps are worked on the Mac only, as is everything in the background.
+        static let apps: [String: String] = [:]
+        static func hiddenTools(of bundleID: String?) -> Set<String> { [] }
+        @MainActor static func behind(_ apps: [String: String], _ target: BackgroundTarget) -> Target? { nil }
+
         /// The app in front if it is one of these, unless its window or the app is hidden from Holo.
         static func inFront(_ apps: [String: String]) -> Target? {
             guard let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier, let name = apps[id],

@@ -7,5 +7,7 @@
             get { DesktopCursor.isHidden }
             set { DesktopCursor.isHidden = newValue }
         }
+        /// Only macOS shows it again by itself.
+        static func stayHidden() {}
     }
 #endif

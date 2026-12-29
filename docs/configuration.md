@@ -13,7 +13,7 @@ to reset a preference. See [Preferences.swift](../Sources/DiveKit/Preferences.sw
 
 | `defaults write io.holodive.agent …` | Default | Purpose |
 |---|---|---|
-| `baseURL URL` | H Models API | [Your own OpenAI-compatible server](models.md#your-own-server) (or `HOLO_BASE_URL=` in `.env.holo`), as in the Vault: one model, no per-minute limit, no race, and no call to H |
+| `baseURL URL` | H Models API | [Your own OpenAI-compatible server](models.md#your-own-server) (or `HOLO_BASE_URL=` in `.env.holo`), as in Settings: one model, no per-minute limit, no race, and no call to H |
 | `model NAME` | `holo4-27b-hover` | The Holo 4 model asked first, or the name of a model on your own server |
 | `endpoints -dict ID URL …` | none | A model's server, e.g. `my-model http://127.0.0.1:8000/v1` (or `HOLO_ENDPOINTS=id=url,…` in `.env.holo`); a self-hosted one gets one model, no per-minute limit, no race |
 | `toolChoice auto\|required` | per server | Override the tool choice |
@@ -31,7 +31,8 @@ to reset a preference. See [Preferences.swift](../Sources/DiveKit/Preferences.sw
 | `voiceReplies -bool YES` | off | Speak answers aloud (the mic is muted meanwhile) |
 | `sileroVAD -bool NO` | on | Tell speech from music, typing and other sounds with the Silero model that comes with Hover; off, by loudness alone |
 | `smartTurn -bool YES` | off | Use the optional Smart Turn model to time the end of your turn without ElevenLabs |
-| `speechEngine elevenlabs\|gradium\|local\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | Choose the transcription engine in the Speech menu. ElevenLabs Scribe accepts browser sign-in or a key. Removing the selected speech connection restores automatic selection. See [speech options](speech.md). |
+| `speechEngine elevenlabs\|gradium\|local\|mistral\|openai\|groq\|other\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | Choose the transcription engine in the Speech menu. ElevenLabs Scribe accepts browser sign-in or a key. Removing the selected speech connection restores automatic selection. See [speech options](speech.md). |
+| `voiceURL URL`, `voiceModel NAME` | none | Your own speech server and its model (`speechEngine other`), as typed in **Model & Voice** |
 | `whisperURL URL` | `http://127.0.0.1:18004/v1` | The GPU Whisper endpoint (OpenAI-compatible `/audio/transcriptions`) |
 | `judgeRisky -bool NO` | on | Holo says what a click or a key would do before it happens; off, Hover asks you each time it would have asked Holo |
 | `touchTolerance -float PT` | `30` | Trackpad movement in half a second that counts as taking over; less is a resting hand. `0`: any movement pauses the task |
@@ -49,7 +50,7 @@ to reset a preference. See [Preferences.swift](../Sources/DiveKit/Preferences.sw
 | `taskEvidence -bool NO` | on | Disable task reminders, enhanced tool guidance and local foreground edit and outcome checks |
 | `historyRecord -bool NO` | on | Where long tasks and sessions drop old steps or requests from Holo's context, leave one line per dropped tool call (its words and result), screen (its text) or request (its words and answer), and keep a background request's result in the session; measured with `bench/general/run.mjs --long` (6 long tasks: 5 passed with it, none without) |
 | `makesTools -bool YES` | off | Let Holo write its own JavaScript tools, run in a sandbox, and read pages and addresses directly (also in the menu of Hover's menu bar icon, Tools Hover Made) |
-| `background -bool YES` | off | Work in the app in front without your pointer or screen (also in the Hover menu) |
+| `background -bool YES` | off | Work in the app in front without your pointer or screen (also in the Hover menu). On the Mac only |
 | `addressedCheck -bool NO` | on | Hands-free: act only on sentences Holo judges said to Hover |
 | `addressedThreshold -float P` | `0.4` | Below this probability a sentence is left alone |
 | `asides -bool NO` | on | During a task, Holo sorts your words into a correction, a question answered beside the task, another task, or nothing to act on; off, word rules decide and every sentence steers |

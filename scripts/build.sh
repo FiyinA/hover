@@ -69,6 +69,7 @@ SPARKLE=$C/Frameworks/Sparkle.framework
 for part in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE"; do codesign "${SIGN[@]}" "$part"; done
 mkdir -p "$C/Resources/Fonts" && cp Resources/Fonts/* "$C/Resources/Fonts/"
 cp -R Resources/SileroVAD.mlmodelc "$C/Resources/"
+mkdir -p "$C/Resources/Logos" && cp Resources/Logos/*.svg "$C/Resources/Logos/"
 mkdir -p "$C/Resources/Acts" && cp Resources/Acts/* "$C/Resources/Acts/"
 mkdir -p "$C/Resources/Legal" && cp Resources/Legal/*.md "$C/Resources/Legal/"
 if [ ! -f build/Hover.icns ] || [ Resources/HoverIcon.png -nt build/Hover.icns ]; then
@@ -95,7 +96,7 @@ cat > "$C/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Hover listens while you talk to it.</string>
   <key>NSCameraUsageDescription</key><string>Hover looks through the camera when you ask it to read a drawing you hold up.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Hover works on the spreadsheet or the files you ask it about.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Hover works in the apps you ask it to use.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Hover connects to your own model server if you run it on another machine of your network.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Hover looks at your screen to operate your Mac for you.</string>
 $([ -n "$BRANCH" ] && echo "  <key>HoverBranch</key><string>$BRANCH</string>")

@@ -20,6 +20,7 @@ What differs from the Mac:
 - Windows asks only about the microphone. It has no switch for seeing the screen or for the mouse and the keyboard.
 - Hover works with the rights of your account. Windows keeps it out of programs started as administrator and of its own
   permission prompts: Hover says so, and you do that part.
+- Hover does not [work in the background](usage.md#working-in-the-background): it says so when you ask for it, and leaves the screen alone.
 - Spreadsheet commands use Excel, and file commands use File Explorer.
 - Hover does not keep the PC awake while it waits for something on the screen.
 - ElevenLabs takes an API key; there is no browser sign-in.

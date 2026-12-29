@@ -82,11 +82,11 @@ func bare(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScal
             sh("osascript -e 'tell application \"System Events\" to set frontmost of (first process whose unix id is \(pid)) to true'")
             await pause(0.3)
         }
+        // In front, it does not have the keyboard yet: a letter typed at once is lost.
+        _ = await until(3) { state["key"] as? Bool == true }
     }
-    private var text: String {
-        let state = (try? JSONSerialization.jsonObject(with: Data(contentsOf: status))) as? [String: Any]
-        return (state?["check"] as? [String: Any])?["text"] as? String ?? ""
-    }
+    private var state: [String: Any] { ((try? JSONSerialization.jsonObject(with: Data(contentsOf: status))) as? [String: Any]) ?? [:] }
+    private var text: String { (state["check"] as? [String: Any])?["text"] as? String ?? "" }
     func type() {
         typed = ""
         before = text
@@ -199,10 +199,10 @@ func call(_ name: String, _ args: [String: Any]) -> Step { { _, _ in (name, args
             if taken == 1, let then { await then() }
             taken += 1
             if taken > 1 { print("  \(taken - 1): \(result.prefix(300))") }
-            guard let pid = agent.executor.background?.pid, let r = agent.executor.background?.windowsFrame(), !steps.isEmpty else {
+            guard let target = agent.executor.background, !steps.isEmpty else {
                 return ("answer", ["content": "No background app, or nothing left to do."])
             }
-            let step = steps.removeFirst()
+            let step = steps.removeFirst(), pid = target.pid, r = target.windowsFrame() ?? CGRect(x: 0, y: 0, width: 1000, height: 1000)
             return step(pid, Frame(jpeg: Data(), pixelSize: .zero, bounds: r, displayID: CGMainDisplayID())) ?? ("answer", ["content": "Control not found."])
         }
     }
@@ -289,6 +289,23 @@ await scenario("calculator") {
     return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
 }
 
+await scenario("two apps") {
+    let sums = await open(calculator), pid = await open(textEdit, note("Bread"))
+    await desk.toFront()
+    desk.type()
+    let run = Run(
+        textEdit, route: ["target": "app", "app": "TextEdit", "report": false],
+        [
+            click("", "write", role: "AXTextArea", ["text": "\nMilk", "mode": "append"]), call("open_app", ["name": "Safari"]),
+            call("open_app", ["name": "Calculator"]), click("7"), click("7"), say("Done"),
+        ])
+    await run.start("In the background, add Milk to the list in TextEdit, then type 77 in Calculator.")
+    await run.finish()
+    check(shown(pid).contains("Milk") && bare(shown(sums)).contains("77"), "two apps: each has its part")
+    run.checkQuiet("two apps")
+    check(await desk.rest(), "two apps: the user's typing is intact")
+}
+
 await scenario("safari") {
     _ = await open(safari, "http://127.0.0.1:18233/form-replace.html")
     _ = await until(30) { await pageCheck()["success"] != nil }
@@ -334,6 +351,8 @@ for (name, change) in [
         print("  \(String(describing: run.ended)); TextEdit holds: \(shown(pid).contains("Milk") ? "Milk" : "nothing new")")
         if name == "moved" {
             check(shown(pid).contains("Milk"), "moved: the task goes on")
+        } else if name != "quit" {
+            check(!shown(pid).contains("Milk"), "\(name): nothing is typed in a window that cannot be seen")
         } else {
             check(run.told.last?.contains("TextEdit") == true, "\(name): the user is told what happened to TextEdit")
         }

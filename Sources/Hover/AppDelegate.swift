@@ -174,6 +174,7 @@ import DiveKit
         setup.model.onSpeechChanged = { [weak self] in
             ScribeLink.shared.shutdown(closeActive: true)
             if self?.agent.voiceActive == true && ScribeLink.enabled { ScribeLink.shared.prepare() }
+            if FinalWords.available { Task { _ = await FinalWords.start() } }
             self?.buildMenu()
         }
         setup.model.onVoiceSettled = { [weak self] in
@@ -303,6 +304,7 @@ import DiveKit
     private static let pausedHint = "goes on when you let go · Esc twice stops"
     private func pause(_ on: Bool) {
         paused = on
+        if on { companion.userMoved() }  // a click, a key or the wheel: the pointer is theirs too
         guard agent.busy, !question, orb.state != .asking else { return }
         record { $0.now = on ? "Paused" : live ? workText ?? "Working" : "Working" }  // the list under the orb says the same
         hover(is: on ? .paused : .working)
@@ -356,7 +358,7 @@ import DiveKit
     /// Hover does nothing about words it heard, and says why. A question takes the caption, unless an answer is on it.
     private func leaveAlone(_ left: LeftAlone) {
         if left.asks, answerBubble.isFree, !question {
-            answerBubble.update(Phrases.leftAlone(left), final: true, aside: true) { [weak self] in self?.agent.takeAnyway(left.words) }
+            answerBubble.update(Phrases.leftAlone(left), final: true, aside: true, action: { [weak self] in self?.agent.takeAnyway(left.words) })
             return
         }
         if answerBubble.isFree { answerBubble.dismiss() }  // the question about the words before
@@ -533,11 +535,12 @@ import DiveKit
             orb.say("“" + text + "”", detail: agent.busy ? "paused" : nil)
         case .said: break
         case .completed:
-            // No success card, bubble or synthetic "Done" in the activity list.
-            answerBubble.taskMoved()
+            // No success card, bubble or synthetic "Done" in the activity list, except for what was done out of sight.
+            let places = agent.takeWorkedIn(), done = places.isEmpty ? nil : Phrases.done(in: places.map(\.name))
+            if let done { answerBubble.update(done, final: true, show: { places.last?.show() }) } else { answerBubble.taskMoved() }
             companion.finish()
             record {
-                $0.outcome = nil; $0.failed = false; $0.now = nil
+                $0.outcome = done; $0.failed = false; $0.now = nil
             }
             workText = nil
             orb.hideCard()
@@ -553,8 +556,13 @@ import DiveKit
             orb.hideCard()
             // A question, the one before an order included, stays until the user answers it.
             question = ReplyPolicy.asksBack(answer)
+            let place = agent.takeWorkedIn().last
             // The open list already shows an answer.
-            if orb.listed, !question { answerBubble.dismiss() } else { answerBubble.update(answer, final: true, stays: question) }
+            if orb.listed, !question {
+                answerBubble.dismiss()
+            } else {
+                answerBubble.update(answer, final: true, stays: question, show: place.map { place in { place.show() } })
+            }
             // Closed while it was being written: no question is on screen, and nothing would ever say that it is written.
             if question, answerBubble.isFree { question = false }
             taskStartedAt = nil
@@ -602,24 +610,31 @@ import DiveKit
         var out: [(id: String, title: String)] = []
         if CloudSpeech.hasElevenLabs, !LocalOnly.on { out.append(("elevenlabs", "ElevenLabs")) }
         if Credentials.gradiumKey() != nil, !LocalOnly.on { out.append(("gradium", "Gradium")) }
+        for service in VoiceServer.services where VoiceServer.connected(service.engine) != nil && !LocalOnly.on {
+            out.append((service.engine, service.item.title))
+        }
+        if let server = VoiceServer.connected(VoiceServer.own), LocalOnly.allows(server.base) { out.append((VoiceServer.own, server.model)) }
         out.append(("local", Parakeet.installed ? "On this Mac (Parakeet)" : "On this Mac (download…)"))
         if let url = Preferences.whisperURL, LocalOnly.allows(URL(string: url)) { out.append(("whisper-gpu", "Whisper large-v3 · GPU pod")) }
         return out
     }
 
-    /// The engine the menus show as in use: a cloud engine without its key falls back to this Mac.
+    /// The engine in use: a cloud engine without its key falls back to this Mac.
     static var speechEngineInUse: String {
         let engine = CloudSpeech.engine
-        return ["gradium", "elevenlabs"].contains(engine) && !ScribeLink.enabled ? "local" : engine
+        if engine == "whisper-gpu" { return engine }
+        return ScribeLink.enabled || VoiceServer.current != nil ? engine : "local"
     }
 
     /// Applies from the next thing the user says: the pre-connected cloud session is replaced by one of the new engine.
     func hear(with engine: String, called title: String) {
-        // The model is not on this Mac yet: its download is in the Vault.
+        // The model is not on this Mac yet: its download is in Settings.
         if engine == "local", !Parakeet.installed { return openVault() }
         Preferences.speechEngine = engine
         ScribeLink.shared.shutdown()
         if ScribeLink.enabled { ScribeLink.shared.prepare() }
+        if FinalWords.available { Task { _ = await FinalWords.start() } }
+        SetupWindowController.shared.model.refreshKeys()
         buildMenu()
         orb.say("Speech: \(title)", quiet: true, hold: 3)
     }
@@ -710,7 +725,7 @@ import DiveKit
     /// The terms come first, then the choice of a voice.
     private func canListen() -> Bool { termsAccepted() && voiceChosen() }
 
-    /// Whether something can hear the user; otherwise opens the Vault, where they choose what does.
+    /// Whether something can hear the user; otherwise opens Settings, where they choose what does.
     private func voiceChosen() -> Bool {
         if SetupWindowController.shared.model.voiceComing { sayVoiceIsComing(); return false }
         if Ears.available { return true }

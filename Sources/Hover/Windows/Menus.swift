@@ -104,7 +104,7 @@
             out += [
                 NSMenuItem("Forget This Conversation") { [weak self] in self?.forgetConversation() }, .separator(), NSMenuItem("Speech", menu: speechMenu()),
                 NSMenuItem("Hidden from Holo", menu: hiddenMenu()), NSMenuItem("Tools Hover Made", menu: madeToolsMenu()),
-                NSMenuItem("Vault…") { [weak self] in self?.openVault() }, NSMenuItem("Settings…") { [weak self] in self?.openSettings() },
+                NSMenuItem("Model & Voice…") { [weak self] in self?.openVault() }, NSMenuItem("Settings…") { [weak self] in self?.openSettings() },
             ]
             if Updater.available { out.append(NSMenuItem(updateTitle) { [weak self] in self?.update() }) }
             return out + [.separator(), NSMenuItem("Quit Hover") { NSApp?.terminate(nil) }]
@@ -123,7 +123,6 @@
                 NSMenuItem("Record Tasks on This PC", on: TaskLog.level == .debug) { [weak self] in self?.toggleRecording() }, .separator(),
                 NSMenuItem("Speech", menu: speechMenu()),
                 NSMenuItem("Spoken Input", menu: languageMenu()),
-                NSMenuItem("Work in the Background", on: agent.settings.background) { [weak self] in self?.toggleBackground() },
                 NSMenuItem("Show Live Captions", on: live) { [weak self] in self?.toggleLiveCaptions() },
                 NSMenuItem("Glass Look", on: Preferences.glassLook) { [weak self] in self?.toggleGlassLook() },
                 NSMenuItem("Tools Hover Made", menu: madeToolsMenu()), NSMenuItem("Hidden from Holo", menu: hiddenMenu()), .separator(),

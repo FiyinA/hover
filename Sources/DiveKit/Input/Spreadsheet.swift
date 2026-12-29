@@ -4,7 +4,9 @@ import Foundation
 /// those off the screen, in one call.
 enum Spreadsheet {
     static let tools: Set<String> = ["read_table", "write_cells", "format_cells", "sort_table"]
-    private static let apps = ["com.apple.Numbers": "Numbers", "com.apple.iWork.Numbers": "Numbers", "com.microsoft.Excel": "Excel"]
+    /// Without a window only: in front, the user sees which spreadsheet is worked on.
+    static let new = "new_spreadsheet"
+    static let apps = ["com.apple.Numbers": "Numbers", "com.apple.iWork.Numbers": "Numbers", "com.microsoft.Excel": "Excel"]
 
     typealias Target = AppScript.Target
 
@@ -61,6 +63,7 @@ enum Spreadsheet {
     static func query(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
         var q: [String: Any] = ["maxRows": 200, "maxColumns": 30]
         if let table = args["table"] as? String, !table.isEmpty { q["table"] = table }
+        if let document = args["document"] as? String, !document.isEmpty { q["document"] = document }
         func range(required: Bool) throws {
             guard let text = args["range"] as? String, !text.isEmpty else {
                 if required { throw InputError("\(name) needs a range, e.g. B2:D10.") }
@@ -70,6 +73,10 @@ enum Spreadsheet {
             q["box"] = box
         }
         switch name {
+        case new:
+            guard let title = args["title"] as? String, !title.trimmingCharacters(in: .whitespaces).isEmpty else { throw InputError("\(new) needs title.") }
+            q["do"] = "create"
+            q["path"] = AppEvents.path(for: title, ending: "numbers")
         case "read_table":
             q["do"] = "read"
             try range(required: false)
@@ -154,6 +161,8 @@ enum Spreadsheet {
         switch error {
         case "empty": return "No spreadsheet is open in \(app), or this sheet has no table."
         case "changed": return "The spreadsheet changed meanwhile: nothing was written. Call read_table again."
+        case let e where e.hasPrefix("which:"): return "Several spreadsheets are open: \(e.dropFirst(6).prefix(400)). Give document. Nothing was done."
+        case let e where e.hasPrefix("document:"): return "No open spreadsheet has that name. Open: \(e.dropFirst(9).prefix(400))."
         case let e where e.hasPrefix("header:"):
             return "Nothing was sorted: \(e.dropFirst(7)) does not look like the whole table. Call read_table, then sort_table again with header_row, "
                 + "the row its header is on (its first row if it has none)."
@@ -163,6 +172,11 @@ enum Spreadsheet {
     }
 
     // MARK: what Holo is told
+
+    static func made(_ out: [String: Any]) -> String {
+        let name = out["document"] as? String ?? "", saved = out["path"] != nil
+        return "Made the spreadsheet “\(name)”, empty" + (saved ? ", saved in Documents." : ". It is not saved: tell the user.") + " Fill it with write_cells."
+    }
 
     static func place(_ out: [String: Any]) -> String {
         let at = out["at"] as? [String: String] ?? [:]

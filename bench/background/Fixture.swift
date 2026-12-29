@@ -49,7 +49,7 @@ final class Delegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             let screen = self.window.screen?.frame.height ?? NSScreen.screens[0].frame.height
             // Window frame in global top-left points, for the harness.
             let line =
-                "{\"check\":\(text),\"window\":[\(frame.minX),\(screen - frame.maxY),\(frame.width),\(frame.height)],\"occlusion\":\(self.window.occlusionState.contains(.visible) ? "\"visible\"" : "\"hidden\"")}"
+                "{\"check\":\(text),\"window\":[\(frame.minX),\(screen - frame.maxY),\(frame.width),\(frame.height)],\"occlusion\":\(self.window.occlusionState.contains(.visible) ? "\"visible\"" : "\"hidden\""),\"key\":\(self.window.isKeyWindow)}"
             try? line.write(to: status, atomically: true, encoding: .utf8)
         }
     }

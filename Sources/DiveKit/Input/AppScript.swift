@@ -5,12 +5,30 @@ import Foundation
 enum AppScript {
     struct Target: Sendable, Equatable { let bundleID: String, name: String, pid: pid_t }
 
+    /// Every app with tools of its own.
+    static let apps = AppEvents.apps.merging(Spreadsheet.apps) { $1 }.merging(FinderFiles.apps) { $1 }
+
+    /// The tools of an app that has no window on screen.
+    static func hiddenTools(of bundleID: String?) -> Set<String> {
+        guard let bundleID else { return [] }
+        if Spreadsheet.apps[bundleID] != nil { return Spreadsheet.tools.union([Spreadsheet.new]) }
+        return FinderFiles.apps[bundleID] != nil ? FinderFiles.tools : AppEvents.tools(of: bundleID)
+    }
+
     /// The app in front if it is one of these, unless its window or the app is hidden from Holo.
     static func inFront(_ apps: [String: String]) -> Target? {
         guard let app = NSWorkspace.shared.frontmostApplication, let id = app.bundleIdentifier, let name = apps[id],
             !HiddenApps.hides(id), HiddenWindows.front == nil
         else { return nil }
         return Target(bundleID: id, name: name, pid: app.processIdentifier)
+    }
+
+    /// The app a background task works in if it is one of these, unless what it shows is hidden from Holo.
+    @MainActor static func behind(_ apps: [String: String], _ target: BackgroundTarget) -> Target? {
+        guard let id = target.bundleID, let name = apps[id], !HiddenApps.hides(id), target.available,
+            let app = NSRunningApplication(processIdentifier: target.pid), !HiddenWindows.hidesTop(of: app)
+        else { return nil }
+        return Target(bundleID: id, name: name, pid: target.pid)
     }
 
     /// Asks macOS whether Hover may control the app; the first time, it asks the user.

@@ -86,7 +86,7 @@ extension Executor {
 
     /// Opens the list. A system menu is a window of its own, over the button; the app takes a moment to show it.
     private func openMenu(of list: AXElement, target: BackgroundTarget) async -> Opened {
-        guard AXTarget.press(list) else { return .refused }
+        if case .refused = AXTarget.press(list) { return .refused }
         var open = false
         for _ in 0..<30 {
             open = open || target.hasMenuOpen()

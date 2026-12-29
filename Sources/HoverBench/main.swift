@@ -36,6 +36,10 @@ if let path = option("languages") { try await runLanguages(path, option: option)
 if let path = option("hear") { try await runHear(path, option: option); exit(0) }
 // --interjection CASES.json: words said during a task, sorted into correction, question, new task or chatter (Background.swift).
 if let path = option("interjection") { try await runInterjection(path, option: option); exit(0) }
+// --background-routes CASES.json: where background requests start and go on, read from their words alone (BackgroundRoutes.swift).
+if let path = option("background-routes") { try await runBackgroundRoutes(path, option: option); exit(0) }
+// --background-check: the cases of both benches and their scoring, without a key, a screen or an app (BackgroundCheck.swift).
+if args.contains("--background-check") { exit(try await checkBackgroundCases() ? 0 : 1) }
 // --background-apps CASES.json: one-off background requests in real Mac apps (BackgroundApps.swift).
 if let path = option("background-apps") { try await runBackgroundApps(path, option: option); exit(0) }
 if args.contains("--background") { try await runBackground(option("background").flatMap { $0.hasPrefix("--") ? nil : $0 }, option: option); exit(0) }

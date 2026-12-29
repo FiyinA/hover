@@ -87,6 +87,26 @@ import Foundation
             check(now == done, "\(what): \(now)")
         }
         check(S.explain("header:A1:B1", app: "Excel").contains("header_row"), "Holo is asked for the row of the header")
+        // Which open document a name means.
+        for (names, name, wanted) in [
+            (["data.xlsx", "data.csv"], "data.csv", "1"), (["data.xlsx", "data.csv"], "data", "Error: which:data.xlsx, data.csv"),
+            (["Budget.numbers", "Trip.numbers"], "Trip", "1"), (["Budget"], "Budget.numbers", "0"),
+            (["Report v1.numbers"], "Report v1.2", "Error: document:Report v1.numbers"), (["A", "B"], "", "Error: which:A, B"), (["A"], "", "0"),
+        ] {
+            let now = answer(
+                of: SpreadsheetScript.source, app: "return () => ({});",
+                "pick(Object.assign(\(names.indices.map { $0 }), { name: () => \(names) }), \"\(name)\")")
+            check(now == wanted, "“\(name)” among \(names): \(now)")
+        }
+        let books = """
+            const book = n => ({ name: () => n, fullName: () => n, activeSheet: { name: () => 'S', usedRange: { getAddress: () => '$A$1:$B$2' }, ranges: {} } });
+            const all = [book('Budget'), book('Payroll')], app = { workbooks: Object.assign(all, { name: () => ['Budget', 'Payroll'] }), activeWorkbook: all[1], activeSheet: all[1].activeSheet };
+            return () => app;
+            """
+        for (asked, wanted) in [("", "Payroll"), ("hidden: true", "Error: which:Budget, Payroll"), ("hidden: true, document: 'Budget'", "Budget")] {
+            let now = answer(of: SpreadsheetScript.source, app: books, "excel({ windows: [], \(asked) }).at.document")
+            check(now == wanted, "the workbook, \(asked): \(now)")
+        }
     #endif
 
     let at = ["document": "Budget", "sheet": "Sheet 1", "table": "Table 1"]

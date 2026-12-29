@@ -32,7 +32,8 @@ Each preference below goes after `defaults write io.holodive.agent`, for example
 
 | Preference | Default | Purpose |
 |---|---|---|
-| `speechEngine elevenlabs\|gradium\|local\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | The transcription engine, also in the **Speech** menu. Removing the selected speech connection restores automatic selection. See [speech engines](/speech/engines) |
+| `speechEngine elevenlabs\|gradium\|local\|mistral\|openai\|groq\|other\|whisper-gpu` | ElevenLabs if connected, then Gradium, then this Mac | The transcription engine, also in the **Speech** menu. Removing the selected speech connection restores automatic selection. See [speech engines](/speech/engines) |
+| `voiceURL URL`, `voiceModel NAME` | none | Your own speech server and its model (`speechEngine other`), as typed in **Model & Voice** |
 | `whisperURL URL` | `http://127.0.0.1:18004/v1` | The GPU Whisper endpoint (OpenAI-compatible `/audio/transcriptions`) |
 | `spokenLanguage fr` | automatic | The only language to expect in speech (**Hover → Spoken Input**). Not set, each sentence is recognised in its own |
 | `speechLocale en-GB` | `en-US` | The regional voice that reads English replies |
@@ -76,7 +77,7 @@ Each preference below goes after `defaults write io.holodive.agent`, for example
 
 | Preference | Default | Purpose |
 |---|---|---|
-| `background -bool YES` | off | Work in the app in front without your pointer or screen (also in the Hover menu, **Work in the Background**) |
+| `background -bool YES` | off | Work in the app in front without your pointer or screen (also in the Hover menu, **Work in the Background**). On the Mac only |
 | `makesTools -bool YES` | off | Let Holo write its own JavaScript tools, run in a sandbox, and read pages and addresses directly (also in the menu of Hover's menu bar icon, **Tools Hover Made**) |
 | `taskEvidence -bool NO` | on | Disable task reminders, enhanced tool guidance and local foreground edit and outcome checks |
 | `historyRecord -bool NO` | on | Where long tasks and sessions drop old steps or requests from Holo's context, leave one line per dropped tool call (its words and result) or request (its words and answer), and keep a background request's result in the session; measured with `bench/general/run.mjs --long` (6 long tasks: 5 passed with it, none without) |

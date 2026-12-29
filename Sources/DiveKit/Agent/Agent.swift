@@ -977,11 +977,11 @@ import ImageIO
     }
 
     private static let speechUnanswered =
-        "Your speech to text service did not answer. Check its connection in the Vault, or "
+        "Your speech to text service did not answer. Check its connection in Settings, or "
         + "download the voice model there to use this Mac instead."
     static let languageUnanswered =
         "Your speech to text service did not answer, and the voice model on this Mac does not know the language you chose. "
-        + "Check the connection of the service in the Vault."
+        + "Check the connection of the service in Settings."
     private var ears: Ears?
     private var voice: VoiceIO?
     private let mouth = Mouth()
@@ -1563,6 +1563,7 @@ import ImageIO
     private func work(_ request: String, gen: Int, start: TimeInterval, gate: Gate?) async -> Outcome {
         guard isCurrent(gen), !Task.isCancelled else { return .aborted }
         changed = false; found = nil
+        workedIn = []
         executor.beginRequest()
         if backgroundApp == nil, let order = BackgroundRequest(request) ?? BackgroundRequest(request, to: backgroundQuestion) {
             // Even opening a window must wait for the final words and the hands-free verdict.
@@ -1633,7 +1634,8 @@ import ImageIO
         {
             await executor.input.move(to: pointerStart)
         }
-        if case .aborted = outcome {} else { answeredIn = executor.background }
+        if case .aborted = outcome {} else { answeredIn = executor.background; answeredKnown = [] }
+        if case .answered = outcome, let target = executor.background { workedIn = [target] }
         // Stopped before its answer: what Holo noted is not lost.
         if case .failed(let why) = outcome, let found { return .failed(why + Notebook.partial + found) }
         return outcome
@@ -1740,6 +1742,15 @@ import ImageIO
         var firstAction = true
         var succeeded = false
         var pointers = PointerGuard()
+        /// The last scroll in the background left more to see.
+        var goesOn = false
+        /// A search in the page is open (`onlyLooks`).
+        var searching = false
+        var listChecks = 0  // times an answer was held back because a list went on
+        /// The names close to the user's that a click was held back for.
+        var nearNames: Set<String> = []
+        /// A hidden app's own tools were tried, or Holo was told of them.
+        var triedHidden: Set<String> = []
         var contentChecks = 0  // "what does it say": times an answer was held back because the text went on below
         var reportRefused = false
         /// Much the same request already took actions in this conversation, and Holo has not been told yet to do it again.
@@ -1758,11 +1769,16 @@ import ImageIO
         var progress = TaskEvidence()
         /// What the Mac reported that no screenshot shows, for the checks.
         var readings: [String] = []
+        let began = Date()
         var notebook = Notebook()
         /// Holo was asked to read its comparison over.
         var reviewed = false
         var copiedNotPasted = false
         var pasteRefused = false
+        /// What was added through an app's own tools, so that it is not added twice.
+        var added: Set<String> = []
+        /// Those that the app did not answer in time.
+        var unsure: Set<String> = []
         /// The user only asked to open or read their calendar: nothing is saved there (LookOnly).
         var looksOnly = false
         /// The human check on the screen that the user has already dealt with, or told Hover to leave.
@@ -1797,8 +1813,12 @@ import ImageIO
         var paused = false
         /// This reply was about to act on a check that only the user may pass.
         var humanCheck: HumanCheck.Kind?
+        /// It changed something through an app's own tools, which the window may not show.
+        var unseen = false
         /// The boxes beside a click on one, as they were before it.
         var toggles: Toggles?
+        /// This write is done in two parts (`writesBehind`).
+        var inParts = false
     }
 
     /// What a step's tool calls are checked against: the screenshot Holo saw, and how the step was asked.
@@ -1901,7 +1921,7 @@ import ImageIO
             notes0.append(MadeTool.note)
             if inBrowser(), HiddenWindows.front == nil, GoogleSheet.inFront(pid: observationPID) { notes0.append(GoogleSheet.note) }
         }
-        givesAddress = HoloTools.wantsTable(request)
+        givesAddress = HoloTools.wantsTable(request) || MapView.asksPosition(request)
         let coversAll = Self.asksAll(request)
         if coversAll {
             notes0.append(
@@ -1960,15 +1980,16 @@ import ImageIO
                 log?.event("correctionEnded", metrics: .init(step: run.step))
                 return .failed(Self.unconfirmed(held.claim, stopped: false, warning: run.finalAction.unsure))
             }
-            if executor.background == nil, executor.pause.acted(since: touchesSeen) {
+            if executor.pause.acted(since: touchesSeen) {
                 // The user's hand was there since the last look (`touchPauses`): once they have let go, look again.
+                // In the background, only in the app worked in.
                 await executor.pause.over()
                 await sorting.settled()
                 guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
                 touchesSeen = executor.pause.count
                 let now = await look(gen)
                 guard !Task.isCancelled, isCurrent(gen) else { return .aborted }
-                guard let now else { return .failed("Screen capture unavailable.") }
+                guard let now else { return .failed(executor.background == nil ? "Screen capture unavailable." : unavailableApp) }
                 frame = now
                 if !notes.contains(TouchPause.note) { notes.append(TouchPause.note) }
                 if !steering.isEmpty { notes.append(takeSteering(&run)) }  // what they said meanwhile
@@ -2232,7 +2253,7 @@ import ImageIO
             if executor.background != nil,
                 backgroundProgress.stalled(
                     before: before, after: next, attempted: turn.touched || turn.failed,
-                    advanced: !steering.isEmpty || frontAtLook != observationPID)
+                    advanced: !steering.isEmpty || frontAtLook != observationPID || turn.unseen)
             {
                 log?.event("backgroundStalled", metrics: .init(step: run.step))
                 return .failed("The background app showed no change after repeated attempts. Check its window before retrying.")
@@ -2248,7 +2269,7 @@ import ImageIO
             // A key acts on the whole window, not where the last click was.
             let aim = Self.onlyKeys(turn.calls.map(\.name)) ? nil : executor.focus
             let observedEffect: FrameDiff.Effect? =
-                !turn.touched ? nil : FrameDiff.effect(before, next, focus: aim, inspectLocal: targeted || aim == nil)
+                !turn.touched || turn.unseen ? nil : FrameDiff.effect(before, next, focus: aim, inspectLocal: targeted || aim == nil)
             let ineffective = observedEffect == .unchanged && !run.pointers.counts(turn.pointer, from: before.jpeg, to: next.jpeg)
             if let toggles = turn.toggles, !turn.failed {
                 let turned = await Task.detached(priority: .userInitiated) { toggles.turned() }.value
@@ -2300,7 +2321,7 @@ import ImageIO
             }
             let revisit = cycle.record(
                 before: before, after: next, step: run.step, pid: frontAtLook, revision: revisionAtLook,
-                attempted: turn.touched,
+                attempted: turn.touched && !turn.unseen,
                 reset: turn.fieldStatus == .matched || !steering.isEmpty || executor.userInterrupted
                     || inputRevision != revisionAtLook || frontAtLook != observationPID, scroll: scroll)
             if let revisit {
@@ -2635,8 +2656,10 @@ import ImageIO
         let window = windowInFront()
         return await guardrail.read(
             tool, lines: lines, args: args, witness: witness, frame: frame, pid: executor.background?.pid, mail: SendRule.isMail(window),
-            app: executor.background.map { $0.bundleID } ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier, window: window)
+            app: executor.background.map { $0.bundleID } ?? bundleInFront(), window: window)
     }
+    /// A self-test sets it.
+    var bundleInFront: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
 
     private func scene(_ request: String, frame: Frame, gen: Int, client: HoloClient?, step: Int) -> ActionGuard.Scene {
         let words = request.components(separatedBy: "\n(Before this").first ?? request
@@ -2745,7 +2768,7 @@ import ImageIO
             OutcomeVerifier.checksReport(needsProof: needsProof, changed: run.changed, wantsText: replyPolicy.wantsText && !gathered, reasoning: reasons)
         else { return .accepted }
         let request = run.request, gen = run.gen, step = run.step, previous = before ?? run.beforeAction
-        let readings = run.readings + run.notebook.evidence
+        let readings = run.readings + run.notebook.evidence + SavedFiles.readings(claim, since: run.began)
         func check(_ frame: Frame, look: Int) async -> OutcomeVerifier.Assessment {
             await verify(
                 .result, request: request, claim: claim, frame: frame, previous: previous, readings: readings, gen: gen,
@@ -2895,19 +2918,47 @@ import ImageIO
                 turn.needsFreshFrame = true
                 return .next
             }
-            if (backgroundApp != nil && ["open_app", "go_to_url"].contains(call.name))
-                || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name)))
+            let opened = call.name == "open_app" ? call.args["name"] as? String ?? "" : nil
+            // A hidden app stays off the user's screen as long as its own tools have not been tried.
+            if target.windowless, !run.triedHidden.contains(target.name), !["wait", "answer"].contains(call.name) {
+                let tools = AppScript.hiddenTools(of: target.bundleID).sorted()
+                run.triedHidden.insert(target.name)
+                if let opened, Self.normalize(opened) == Self.normalize(target.name), !tools.isEmpty {
+                    turn.outputs.append(
+                        "✗ \(target.name) is open, hidden from the user's screen. \(tools.joined(separator: ", ")) work without its window. "
+                            + "Call open_app again only if they cannot do it, or if the user asked to see the app.")
+                    turn.failed = true
+                    return .next
+                }
+            }
+            if target.windowless, !Self.needsNoWindow(call.name, app: target.bundleID) {
+                turn.outputs.append("✗ \(target.name) has no window on screen. Use its own tools, or open_app \(target.name) to show its window.")
+                turn.failed = true
+                return .next
+            }
+            // Asked for the app it works in, Hover shows its window.
+            if (backgroundApp != nil && (call.name == "go_to_url" || opened.map { Self.normalize($0) != Self.normalize(target.name) } ?? false))
+                || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name), app: target.bundleID))
                 || [
-                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display", Watch.name,
+                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "trace_area", "look_at_display",
+                    Watch.name,
                     Reflex.name,
                     Reflex.again,
                 ].contains(call.name)
-                || Spreadsheet.tools.contains(call.name) || FinderFiles.tools.contains(call.name) || MadeTool.own.contains(call.name)
+                || MadeTool.own.contains(call.name)
                 || madeTools.contains(where: { $0.name == call.name })
             {
                 turn.outputs.append("This tool requires foreground mode. Use only controls in the target app.")
                 turn.failed = true
                 return .next
+            }
+            if let app = opened, let backgroundTurn {
+                guard await mayGoOn(in: app, backgroundTurn) else {
+                    guard isCurrent(run.gen), !Task.isCancelled else { return .end(.aborted) }
+                    turn.outputs.append("✗ The user's request does not call for \(app.prefix(40)). Go on in \(target.name), or ask them.")
+                    turn.failed = true
+                    return .next
+                }
             }
         }
         if let result = await liveTool(call, c, &run, &turn) {
@@ -2923,7 +2974,8 @@ import ImageIO
             return result
         }
         var translated = HoloTools.translate(name: call.name, args: call.args)
-        if call.name == "open_app", let app = call.args["name"] as? String,
+        // In the background the user's own browser may not work: the one asked for is opened.
+        if call.name == "open_app", executor.background == nil, let app = call.args["name"] as? String,
             let mine = Browser.substitute(app, request: run.request)
         {
             log?.event("browserSwap", ["from": app, "to": mine])
@@ -2997,13 +3049,15 @@ import ImageIO
             if out.copied { run.copiedNotPasted = true; run.tableCopied = call.name == "copy_table" } else { turn.failed = true }
             return .next
         }
-        if ["read_diagram", "draw_diagram", "pixel_art"].contains(call.name) {
+        if ["read_diagram", "draw_diagram", "pixel_art", "trace_area"].contains(call.name) {
             if turn.failed || turn.answer != nil { turn.outputs.append("skipped: an earlier call in this turn failed or answered"); return .next }
             restartable = false; turn.ran = true
             let out =
                 call.name == "pixel_art"
                 ? await pixelArt(call.args, step: step, gen: gen)
-                : await diagramTool(call.name, args: call.args, frame: frame, step: step, gen: gen)
+                : call.name == "trace_area"
+                    ? await traceArea(call.args, frame: frame, step: step, gen: gen)
+                    : await diagramTool(call.name, args: call.args, frame: frame, step: step, gen: gen)
             turn.outputs.append(out.text)
             if out.failed { turn.failed = true }
             turn.touched = turn.touched || out.touched
@@ -3011,6 +3065,8 @@ import ImageIO
         }
         if Spreadsheet.tools.contains(call.name) { return await scriptedTool(call, spreadsheetWork(call), frame: frame, &run, &turn) }
         if FinderFiles.tools.contains(call.name) { return await scriptedTool(call, finderWork(call), frame: frame, &run, &turn) }
+        if call.name == Spreadsheet.new { return await scriptedTool(call, spreadsheetWork(call), frame: frame, &run, &turn) }
+        if AppEvents.tools.contains(call.name) { return await appTool(call, frame: frame, &run, &turn) }
         return nil
     }
 
@@ -3559,6 +3615,13 @@ import ImageIO
     /// A self-test sets its own.
     var spreadsheetInFront: () -> AppScript.Target? = Spreadsheet.inFront
     var finderInFront: () -> AppScript.Target? = FinderFiles.inFront
+    /// In the background, the app worked in, wherever its window is.
+    var scriptedBehind: ([String: String], BackgroundTarget) -> AppScript.Target? = AppScript.behind
+    private func sheetApp() -> AppScript.Target? { executor.background.map { scriptedBehind(Spreadsheet.apps, $0) } ?? spreadsheetInFront() }
+    private func finderApp() -> AppScript.Target? { executor.background.map { scriptedBehind(FinderFiles.apps, $0) } ?? finderInFront() }
+    var eventsInFront: () -> AppScript.Target? = { AppScript.inFront(AppEvents.apps) }
+    /// Calendar, Notes, Mail…
+    private func eventsApp() -> AppScript.Target? { executor.background.map { scriptedBehind(AppEvents.apps, $0) } ?? eventsInFront() }
 
     /// A tool that works an app through its scripting interface.
     private struct ScriptedWork {
@@ -3574,9 +3637,10 @@ import ImageIO
         let changes = OutcomeVerifier.mayChangeState(call.name)
         return ScriptedWork(
             name: "spreadsheet", caption: changes ? "Editing the spreadsheet" : "Reading the spreadsheet",
-            missing: "No spreadsheet you can see is in front. Open it first.", inFront: spreadsheetInFront,
+            missing: "No spreadsheet you can see is in front. Open it first.", inFront: sheetApp,
             prepare: { target in
                 var query = try Spreadsheet.query(call.name, call.args)
+                if self.executor.background?.windowless == true { query["hidden"] = true }
                 guard call.name == "write_cells" else { return (query, nil) }
                 var look = query
                 look["do"] = "peek"
@@ -3584,11 +3648,14 @@ import ImageIO
                 let held = before["held"] as? [String: String] ?? [:]
                 query["expect"] = held
                 query["at"] = before["at"]
-                return (query, held.isEmpty ? nil : "Replace \(held.count) filled cell\(held.count == 1 ? "" : "s") in \(target.name)")
+                // Behind, the user does not see which spreadsheet it is.
+                let place = self.executor.background == nil ? target.name : "\(Spreadsheet.place(before)), \(target.name)"
+                return (query, held.isEmpty ? nil : "Replace \(held.count) filled cell\(held.count == 1 ? "" : "s") in \(place)")
             },
             run: { query, target in
                 let out = try await Spreadsheet.run(query, in: target)
                 switch call.name {
+                case Spreadsheet.new: return Spreadsheet.made(out)
                 case "read_table":
                     let filled = (out["cells"] as? [Any])?.count ?? 0
                     return Spreadsheet.reading(out) + (self.settings.makesTools && filled > 20 ? MadeTool.listHint : "")
@@ -3604,13 +3671,15 @@ import ImageIO
     private func finderWork(_ call: HoloClient.ToolCall) -> ScriptedWork {
         ScriptedWork(
             name: "finder", caption: OutcomeVerifier.mayChangeState(call.name) ? "Working on the files" : "Reading the folder",
-            missing: localWords("Finder is not in front. Open the folder first."), inFront: finderInFront,
+            missing: localWords("Finder is not in front. Open the folder first."), inFront: finderApp,
             prepare: { target in
                 var query = try FinderFiles.query(call.name, call.args)
                 let question = FinderFiles.question(call.name, query)
                 guard question != nil || call.name == "rename_files" else { return (query, nil) }
                 // The user is only asked about files that are there, and only that folder is touched after their yes.
-                let look = try await FinderFiles.run(["do": "check", "names": query["names"] ?? []], in: target)
+                var check = query
+                check["do"] = "check"
+                let look = try await FinderFiles.run(check, in: target)
                 query["names"] = look["names"]
                 query["at"] = look["at"]
                 // Holo may not see the extensions: the files found tell which ones to keep.
@@ -3618,9 +3687,49 @@ import ImageIO
                     query["asked"] = to
                     query["to"] = FinderFiles.completed(to, for: look["names"] as? [String] ?? [], files: Set(look["files"] as? [String] ?? []))
                 }
-                return (query, question)
+                return (query, question.map { $0 + (self.executor.background == nil ? "" : FinderFiles.which(look)) })
             },
             run: { query, target in FinderFiles.told(call.name, try await FinderFiles.run(query, in: target), asked: query["asked"] as? [String] ?? []) })
+    }
+
+    private func appTool(_ call: HoloClient.ToolCall, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
+        // The window may not show what was added: the same call again would add it twice.
+        let adds = OutcomeVerifier.mayChangeState(call.name) && call.name != "control_music", key = call.name + call.arguments
+        if adds, run.added.contains(key) {
+            turn.outputs.append("✗ Already done in this task, with the same words. Go on, or answer.")
+            turn.failed = true
+            return .next
+        }
+        if adds, run.unsure.remove(key) != nil {
+            turn.outputs.append(
+                "✗ The app did not answer the first time, and may have done it all the same. Look for it first (list or read it). Call this again only if it is not there."
+            )
+            turn.failed = true
+            return .next
+        }
+        let result = await scriptedTool(call, appWork(call, for: run.request), frame: frame, &run, &turn)
+        if adds, turn.failed, turn.outputs.last?.contains(AppEvents.unsure) == true { run.unsure.insert(key) }
+        if case .next = result, !turn.failed, !turn.paused, OutcomeVerifier.mayChangeState(call.name) {
+            turn.unseen = true
+            if adds { run.added.insert(key) }
+        }
+        return result
+    }
+
+    private func appWork(_ call: HoloClient.ToolCall, for request: String) -> ScriptedWork {
+        let name = executor.background?.name ?? eventsApp()?.name ?? "the app", inFront = executor.background == nil
+        return ScriptedWork(
+            name: "appEvents", caption: (OutcomeVerifier.mayChangeState(call.name) ? "Working in " : "Reading ") + name,
+            missing: "This tool belongs to another app than the one you work in.", inFront: eventsApp,
+            prepare: { target in
+                guard AppEvents.tools(of: target.bundleID, inFront: inFront).contains(call.name) else {
+                    throw InputError("\(target.name) has no \(call.name).")
+                }
+                let args = call.args.mapValues { ($0 as? String).map { AppEvents.asWritten($0, by: request) } ?? $0 }
+                let query = try AppEvents.query(call.name, args)
+                return (query, AppEvents.question(call.name, query))
+            },
+            run: { query, target in AppEvents.told(call.name, try await AppEvents.run(query, in: target)) })
     }
 
     private func scriptedTool(
@@ -3649,10 +3758,11 @@ import ImageIO
             guard steering.isEmpty else { return refuse("Not done: the user just spoke. Read their words first.") }
             guard work.inFront() == target else { return refuse("Another window came to the front: nothing was done.") }
             if changes, pausedSinceLook(&turn) { return .next }
-            if changes { screen?.markAction(); turn.touched = true; changed = true; run.changed = true }
+            if changes { screen?.markAction(); turn.touched = true; changed = true; run.changed = true; run.goesOn = false }
             let text = try await work.run(query, target)
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
             log?.event(work.name, metrics: .init(step: step, ok: true), debug: ["tool": call.name])
+            if changes, executor.background?.windowless == true { turn.unseen = true }
             run.readings.append(text)
             turn.outputs.append(text)
             return .next
@@ -3690,12 +3800,54 @@ import ImageIO
         return false
     }
 
+    /// "It is not in the list", said before the end of the list: something had to be done, and nothing was since the last scroll, which
+    /// said that there is more. Nil: the answer stands.
+    nonisolated static func listGoesOn(goesOn: Bool, reports: Bool, times: Int) -> String? {
+        guard goesOn, !reports, times < 2 else { return nil }
+        return "Not finished: nothing was done since the last scroll, which said that there is more. What you look for can be further on, in any "
+            + "order: scroll to the end before you say that it is not there. If all that the user asked is done, answer again."
+    }
+
+    /// Whether these lines only look: a scroll, a search in the page (cmd+f, its words, return, escape), or a click that met no control.
+    nonisolated static func onlyLooks(_ lines: [String], notes: [String], searching: inout Bool) -> Bool {
+        if notes.contains(where: { $0.hasPrefix(Executor.noControl) }) { return true }
+        var looks = true
+        for line in lines {
+            switch line {
+            case "press cmd+f": searching = true
+            case "press escape": searching = false
+            case "press return", "press cmd+g": looks = looks && searching
+            default:
+                if line.hasPrefix("move ") || line.hasPrefix("scroll ") || line.hasPrefix("wait ") { continue }
+                looks = looks && searching && ["type ", "replacetext ", "appendtext "].contains(where: line.hasPrefix)
+            }
+        }
+        return looks
+    }
+    /// What a background scroll says of the rest. Nil when it says nothing of it.
+    nonisolated static func goesOn(_ notes: [String]) -> Bool? {
+        if let last = notes.last, last.hasPrefix(PageSearch.nowhere), last.contains(PageSearch.whole) { return false }
+        guard let last = notes.last(where: { $0.hasPrefix("scrolled ") }) else { return nil }
+        return last.hasSuffix("there is more") ? true : last.hasSuffix("the end") ? false : nil
+    }
+
     /// An answer, held back while the task is not done: copied but not pasted yet, a goal without proof, a reply
     /// that only says where Holo is, a text that goes on below.
     private func answerCall(_ a: String, frame: Frame, _ run: inout TaskRun, _ turn: inout StepTurn) async -> CallResult {
         if let note = answeredFromMemory(a, &run) {
             turn.outputs.append("✗ " + note)
             turn.failed = true
+            return .next
+        }
+        if let note = Self.listGoesOn(goesOn: run.goesOn, reports: replyPolicy.showsReply, times: run.listChecks) {
+            run.listChecks += 1
+            run.goesOn = false  // held back again only after another scroll
+            let place = await executor.bringIntoView(NearName.names(in: run.request))
+            guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+            turn.outputs.append(
+                "✗ " + (place.map { "Not finished: nothing was done since the last scroll. I looked in the page: \($0). Go on from there." } ?? note))
+            turn.failed = true
+            turn.needsFreshFrame = true
             return .next
         }
         // "Copied and pasted": not before a paste has followed the copy (once; then trust Holo).
@@ -3738,18 +3890,76 @@ import ImageIO
         return .next
     }
 
+    /// The app that has a window at a point, and the one in front. Nil for what never comes to the front: the Dock, a file panel, Hover's
+    /// own windows. A self-test sets it.
+    lazy var appAt: @MainActor (CGPoint) -> (pid: pid_t, front: pid_t?)? = { [unowned self] point in
+        guard let pid = AXTarget.appBelow(point), NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular else { return nil }
+        return (pid, observationPID)
+    }
+
+    /// A write into the window of another app. The checks of an action look at the app and the window in front: its click goes first, alone,
+    /// and brings that window there. Then the whole call is checked on a new look, as if Holo had just made it. Nil: its app is in front.
+    private func writesBehind(
+        _ call: HoloClient.ToolCall, _ translated: HoloTools.Step, checkCondition: Bool,
+        _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn
+    ) async -> CallResult? {
+        guard call.name == "write", executor.background == nil, !turn.touched, !turn.inParts, translated.lines.count > 1,
+            let point = translated.lines.first.flatMap({ Self.clickPoint($0, frame: c.frame) }), let front = c.frontAtLook,
+            let there = appAt(point), there.front == front, there.pid != front
+        else { return nil }
+        turn.inParts = true
+        let before = turn, pointers = run.pointers
+        var click = translated
+        click.lines = [translated.lines[0]]
+        let clicked = await act(call, click, pointer: nil, checkCondition: checkCondition, c, &run, &turn)
+        guard case .next = clicked, turn.touched, !turn.failed else { return clicked }
+        // The app comes to the front a moment later, and a second click sooner than that would make a double one.
+        let started = ProcessInfo.processInfo.systemUptime
+        var now = appAt(point), waited = 0.0
+        while !Task.isCancelled, waited < 0.5 || waited < 1 && now?.pid != now?.front {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            now = appAt(point)
+            waited = ProcessInfo.processInfo.systemUptime - started
+        }
+        guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+        log?.event("writeBehind", metrics: .init(step: run.step, ms: Int(waited * 1000)))
+        let report = turn.outputs.last ?? ""
+        run.pointers = pointers
+        turn = before
+        turn.ran = true
+        defer { turn.touched = true; turn.needsFreshFrame = true }
+        // When nothing came to the front, the app in front is still the one that Holo saw there: checked and typed in as before.
+        guard undisturbed, let now, now.pid == there.pid, now.front == there.pid || now.front == front,
+            let frame = await capture(run.gen), frame.displayID == c.frame.displayID
+        else {
+            turn.outputs.append(report + "\n✗ Not typed: the screen changed after the click. Look at the new one, then write again.")
+            turn.failed = true
+            return .next
+        }
+        guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+        let context = StepContext(client: c.client, frame: frame, frontAtLook: now.front, text: screenText(frame.jpeg))
+        if let check = await humanCheck(context, call, &run) {
+            turn.outputs.append(HumanCheck.refusal)
+            turn.failed = true
+            turn.humanCheck = check
+            return .next
+        }
+        return await dispatch(call, context, &run, &turn)
+    }
+
     /// A tool call that acts on the screen: its lines adjusted, its target checked, then run.
     private func act(
         _ call: HoloClient.ToolCall, _ translated: HoloTools.Step, pointer: PointerAction?, checkCondition: Bool,
         _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn
     ) async -> CallResult {
+        if let result = await writesBehind(call, translated, checkCondition: checkCondition, c, &run, &turn) { return result }
         let frame = c.frame, gen = run.gen, step = run.step, request = run.request
         restartable = false; turn.ran = true
         if let caption = translated.caption { emit(gen, .caption(caption)) }
         var lines = translated.lines
         // Writing into the text being edited right there (after a double-click and cmd+a): the write's own
         // click would move the caret and drop the selection, so the new text was added, not swapped in.
-        if executor.background == nil, call.name == "write", lines.first?.hasPrefix("click ") == true,
+        if executor.background == nil, call.name == "write", lines.count > 1, lines.first?.hasPrefix("click ") == true,
             let wx = (call.args["x"] as? Double) ?? (call.args["x"] as? Int).map(Double.init),
             let wy = (call.args["y"] as? Double) ?? (call.args["y"] as? Int).map(Double.init),
             FieldText.editing(at: frame.point(wx, wy))
@@ -3850,6 +4060,22 @@ import ImageIO
             turn.needsFreshFrame = true
             return .next
         }
+        if executor.background != nil, RiskJudge.verbs.contains(call.name),
+            // A row of a page has its name in its text, not in its label. Else what Holo says it clicks.
+            let label = [click.witness?.identity.label, click.resolution?.element?.name, click.target?.element].compactMap({ $0 }).first(where: { !$0.isEmpty }
+            ),
+            !run.nearNames.contains(label), let name = NearName.missed(label, by: request + steerLog)
+        {
+            run.nearNames.insert(label)
+            log?.event("nearName", metrics: .init(step: step), debug: ["shown": label, "said": name])
+            // The page may have the right one further down.
+            let place = await executor.bringIntoView([name])
+            guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+            turn.outputs.append("✗ " + NearName.note(label, name, place: place))
+            turn.failed = true
+            turn.needsFreshFrame = true
+            return .next
+        }
         if run.finalAction.refuses(
             call.name, args: call.args, lines: lines, labels: [click.target?.element, click.witness?.identity.label],
             final: click.irreversible || click.asksFirst)
@@ -3864,6 +4090,11 @@ import ImageIO
         let result = await execute(call, translated, click, pointer: pointer, checkCondition: checkCondition, c, &run, &turn)
         menuOpener = call.name == "right_click" && !turn.failed ? click.target.map { ($0.x, $0.y) } : nil
         return result
+    }
+
+    /// What macOS says of a click's target. A self-test sets it.
+    var control: @Sendable (CGPoint, String, Frame, pid_t?, Bool) -> NativeClick = {
+        NativeClick.prepare(at: $0, label: $1, frame: $2, pid: $3, correct: $4)
     }
 
     /// Before a click: the native control under the point (bound, corrected or refused), the screen still as Holo
@@ -3895,9 +4126,7 @@ import ImageIO
             let label = call.args["element"] as? String ?? ""
             let pid = executor.background?.pid
             let correct = settings.accessibility && click.target != nil
-            let native = await Task.detached(priority: .userInitiated) { [frame] in
-                NativeClick.prepare(at: xy, label: label, frame: frame, pid: pid, correct: correct)
-            }.value
+            let native = await Task.detached(priority: .userInitiated) { [frame, control] in control(xy, label, frame, pid, correct) }.value
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
             click.witness = native.witness
             click.resolution = native.resolution
@@ -4080,7 +4309,7 @@ import ImageIO
     /// what the user agreed to.
     func attempt(
         _ call: HoloClient.ToolCall, request: String, reading: RequestReading = .unread, frame: Frame, log: TaskLog? = nil,
-        reportRefused: Bool = false, sameRequest: Bool = false
+        reportRefused: Bool = false, sameRequest: Bool = false, front: pid_t? = nil
     ) async -> (told: String?, ran: Bool) {
         self.log = log
         var turn = StepTurn()
@@ -4095,7 +4324,7 @@ import ImageIO
         run.looksOnly = LookOnly.asks(request)
         if !sameRequest { guardrail.begin() }
         let context = StepContext(
-            client: connect("self-test"), frame: frame, frontAtLook: nil, text: screenText(frame.jpeg))
+            client: connect("self-test"), frame: frame, frontAtLook: front, text: screenText(frame.jpeg))
         if await ownTool(call, frame: frame, &run, &turn) == nil {
             _ = await act(call, HoloTools.translate(name: call.name, args: call.args), pointer: nil, checkCondition: false, context, &run, &turn)
         }
@@ -4285,6 +4514,8 @@ import ImageIO
         if ["click", "double_click"].contains(call.name), batch.touchedDesktop {
             run.clickedField = click.witness.flatMap { AXTarget.textRoles.contains($0.identity.role) ? ($0.ref, element) : nil }
         }
+        if executor.background != nil, let more = Self.goesOn(batch.results.compactMap(\.note)) { run.goesOn = more }
+        if batch.touchedDesktop, !Self.onlyLooks(lines, notes: batch.results.compactMap(\.note), searching: &run.searching) { run.goesOn = false }
         if ordering, batch.touchedDesktop { wait.pressed() }
         if batch.touchedDesktop { run.sendKeys.record(call.name, args: call.args) }
         if batch.touchedDesktop, !lines.allSatisfy({ $0.hasPrefix("move ") || $0.hasPrefix("scroll ") }) { changed = true }
@@ -4380,7 +4611,7 @@ import ImageIO
         corrections.append(said)
         if !LookOnly.asks(said) { run.looksOnly = false }
         read(run.request)
-        if HoloTools.wantsTable(said) { givesAddress = true }
+        if HoloTools.wantsTable(said) || MapView.asksPosition(said) { givesAddress = true }
         let extra = Self.hints(for: said)
         return "The user says: " + said + " (follow this from now on)" + (extra.isEmpty ? "" : "\n(Notes: " + extra.joined(separator: " ") + ")")
     }
@@ -4412,16 +4643,29 @@ import ImageIO
         return text
     }
 
+    /// What Holo can still use in an app that has no window on screen.
+    nonisolated static func needsNoWindow(_ tool: String, app: String?) -> Bool {
+        AppScript.hiddenTools(of: app).contains(tool) || ["open_app", "wait", "answer", Notebook.name].contains(tool)
+    }
+
     private func stepTools(_ request: String) -> [[String: Any]] {
+        let tools = allTools(request)
+        guard let target = executor.background, target.windowless else { return tools }
+        return HoloTools.hidden(tools, app: target.bundleID).filter {
+            Self.needsNoWindow(($0["function"] as? [String: Any])?["name"] as? String ?? "", app: target.bundleID)
+        }
+    }
+
+    private func allTools(_ request: String) -> [[String: Any]] {
         let tools = HoloTools.schemas(
             for: request + steerLog + Self.pageInFront(), displays: Displays.all().count,
-            spreadsheet: executor.background == nil && spreadsheetInFront() != nil,
-            finder: executor.background == nil && finderInFront() != nil)
+            spreadsheet: sheetApp() != nil, finder: finderApp() != nil, app: eventsApp()?.bundleID,
+            inFront: executor.background == nil)
         guard backgroundTurn != nil else { return tools + (takesNotes ? [Notebook.tool] : []) + liveTools() + extraTools() }
         let browser = executor.background.map { Browser.isBrowser($0.name) } ?? false
         return tools.filter {
             guard let function = $0["function"] as? [String: Any], let name = function["name"] as? String else { return false }
-            return BackgroundRequest.permits(name, browser: browser)
+            return BackgroundRequest.permits(name, browser: browser, app: executor.background?.bundleID)
         }
     }
 
@@ -4655,6 +4899,7 @@ import ImageIO
 
     private func launchStream(_ display: CGDirectDisplayID) async {
         guard settings.stream || executor.background != nil else { return }
+        if executor.background?.windowless == true { screen?.stop(); screen = nil; backgroundWindows = nil; return }
         let app = executor.background?.pid
         if let screen, screen.running, screen.displayID == display, screen.app == app { return }
         screen?.stop()
@@ -4704,7 +4949,15 @@ import ImageIO
         let id = UUID()
         let target: BackgroundTarget?
         let history: [Message]
-        let request: String
+        let order: BackgroundRequest
+        var request: String { order.text }
+        /// The apps it has worked in.
+        var targets: [BackgroundTarget] = []
+        var apps: [String] { targets.map(\.name) }
+        /// The apps its route goes on in, by name.
+        var planned: [String] = []
+        /// The request with what the user has said during the task, once the route was read again for it.
+        var added: (words: String, order: BackgroundRequest)?
         /// What the request gave, put back in the session's history with `historyRecord`.
         var result: String?
         let conversation: String
@@ -4712,8 +4965,54 @@ import ImageIO
     private var backgroundTurn: BackgroundTurn?
     /// Where the last request was done, when that was in the background.
     private var answeredIn: BackgroundTarget?
+    private var answeredKnown: [String] = []
+    /// Where the request that just ended was done, when that was in the background: the user saw none of it.
+    private var workedIn: [BackgroundTarget] = []
+    /// Read once, when the task ends.
+    public func takeWorkedIn() -> [BackgroundTarget] {
+        defer { workedIn = [] }
+        return workedIn
+    }
+
+    /// Where a background request goes. A busy model gives way to another, or to a short wait, as in the steps of a task.
+    private func route(_ order: BackgroundRequest, client: HoloClient, gen: Int) async throws -> BackgroundRequest.Route {
+        var model = activeModel, tries = 0
+        while true {
+            do {
+                pool.noteCall(model)
+                return try await order.route(client: client, model: model)
+            } catch HoloClient.HoloError.rateLimited(let retry, let message) where tries < 4 {
+                tries += 1
+                pool.markLimited(model, retryAfter: retry, message: message)
+                if pool.pick() == nil {
+                    emit(gen, .delayed(Self.busyModel))
+                    try await Task.sleep(for: .seconds(min(20, pool.wait())))
+                }
+                guard isCurrent(gen) else { throw CancellationError() }
+                model = pool.pick() ?? activeModel
+            }
+        }
+    }
+
+    /// Whether the background task may go on in this app: its route or the user's words call for it. What the user said since
+    /// the route was read can add places to it. Nothing else can.
+    private func mayGoOn(in app: String, _ turn: BackgroundTurn) async -> Bool {
+        if (turn.added?.order ?? turn.order).mayOpen(app, known: turn.apps + turn.planned) { return true }
+        let said = steerLog
+        guard said != turn.added?.words ?? "", let client else { return false }
+        let order = turn.order.adding(said)
+        let route = try? await route(order, client: client, gen: generation)
+        guard backgroundTurn?.id == turn.id, !Task.isCancelled else { return false }
+        var places = route?.then ?? []
+        if case .place(let place)? = route?.destination { places.append(place) }
+        let planned = turn.planned + places.compactMap(\.app)
+        backgroundTurn?.added = (said, order)
+        backgroundTurn?.planned = planned
+        return order.mayOpen(app, known: turn.apps + planned)
+    }
+
     private var backgroundQuestion: BackgroundRequest.Question? {
-        answeredIn.map { .init(app: $0, request: openRequests.last ?? "", text: wait.reply) }
+        answeredIn.map { .init(app: $0, request: openRequests.last ?? "", text: wait.reply, known: answeredKnown) }
     }
 
     private func endBackgroundTurn() {
@@ -4739,27 +5038,37 @@ import ImageIO
     private func workInBackground(_ order: BackgroundRequest, gen: Int, start: TimeInterval) async -> Outcome {
         guard let client else { return .failed(HoloClient.HoloError.noKey.localizedDescription) }
         let current = appInFront.flatMap { BackgroundTarget($0) }
-        let turn = BackgroundTurn(target: executor.background, history: messages, request: order.text, conversation: conversation)
+        let turn = BackgroundTurn(target: executor.background, history: messages, order: order, conversation: conversation)
         backgroundTurn = turn
         defer { if backgroundTurn?.id == turn.id { endBackgroundTurn() } }
         if let standIn { return await standIn(order.text, messages) }
+        guard BackgroundRequest.isAvailable else { return .failed(order.macOnly) }
         screen?.stop()
         screen = nil
         do {
-            let route = order.question == nil ? try await order.route(client: client, model: activeModel) : .init(destination: .current, report: true)
+            let route = order.question == nil ? try await route(order, client: client, gen: gen) : .init(destination: .current, report: true)
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
             let target = try await BackgroundRequest.open(route.destination, current: order.question?.app ?? current)
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
-            guard target.available, let display = Self.display(of: target) else { return .failed(target.whyUnavailable) }
+            guard target.available, let display = Self.display(of: target) ?? (target.windowless ? Displays.working() : nil) else {
+                return .failed(target.whyUnavailable)
+            }
             executor.background = target
             executor.beginRequest()
             AXTarget.warm(target.pid)
             observed = display
+            backgroundTurn?.targets = [target]
+            let next = route.then.compactMap(\.told), missing = route.then.filter { $0.app == nil }
+            backgroundTurn?.planned = route.then.compactMap(\.app) + (order.question?.known ?? [])
             log?.event("backgroundTurn", ["app": target.name, "report": route.report])
             emit(gen, .caption("Background · \(target.name)"))
             replyPolicy = ReplyPolicy(order.text, requestedReport: route.report)
             let instructions = """
-                This request runs only in \(target.name). It is already open. Never switch apps or use open_app. \
+                This request runs in the background, in \(target.name), which is already open. \
+                \(next.isEmpty ? "" : "It goes on in " + next.joined(separator: ", then in ") + ". ")\
+                \(missing.isEmpty ? "" : "There is no app here for \(missing.map(\.rawValue).joined(separator: ", ")): say so in your answer. ")\
+                Use open_app only to go on in an app listed here or named in the request, or to show the window of an app \
+                that has none on screen. Finish in one app before the next, and keep the facts you need from it. \
                 The background instruction controls execution only. Exclude it from search terms and typed content. \
                 For research, use the requested sources or search in a new tab and answer with the verified findings.
                 """
@@ -4768,13 +5077,18 @@ import ImageIO
             conversation = UUID().uuidString
             await startStream(display)
             guard isCurrent(gen), !Task.isCancelled else { return .aborted }
-            guard screen?.app == target.pid, executor.background == target else { return .failed(target.whyUnavailable) }
+            guard screen?.app == target.pid || target.windowless, executor.background == target else { return .failed(target.whyUnavailable) }
             let outcome = await workLoop(order.text, gen: gen, start: start, gate: nil)
-            if case .answered = outcome { answeredIn = target }
+            if case .answered = outcome {
+                answeredIn = executor.background ?? target
+                answeredKnown = (backgroundTurn?.apps ?? []) + (backgroundTurn?.planned ?? [])
+                workedIn = backgroundTurn?.targets ?? [target]
+            }
             if backgroundTurn?.id == turn.id {
+                let places = (backgroundTurn?.apps ?? [target.name]).joined(separator: ", ")
                 switch outcome {
-                case .answered(let answer): backgroundTurn?.result = "Done in the background in \(target.name): \(answer)"
-                case .failed(let reason): backgroundTurn?.result = "The background task in \(target.name) failed: \(reason)"
+                case .answered(let answer): backgroundTurn?.result = "Done in the background in \(places): \(answer)"
+                case .failed(let reason): backgroundTurn?.result = "The background task in \(places) failed: \(reason)"
                 case .aborted: break
                 }
             }
@@ -4828,6 +5142,7 @@ import ImageIO
     private var backgroundWindows: CGRect?
 
     private func backgroundStale(_ target: BackgroundTarget) -> Bool {
+        if target.windowless { return screen != nil }
         guard let s = screen, s.running, s.app == target.pid else { return true }
         guard let now = target.windowsFrame(), let then = backgroundWindows else { return true }
         return abs(now.minX - then.minX) > 2 || abs(now.minY - then.minY) > 2 || abs(now.width - then.width) > 2 || abs(now.height - then.height) > 2
@@ -4836,6 +5151,16 @@ import ImageIO
     /// The background app's windows, from a stream framed on them (restarted when the app or its windows change).
     private func backgroundFrame(_ target: BackgroundTarget) async -> Frame? {
         guard target.available else { return nil }
+        // The last one is where the task is now.
+        if backgroundTurn != nil, backgroundTurn?.targets.last != target {
+            backgroundTurn?.targets.removeAll { $0 == target }
+            backgroundTurn?.targets.append(target)
+        }
+        if target.windowless {
+            screen?.stop(); screen = nil
+            backgroundWindows = nil
+            return Frame.card(target.name, display: observed ?? CGMainDisplayID())
+        }
         if backgroundStale(target) {
             let display = Self.display(of: target) ?? observed ?? CGMainDisplayID()
             observed = display
@@ -4913,7 +5238,7 @@ import ImageIO
 
     /// Only an address with values to change: the browser cuts it and hides its "www.".
     nonisolated static func addressNote(_ url: URL?) -> String? {
-        if let view = MapView.address(url) { return "Full address of this page: \(view)" }
+        if let view = MapView.note(url) { return view }
         guard let address = PageTable.address(url), address.contains("?") else { return nil }
         return "Full address of this page: \(address)"
     }
@@ -4921,13 +5246,18 @@ import ImageIO
     func describe(_ f: Frame) -> String {
         let now = Date()
         var lines = ["Now: " + now.formatted(.dateTime.weekday(.wide).year().month().day().hour().minute())]
-        if let target = executor.background {
+        if let target = executor.background, target.windowless {
+            lines.append(
+                "You work in \(target.name), in the background. It has no window on screen, so the picture shows nothing: that is normal. "
+                    + "Work with its own tools. If they cannot do it, open_app \(target.name) shows its window.")
+        } else if let target = executor.background {
             lines.append(
                 "You work in \(target.name), in the background: the screenshot shows only its windows, while the user "
-                    + "keeps using their screen. Click controls and fields, type, press keys and scroll; hovering and dragging "
+                    + "keeps using their screen. A tool for the app in front works on this app's top window. Click controls and fields, type, press keys and scroll; hovering and dragging "
                     + "are not available here.")
-            return lines.joined(separator: "\n")
         }
+        // What the user has in front is not part of the task.
+        if executor.background != nil { return lines.joined(separator: "\n") }
         if let hidden = HiddenWindows.front {
             lines.append(
                 "In front: \(hidden). It is hidden from you for the user's privacy: it is not in the screenshot, and you cannot "
@@ -5011,7 +5341,7 @@ import ImageIO
             if OwnServer.lacksRoom(message) { return "The context of your model server is too small. Start it with 32,768 tokens or more. It said\(said)" }
             switch code {
             case 401, 403: return "Your model server refused the key. Nothing was sent anywhere else."
-            case 404, 405: return "Your model server answered \(code)\(said) Check its address and its model in the Vault."
+            case 404, 405: return "Your model server answered \(code)\(said) Check its address and its model in Settings."
             case 503: return "Your model server is still loading its model, or is busy. Wait a moment, then ask again. Nothing was sent anywhere else."
             case 500...599: return "Your model server has a problem\(said) Look at its log, then ask again. Nothing was sent anywhere else."
             default: return "Your model server answered \(code)\(said)"
@@ -5023,7 +5353,7 @@ import ImageIO
             return "Your model server stopped before the end of its answer. Look at its log, then ask again. Nothing was sent anywhere else."
         }
         if error is URLError {
-            return "Your model server does not answer. Check that it is running, and its address in the Vault. Nothing was sent anywhere else."
+            return "Your model server does not answer. Check that it is running, and its address in Settings. Nothing was sent anywhere else."
         }
         return error.localizedDescription
     }
@@ -5131,6 +5461,11 @@ import ImageIO
         if HoloTools.wantsTable(request) {
             out.append(
                 "To put a table of a web page in a spreadsheet: as soon as a table of the right kind is on the screen, call copy_table, even when it shows the wrong place or date. It reads every row, also those off the screen (never scroll through a table, select it, or type its values), and gives you the page's heading. If the place, the date or the unit is wrong, change only that value in the full address you are given with the screenshot (the browser shows it cut) and go_to_url it, then call copy_table again. When the heading is right, open sheets.new, click cell A1, press cmd+v, and check that the cells are filled."
+            )
+        }
+        if HoloTools.wantsTable(request) {
+            out.append(
+                "Cells side by side are filled in one write: click the first one, then write their values with a tab (\\t) between them, and submit."
             )
         }
         if let hours = SaidHours.hint(request) { out.append(hours) }
@@ -5604,6 +5939,189 @@ import ImageIO
         return ("Painted it on Piskel: \(art.summary). If the screenshot shows it, call answer.", false, true)
     }
 
+    /// The first corners of a shape that was given up, and the page before them: they stay on it, and the next shape would go through them.
+    private var leftCorners: (units: [CGPoint], before: Data)?
+
+    /// trace_area: Holo says where the area is, its edge is read in a sharp picture of the screen, then each corner is clicked with the
+    /// polygon tool that is on, and the first one again to close the shape.
+    private func traceArea(_ args: [String: Any], frame: Frame, step: Int, gen: Int) async -> (text: String, failed: Bool, touched: Bool) {
+        func num(_ v: Any?) -> Double? { (v as? Double) ?? (v as? Int).map(Double.init) ?? (v as? String).flatMap(Double.init) }
+        guard let x = num(args["x"]), let y = num(args["y"]) else { return ("✗ trace_area needs x and y, a point inside the area.", true, false) }
+        let more = (args["more"] as? [[Any]] ?? []).compactMap { p in p.count == 2 ? num(p[0]).flatMap { a in num(p[1]).map { (a, $0) } } : nil }
+        let inside = ([(x, y)] + more.prefix(8)).map { frame.point($0.0, $0.1) }
+        let what = args["element"] as? String ?? "the area"
+        emit(gen, .caption("Finding the edge · " + what))
+        let t0 = ProcessInfo.processInfo.systemUptime
+        if let hidden = HiddenWindows.front { return ("✗ \(hidden) is hidden from you: nothing was done.", true, false) }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return ("✗ No app in front.", true, false) }
+        AXTarget.expose(app.processIdentifier)
+        // A few points in from the sides: a click there would take hold of the window.
+        let page = BrowserTabs.webArea(in: app.processIdentifier).flatMap(Displays.frame(of:)) ?? Displays.focusedWindowFrame() ?? frame.bounds
+        let room = page.intersection(frame.bounds).insetBy(dx: 6, dy: 6)
+        guard room.width > 100, room.height > 100, inside.contains(where: room.contains) else {
+            return ("✗ (\(Int(x)), \(Int(y))) is not in the page or window in front.", true, false)
+        }
+        let found: Outline.Found?, before: Data
+        do {
+            try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
+            guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
+            // Its shortcut keeps the tool on when it is already. Its panel opens late: Holo pressed another icon of the toolbar meanwhile.
+            if MapView.site(BrowserTabs.page(in: app.processIdentifier)) == .earth {
+                let closed = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false)
+                try await executor.input.press(["cmd", "shift", "l"])
+                for _ in 0..<12 {
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    let now = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false)
+                    if FrameDiff.effect(closed, now, focus: nil) != .unchanged { break }
+                }
+            }
+            // A drawing tool writes a label beside the pointer: over the area, the outline would go around it.
+            if let away = Outline.farthest(from: inside, in: room) {
+                await executor.input.move(to: away)
+            }
+            // The label follows the pointer late when the page is slow, and crosses the area on its way: the picture is taken once nothing moves.
+            var sharp = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false), still = 0
+            for _ in 0..<8 where still < 3 {
+                try await Task.sleep(nanoseconds: 300_000_000)
+                let now = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false)
+                still = FrameDiff.effect(sharp, now, focus: nil) == .unchanged ? still + 1 : 0
+                sharp = now
+            }
+            before = sharp.jpeg
+            if let left = leftCorners {
+                leftCorners = nil
+                let still = await Task.detached { Outline.marked(left.units, before: left.before, after: sharp.jpeg).count > 1 }.value
+                guard !still else {
+                    return (
+                        "✗ The corners of the shape you gave up are still on the page, and this one would go through them. Close the drawing panel with "
+                            + "its cross, turn the drawing tool on again, then call trace_area.", true, false
+                    )
+                }
+            }
+            let bounds = sharp.bounds
+            func unit(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - bounds.minX) / bounds.width, y: (p.y - bounds.minY) / bounds.height) }
+            let within = CGRect(origin: unit(room.origin), size: CGSize(width: room.width / bounds.width, height: room.height / bounds.height))
+            let points = inside.map(unit)
+            guard let image = FrameDiff.image(sharp.jpeg) else { throw ScreenError.capture("unreadable picture") }
+            let read = await Task.detached {
+                Outline.picture(image).map {
+                    Outline.near(
+                        points[0], and: Array(points.dropFirst()), in: $0, within: within, apart: Outline.apart / bounds.width, reach: 110 / bounds.width)
+                }
+            }.value
+            guard let areas = read else { throw ScreenError.capture("unreadable picture") }
+            // Even a single one is looked at: a window over the page has clear edges too.
+            if let client, !areas.isEmpty {
+                emit(gen, .caption("Checking the edge · " + what))
+                found = await Outline.choose(areas, on: image, element: what, client: client, model: settings.model).map { areas[$0] }
+            } else {
+                found = nil
+            }
+            log?.event("areaFound", metrics: .init(step: step, ms: ms(since: t0)), debug: ["areas": areas.count, "found": found?.corners.count ?? 0])
+        } catch { return ("✗ " + error.localizedDescription, true, false) }
+        guard let found else {
+            return (
+                "✗ No area with a clear edge at (\(Int(x)), \(Int(y))) that looks like \(what): point at the middle of its own color, away from its border and "
+                    + "from labels, or zoom in on it.", true, false
+            )
+        }
+        let past = found.past.joined(separator: " and ")
+        if !found.past.isEmpty, args["visible_part"] as? Bool != true {
+            return (
+                "✗ The area goes on past the \(past) of the page. Zoom out or move the view until all of it shows, then call trace_area again; "
+                    + "with visible_part true, only what shows is traced.", true, false
+            )
+        }
+        let corners = Outline.closing(found.corners, ratio: frame.bounds.height / frame.bounds.width).map {
+            CGPoint(x: frame.bounds.minX + $0.x * frame.bounds.width, y: frame.bounds.minY + $0.y * frame.bounds.height)
+        }
+        // The picture shows the map where a window hidden from Holo stands over it: a corner there would be a click in that window.
+        for corner in corners {
+            if let why = executor.unseen(at: corner) { return ("✗ Nothing drawn: part of the outline cannot be clicked. " + why, true, true) }
+        }
+        let units = corners.map {
+            CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
+        }
+        let input = executor.input
+        screen?.markAction()
+        var placed = 0
+        do {
+            for (i, corner) in (corners + [corners[0]]).enumerated() {
+                try Task.checkCancellation()
+                try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
+                guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+                    throw InputError("Another app came in front.")
+                }
+                emit(gen, .caption("Tracing · \(what) · \(min(i + 1, corners.count))/\(corners.count)"))
+                if i == 3 {
+                    // Without the drawing tool, or with a window over the page, the next clicks would press what is there.
+                    var after: Data?, marked = false
+                    for wait in [0, 700, 1500] as [UInt64] where !marked {
+                        try await Task.sleep(nanoseconds: wait * 1_000_000)
+                        guard let now = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg else { continue }
+                        after = now
+                        marked = await Task.detached { Outline.marked(Array(units[..<3]), before: before, after: now).count > 1 }.value
+                    }
+                    guard let after else { throw InputError("The screen could not be read.") }
+                    guard marked else {
+                        throw InputError(
+                            "nothing shows where the first corners were clicked. The drawing tool is not on, or a window covers the area: look at the screenshot, close that window, turn the tool on, then call trace_area again."
+                        )
+                    }
+                    // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
+                    let covered = await Task.detached { Outline.covered(Array(units[3...]), before: before, after: after) }.value
+                    if !covered.isEmpty {
+                        throw InputError(
+                            "a panel opened over \(covered.count) of the next corners. Close the drawing panel with its cross to remove the corners already there, close any other panel, move the view so that the area is clear of them, turn the drawing tool on again, then call trace_area."
+                        )
+                    }
+                }
+                if i == corners.count {
+                    // The page closes a shape once it has seen the pointer rest on its first corner.
+                    await input.move(to: corner)
+                    try await Task.sleep(nanoseconds: 600_000_000)
+                }
+                if let why = executor.unseen(at: corner) { throw InputError(why) }
+                try await input.click(corner)
+                placed += 1
+                try? await Task.sleep(nanoseconds: 90_000_000)
+            }
+        } catch {
+            if input.holdsAnything { input.releaseAll() }
+            // Whatever stopped it, a panel or the user's hand.
+            if placed > 1 { leftCorners = (Array(units.prefix(min(3, placed))), before) }
+            log?.event("areaTraced", metrics: .init(step: step), debug: ["corners": corners.count, "placed": placed, "error": "\(error)"])
+            return ("✗ Stopped after \(placed) of \(corners.count) corners: \(error.localizedDescription)", true, true)
+        }
+        // The page now measures the shape and lays its panel out again: the next picture must show the buttons where they will stay.
+        var seen = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false), still = 0
+        for _ in 0..<14 where still < 3 {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard let now = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false), let last = seen else { break }
+            still = (FrameDiff.change(last, now, region: CGRect(x: 0, y: 0, width: 1000, height: 1000)) ?? 1) < 0.02 ? still + 1 : 0
+            seen = now
+        }
+        // A page that is late can miss clicks, and the shape then cuts across the area.
+        var lost = 0
+        if let after = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg {
+            lost = units.count - (await Task.detached { Outline.marked(units, before: before, after: after).count }.value)
+        }
+        log?.event("areaTraced", metrics: .init(step: step, ms: ms(since: t0)), debug: ["corners": corners.count, "past": past, "lost": lost])
+        guard lost < 3 else {
+            leftCorners = (Array(units.prefix(3)), before)
+            return (
+                "✗ The page took only \(corners.count - lost) of the \(corners.count) corners: the shape cuts across \(what). Close the drawing panel with "
+                    + "its cross, turn the drawing tool on again, then call trace_area.", true, true
+            )
+        }
+        return (
+            "Traced \(what) with \(corners.count) corners and closed the shape on the first one."
+                + (past.isEmpty ? "" : " It is cut at the \(past) of the page.")
+                + " Check on the screenshot that the shape is there and follows the area.", false, true
+        )
+    }
+
     /// Text that describes an action to do ("Click the Show both button", "I will now open…") rather than
     /// answering: Holo should do it with a tool, and it must not be shown as the result.
     nonisolated static func describesAction(_ text: String) -> Bool {
@@ -5714,7 +6232,7 @@ import ImageIO
         let isEsc = event.type == .keyDown && event.keyCode == 53
         let type = event.type
         guard running else { return }
-        if !isEsc, executor.background != nil || backgroundActive || backgroundTurn != nil { return }
+        if !isEsc, executor.background != nil || backgroundActive || backgroundTurn != nil { return sharedApp(event) }
         // A hand resting on the trackpad is not a take-over.
         guard touch.counts(event, at: event.timestamp) else { return }
         inputRevision &+= 1
@@ -5734,6 +6252,19 @@ import ImageIO
         if busy, executor.background == nil, !backgroundActive { executor.userInterrupted = true }
     }
 
+    /// Whose window the user's input goes to. A self-test sets its own.
+    var receives: (NSEvent, BackgroundTarget) -> Bool = BackgroundTarget.receives
+
+    /// In the background the user works in their own app and the task goes on. When they click, scroll or type in the app Hover
+    /// works in, it pauses as on the screen: two hands in one window undo each other. Moving the pointer over it is not using it.
+    private func sharedApp(_ event: NSEvent) {
+        guard busy, !backgroundActive, let target = executor.background, gate == nil || gate?.open == true,
+            event.type != .mouseMoved, event.type != .flagsChanged || executor.pause.paused,
+            touch.counts(event, at: event.timestamp), receives(event, target)
+        else { return }
+        executor.takeOver(moving: false)
+    }
+
     /// Unless `touchPauses` is off, the user's hand stops the task. Not before they have finished asking for it, and not a modifier
     /// alone, which may be Hover's own shortcut (⌃H): it only makes a pause last.
     private func takeOver(by type: NSEvent.EventType) {
@@ -5747,7 +6278,7 @@ import ImageIO
     private var touchesSeen = 0
     /// Holo chose this call before the user's hand paused the task: it is not done, whatever was checked meanwhile.
     private func pausedSinceLook(_ turn: inout StepTurn) -> Bool {
-        guard executor.background == nil, executor.pause.acted(since: touchesSeen) else { return false }
+        guard executor.pause.acted(since: touchesSeen) else { return false }
         turn.outputs.append(TouchPause.notDone)
         turn.needsFreshFrame = true; turn.paused = true
         return true

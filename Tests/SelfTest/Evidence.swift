@@ -329,6 +329,25 @@ func smallNumberChecks() {
     ] {
         check(AXTarget.numbered(near: control(name, 100, 300), at: point, described: described) == nil, "a click on \(name) stays for “\(described)”")
     }
+    // The toolbar of gpx.studio: one icon under the other, 33 points apart.
+    let tools = [
+        "Plan or edit a route", "Create and edit points of interest", "Crop or split", "Manage time data", "Merge items together",
+        "Extract contents to separate items", "Request elevation data", "Reduce the number of GPS points",
+    ].enumerated().map { control($1, 21, 390 + CGFloat($0) * 33, size: 26) }
+    func icon(_ described: String, on i: Int, _ bar: [AXElement]? = nil) -> String? {
+        AXTarget.pickIcon(described, instead: tools[i], among: bar ?? tools, at: tools[i].center)?.name
+    }
+    check(icon("Elevation/mountain icon in gpx.studio left sidebar", on: 5) == "Request elevation data", "the icon that was described, not the one above it")
+    check(icon("Mountain/elevation icon in gpx.studio left sidebar (7th icon)", on: 0) == "Request elevation data", "also a few icons away")
+    check(icon("Elevation icon in the left sidebar", on: 6) == nil, "the right icon keeps its click")
+    check(icon("Points of interest icon", on: 5) == nil, "two icons with that word: no guess")
+    check(icon("Pencil icon at the top of the elevation toolbar", on: 0) == nil, "the place an icon is in does not name it")
+    check(icon("Close elevation button", on: 5) == nil && icon("Delete elevation icon", on: 5) == nil, "a click that closes or deletes never moves")
+    check(icon("Elevation icon", on: 5, [control("Request elevation data", 21, 588, size: 26, enabled: false)]) == nil, "never to an icon that is off")
+    check(icon("Elevation icon", on: 5, [control("Elevation profile", 80, 640, size: 26)]) == nil, "nor to one out of line")
+    check(icon("Elevation icon", on: 5, [control("Elevation profile", 21, 588, size: 60)]) == nil, "nor of another size")
+    check(AXTarget.holds(tools[5], control("", 21, 555, size: 18)), "the drawing under the pointer belongs to the button around it")
+    check(!AXTarget.holds(tools[6], control("", 21, 555, size: 18)), "and not to the next one")
 }
 
 // Text for a browser page whose editor cannot be read (Google Docs refused every write on 22 December).

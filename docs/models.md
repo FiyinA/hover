@@ -17,10 +17,10 @@ Hover can run on any OpenAI-compatible server (vLLM, llama.cpp, LM Studio, MLX, 
 The model must read images and call tools. For vLLM, start it with `--enable-auto-tool-choice --tool-call-parser qwen3_coder`.
 [Models on this Mac](local-models.md) compares those that run on a laptop, with the command to start the best one.
 
-In setup, or in **Hover → Settings… → Vault**, choose **Your own server**, type its address and choose **Connect**. Hover asks the
+In setup, or in **Hover → Settings… → Model & Voice**, choose **Your own server**, type its address and choose **Connect**. Hover asks the
 server for its models and takes the first Holo it lists; you can pick another. If the server has no list, Hover asks you for the name of its
 model, and tries it with a few words. A key, if the server asks for one, is kept in
-the Vault. **Use H instead** or **Disconnect** goes back to H.
+the Vault. **Use H instead** in setup, or **Use** on the line of H’s servers, goes back to H.
 
 Hover then uses that one model, with no per-minute limit and no race between models. It never calls H, even when your server
 is down: it says so and stops.

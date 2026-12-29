@@ -35,8 +35,10 @@ import DiveKit
     init(under orb: StatusOrb) { self.orb = orb }
 
     /// The parser supplies cumulative prefixes, so a partial escape can be skipped, and finishing never starts the same
-    /// sentence a second time. `stays`: a question, until the user answers.
-    func update(_ answer: String, final: Bool, aside: Bool = false, stays: Bool = false, action: (() -> Void)? = nil) {
+    /// sentence a second time. `stays`: a question, until the user answers. `show`: brings up what was done out of sight.
+    func update(
+        _ answer: String, final: Bool, aside: Bool = false, stays: Bool = false, action: (() -> Void)? = nil, show: (() -> Void)? = nil
+    ) {
         let reply = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty else { dismiss(); return }
         if let closed {
@@ -57,11 +59,18 @@ import DiveKit
         page.write(reply, complete: final)
         if final { orb.announce(reply) }
         page.action = action == nil ? nil : { [weak self] in self?.press() }
+        page.button = show.map { show in
+            ChipButton(Phrases.show, filled: true) { [weak self] in
+                self?.dismiss()
+                show()
+            }
+        }
         drop.life = final && !stays && self.reply == nil ? readingTime : nil
         drop.refresh()
     }
 
-    private var readingTime: CGFloat { min(30, 4.5 + CGFloat(text.count) / 20) }
+    /// With a button, time to notice it and to reach it too.
+    private var readingTime: CGFloat { min(30, (shown?.page.button == nil ? 4.5 : 10) + CGFloat(text.count) / 20) }
 
     private func open() -> (drop: Drop, page: ReplyPage) {
         let page = ReplyPage(

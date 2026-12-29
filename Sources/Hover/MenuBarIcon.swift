@@ -79,7 +79,7 @@ extension AppDelegate {
             line("Forget This Conversation", #selector(forgetConversation)),
             .separator(),
             tools,
-            line("Vault…", #selector(openVault)),
+            line("Model & Voice…", #selector(openVault)),
             line("Settings…", #selector(openSettings)),
         ]
         if Updater.available { out.append(line(updateTitle, #selector(update))) }

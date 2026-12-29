@@ -322,7 +322,7 @@
             let voices = model.source == .h || model.ownServer != nil
             let all = Node.column(
                 12, .middle,
-                choice + (voices ? [localVoice] : []) + (voices && !model.localOnly ? Vault.items.filter { !$0.required }.map(connection) : [])
+                choice + (voices ? [localVoice] : []) + (voices && !model.localOnly ? [Vault.elevenLabs, Vault.gradium].map(connection) : [])
             ).pad(left: 48, top: 8, right: 48, bottom: 24)
             return .scroll("vault", all)
         }

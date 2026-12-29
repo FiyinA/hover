@@ -85,6 +85,7 @@ it, or a rule in the code.
 | --- | --- | --- |
 | Excalidraw | `read_diagram`, `draw_diagram` | Reads a diagram from the camera or the screen, then draws it box by box ([Diagram.swift](../Sources/DiveKit/Agent/Diagram.swift)) |
 | Piskel | `pixel_art` | Draws a sprite and pastes it in Piskel's own format, then changes it on request ([PixelArt.swift](../Sources/DiveKit/Agent/PixelArt.swift)) |
+| Google Earth on the web | `trace_area` | Finds the edge of an area in the picture (a lava field, a lake) and clicks its corners with the drawing tool of the page, which it opens. On another map or drawing page, that tool is chosen first ([Outline.swift](../Sources/DiveKit/Screen/Outline.swift)) |
 | Google Sheets | `copy_table` | Copies a table from any web page; numbers stay numbers in Google Sheets ([PageTable.swift](../Sources/DiveKit/Input/PageTable.swift)) |
 | macOS sound | `set_volume` | Sets the volume without Control Center ([SoundOutput.swift](../Sources/DiveKit/Input/SoundOutput.swift)) |
 
@@ -102,6 +103,7 @@ The other tools (`click`, `write`, `scroll`, `zoom`, `copy_part`…) are the sam
 | Google Maps | Finds the user's place | [Agent.swift](../Sources/DiveKit/Agent/Agent.swift) (`hints`) |
 | Google Maps, Google Earth on the web | Opens directions, a place or a view by its address, reads what is shown in the address, and turns the map in the same tab | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
 | Google Earth on the web | Puts pins in a local KML file, without an account | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
+| OpenStreetMap, and sites that write zoom/latitude/longitude in their address | Reads where the map is centred; finds a place on OpenStreetMap by its address | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
 | Google Maps, OpenStreetMap, Mapbox, Google Earth, Waze | Zooms with the wheel at the place asked for | [Agent.swift](../Sources/DiveKit/Agent/Agent.swift) (`isMap`) |
 | reCAPTCHA, hCaptcha, Cloudflare | Leaves the check to the user, then goes on | [HumanCheck.swift](../Sources/DiveKit/Agent/HumanCheck.swift) |
 | Chrome and other Chromium browsers | Asks for access to the page; refuses background mode | [AXTarget.swift](../Sources/DiveKit/Input/AXTarget.swift), [Background.swift](../Sources/DiveKit/Agent/Background.swift) |

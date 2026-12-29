@@ -8,16 +8,18 @@ Select **Speech** in the Hover or Dock menu to change the transcription engine.
 
 | Engine | Where audio goes | Setup |
 | --- | --- | --- |
-| ElevenLabs Scribe | ElevenLabs | The default once connected. Choose **Connect ElevenLabs** in setup or in **Vault**. |
-| Gradium | Gradium | Choose **Connect Gradium** in **Vault** and paste a Studio key. Used when ElevenLabs is not connected, or when selected under **Speech**. |
+| ElevenLabs Scribe | ElevenLabs | The default once connected. Choose **Connect ElevenLabs** in setup, or **Connect** in **Settings… → Model & Voice**. |
+| Gradium | Gradium | **Add** it in **Model & Voice** with a Studio key. |
+| Mistral, OpenAI or Groq | That service | **Add** it in **Model & Voice** with your API key. |
+| Your own server | The address you type, on this Mac or elsewhere | [**Add → Other**](#your-own-speech-server). |
 | Parakeet | Stays on this Mac | Choose **On this Mac** and download the model (483 MB). No account or key. |
 | Whisper large-v3 | Your GPU endpoint | [Set the server address](#gpu-whisper). |
 
-While Hover runs on [a model server on this Mac](models.md#where-your-data-goes), ElevenLabs, Gradium and a Whisper on another machine are off.
+While Hover runs on [a model server on this Mac](models.md#where-your-data-goes), the cloud services are off, as is a speech server on another machine.
 
 Without a cloud connection or a custom endpoint, Parakeet transcribes on the Mac once it is downloaded.
 The selected Holo model still receives the request text and relevant screen information.
-The Vault's **Check** reports the region for Gradium. By default Gradium takes the nearest one, in Europe or in the
+**Check**, in its menu in **Model & Voice**, reports the region for Gradium. By default Gradium takes the nearest one, in Europe or in the
 United States; [keeping audio in Europe](https://docs.gradium.ai/guides/data-residency.md) is an option of its paid plans.
 
 ## Languages
@@ -41,18 +43,18 @@ short word is not heard as Russian or Greek), [Scribe](https://elevenlabs.io/doc
 
 ## Connect a speech account
 
-Setup offers the model on this Mac, or ElevenLabs with your own account or key. To change it later or use Gradium,
-open **Hover → Settings… → Vault**.
+Setup offers the model on this Mac, or ElevenLabs with your own account or key. To change it later or use another service,
+open **Hover → Settings… → Model & Voice**.
 
 - **Connect ElevenLabs** opens the browser using the bundled [ElevenLabs CLI](https://elevenlabs.io/docs/eleven-agents/operate/cli).
   Review the permissions before approving. The CLI asks for access beyond transcription.
-  If you prefer a restricted speech-to-text key, choose **Advanced** and paste it instead.
+  If you prefer a restricted speech-to-text key, choose **Advanced** in setup, or **Use an API key…** in its menu in Settings, and paste it instead.
   Hover checks Scribe access before saving the connection. **Disconnect** removes this
   app’s local session. It leaves other ElevenLabs logins alone.
-- **Connect Gradium** opens [Gradium Studio](https://studio.gradium.ai/). Create a personal API key,
-  return to the Vault, paste it and choose **Save**. If you already have a key, choose **Advanced**
-  to skip the browser. Hover checks the connection without sending microphone audio.
-- **Replace** checks a new speech key before replacing the saved one.
+- For Gradium, choose **Add** on the last line of **Voice**, then **Get a key** to open [Gradium Studio](https://studio.gradium.ai/).
+  Paste the key and choose **Connect**. Hover checks the connection without sending microphone audio.
+  Mistral, OpenAI and Groq work the same way.
+- **Replace key…** checks a new speech key before replacing the saved one.
   **Remove** deletes the local key. To revoke the key, use the provider’s dashboard.
 
 The selected speech service receives your audio during dictation and may charge your account.
@@ -64,10 +66,11 @@ Choose **Speech → On this Mac** to use local dictation.
 voice into text on your Mac, in [ten languages](#languages). It shows the words while you speak and works without internet.
 The Holo model still needs a connection.
 
-Choose **Download** in setup or in **Hover → Settings… → Vault**. Hover downloads
+Choose **Download** in setup or in **Hover → Settings… → Model & Voice**. Hover downloads
 [FluidInference’s Core ML version](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) from Hugging Face
 to `~/.cache/parakeet`, checks every file, then macOS prepares it once, which can take a minute.
-**Remove** in the Vault deletes it.
+**Remove from this Mac…**, in its menu,
+deletes it.
 
 Parakeet works best on sentences. It can mishear a single word such as “up”, more often in French.
 
@@ -97,6 +100,16 @@ The same goes for what is said during a task, which goes on meanwhile.
 Push-to-talk, explicit wake word mode and self-hosted models skip this extra call.
 Stop remains immediate. If the connection to the speech service was lost, Hover connects again and sends the recording of
 what you just said; it reports an error only when that fails too. Speech hints use built-in terms and vocabulary you supply.
+
+## Your own speech server
+
+In **Model & Voice**, choose **Add**, then **Other**, and type the address, the model and, if the server asks for one, the key.
+Any server with OpenAI’s transcription API works (`POST …/audio/transcriptions`): a Whisper on this Mac, on your network or
+in a cloud.
+
+With your own server, Mistral, OpenAI or Groq, the words arrive once you have finished, for utterances up to 30 seconds.
+Parakeet, when downloaded, shows them as you speak and takes over when the service does not answer. To check a connection,
+Hover sends half a second of silence.
 
 ## GPU Whisper
 

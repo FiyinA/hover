@@ -16,10 +16,11 @@ public final class Ears: @unchecked Sendable {
         case noVoice, localVoice, language
         public var description: String {
             switch self {
-            case .noVoice: return "To talk to Hover, download the voice model or connect ElevenLabs in Settings › Vault"
-            case .localVoice: return "The voice model on this Mac did not start. Remove it and download it again in Settings › Vault"
+            case .noVoice: return "To talk to Hover, download the voice model or connect a service in Settings › Model & Voice"
+            case .localVoice: return "The voice model on this Mac did not start. Remove it and download it again in Settings › Model & Voice"
             case .language:
-                return "The voice model on this Mac does not know the language you chose. Connect ElevenLabs in Settings › Vault, or change Spoken Input"
+                return
+                    "The voice model on this Mac does not know the language you chose. Connect ElevenLabs in Settings › Model & Voice, or change Spoken Input"
             }
         }
     }
@@ -150,8 +151,8 @@ public final class Ears: @unchecked Sendable {
             Task { _ = await FinalWords.start() }
         } else {
             guard await FinalWords.start() else { throw EarsError.localVoice }
-            // Whisper on a pod has the final words only: Parakeet still gives the live ones.
-            if WhisperGPU.remote != nil { Task { _ = await Parakeet.shared.start() } }
+            // A server has the final words only: Parakeet still gives the live ones.
+            if FinalWords.remote { Task { _ = await Parakeet.shared.start() } }
         }
         if SileroVAD.available {
             Task { [weak self] in
@@ -400,7 +401,7 @@ public final class Ears: @unchecked Sendable {
     }
 
     private func reportUnanswered() {
-        guard Self.unanswered(cloud: ScribeLink.enabled, local: FinalWords.ready) else { return }
+        guard Self.unanswered(cloud: ScribeLink.enabled || FinalWords.unanswered, local: FinalWords.onThisMac) else { return }
         DispatchQueue.main.async { [weak self] in self?.onUnanswered?() }
     }
 

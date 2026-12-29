@@ -1,4 +1,5 @@
 import AppKit
+import DiveKit
 import SwiftUI
 
 /// Owns the setup / settings window (one window, two modes).
@@ -75,8 +76,11 @@ import SwiftUI
 /// Renders every page to PNG (light and dark) for design review, without showing anything on screen:
 /// `Hover --snapshot-setup DIR`.
 @MainActor enum SetupSnapshot {
+    private(set) static var rendering = false
+
     static func render(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        rendering = true
         let model = SetupModel()
         model.states = [.accessibility: .granted, .screen: .notAsked, .microphone: .notAsked]
         model.asked = [.screen]
@@ -107,7 +111,7 @@ import SwiftUI
             ("connected", "", URL(string: "http://127.0.0.1:8000/v1"), ["Holo4-35B-A3B-4bit"]),
             ("connected-remote", "", URL(string: "http://192.168.1.20:8000/v1"), ["Holo4-35B-A3B-4bit"]),
         ]
-        for mode in [SetupModel.Mode.onboarding, .settings] {
+        for mode in [SetupModel.Mode.onboarding] {
             for (name, address, server, models) in servers {
                 shots.append(
                     (
@@ -140,6 +144,78 @@ import SwiftUI
                     model.ownServer = nil; model.inVault = [:]; model.elsewhere = [:]
                 }
             ))
+        let key = [Vault.hModels.id: true]
+        let voices: [(String, () -> Void)] = [
+            (
+                "signed-out",
+                {
+                    model.inVault = [:]; model.localVoice = .absent; model.engineInUse = "local"
+                }
+            ),
+            (
+                "local",
+                {
+                    model.inVault = key; model.localVoice = .ready; model.engineInUse = "local"
+                }
+            ),
+            (
+                "elevenlabs",
+                {
+                    model.inVault = key.merging([Vault.elevenLabs.id: true]) { $1 }; model.localVoice = .ready; model.engineInUse = "elevenlabs"
+                }
+            ),
+            (
+                "many",
+                {
+                    for item in [Vault.elevenLabs, Vault.gradium, Vault.mistral] { model.inVault[item.id] = true }
+                    model.localVoice = .downloading(0.42); model.engineInUse = "mistral"
+                }
+            ),
+            ("add", { model.addVoice(Vault.mistral) }),
+            (
+                "add-other",
+                {
+                    model.addVoice(Vault.ownVoice); model.ownVoiceAddress = "http://192.168.1.20:8000/v1"
+                }
+            ),
+            (
+                "key-refused",
+                {
+                    model.enterKey(Vault.elevenLabs); model.checks[Vault.elevenLabs.id] = .refused("The service refused this key")
+                }
+            ),
+            (
+                "server",
+                {
+                    model.sheet = .server; model.ownAddress = "http://127.0.0.1:8000/v1"
+                }
+            ),
+            (
+                "local-only",
+                {
+                    model.inVault = key.merging([Vault.mistral.id: true]) { $1 }; model.localVoice = .ready; model.engineInUse = "local"
+                    model.ownServer = URL(string: "http://127.0.0.1:8000/v1"); model.ownModel = "Holo4-35B-A3B-4bit"
+                }
+            ),
+        ]
+        for (name, setup) in voices {
+            shots.append(
+                (
+                    "settings-voice-\(name)",
+                    {
+                        model.mode = .settings; model.tab = .vault; model.sheet = nil; model.checks = [:]; model.elsewhere = [:]
+                        model.elevenConnected = false; model.ownServer = nil
+                        setup()
+                    }
+                ))
+        }
+        shots.append(
+            (
+                "reset",
+                {
+                    model.ownServer = nil; model.sheet = nil; model.tab = .permissions
+                }
+            ))
         for tab in SetupModel.Tab.allCases where tab != .advanced {  // it shows the menu of a running Hover
             shots.append(
                 (
@@ -160,8 +236,8 @@ import SwiftUI
                 ))
         }
         for (name, setup) in shots {
-            setup()
             for (scheme, palette) in [("light", SetupTheme.light), ("dark", SetupTheme.dark)] {
+                setup()
                 let view = SetupRoot(model: model).environment(\.palette, palette)
                 let renderer = ImageRenderer(content: view)
                 renderer.scale = 2
@@ -169,8 +245,8 @@ import SwiftUI
                     let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:])
                 else { continue }
                 try? png.write(to: dir.appendingPathComponent("\(name)-\(scheme).png"))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))  // the page that goes away resets its choices: not those of the next shot
             }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))  // the page that goes away resets its choices: not those of the next shot
         }
         // The drag helper on its own (the first render of it can miss its images: rendered twice).
         for (scheme, palette) in [("light", SetupTheme.light), ("dark", SetupTheme.dark), ("light", SetupTheme.light)] {

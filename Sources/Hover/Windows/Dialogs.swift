@@ -248,8 +248,7 @@
 
         func windowControls() -> [NSMenuItem] {
             [
-                NSMenuItem("Background Task…") { [weak self] in self?.backgroundDialog() },
-                NSMenuItem("App Preferences…") { [weak self] in self?.preferenceDialog() },
+                NSMenuItem("App Preferences…") { [weak self] in self?.preferenceDialog() }
             ]
         }
         private func pickApp(_ title: String, _ message: String) async -> NSRunningApplication? {
@@ -295,50 +294,6 @@
                 do { try storage.set(note, for: bundle) } catch { await Dialog.tell("Hover", localWords(String(describing: error))) }
             }
         }
-        private func backgroundDialog() {
-            guard termsAccepted() else { return }
-            Task {
-                guard !agent.running else { return await Dialog.tell("Background task", "Finish the current task before starting a background task.") }
-                guard let app = await pickApp("Background task", "Choose an app with an open window. Hover will list its windows on this PC.") else { return }
-                let windows = await BackgroundWindow.choices(for: app)
-                guard !windows.isEmpty else {
-                    return await Dialog.tell("Background task", "No window Hover can read was found. Check the app and its windows.")
-                }
-                var chosen = 0, request = "", auto = false
-                let answer = await Dialog.ask(
-                    "Work in \(app.localizedName ?? "one window")",
-                    "Only the selected window’s control labels and toggle states go to the model with your request and preferences. No screenshots. Review each action before it runs. The task stops if you switch to this app.",
-                    width: 500, field: "request", choices: [.yes("Start"), .no()]
-                ) {
-                    .column(
-                        12, .start,
-                        [
-                            Node.scroll(
-                                "windows", height: 120,
-                                Node.column(
-                                    0, .start,
-                                    windows.enumerated().map { i, w in
-                                        Node.pick(w.name.isEmpty ? "Untitled window" : w.name, id: "\(i)", on: chosen == i) {
-                                            chosen = i; Dialog.refresh()
-                                        }
-                                    }
-                                ).pad(4, 4).wide
-                            ).panel(10),
-                            .field(
-                                "request", request, hint: "What should Hover do in this window?", label: "Request", lines: 3,
-                                change: {
-                                    request = $0; Dialog.refresh()
-                                }),
-                            .checkbox("Allow clearly named checkboxes without review", on: auto) {
-                                auto.toggle(); Dialog.refresh()
-                            },
-                        ])
-                }
-                guard answer == 0, !agent.running else { return }
-                agent.runInWindow(windows[chosen], request: request, autoToggle: auto)
-            }
-        }
-
         /// Off until the user asks for it: the logs otherwise hold no words and no screenshots.
         func toggleRecording() {
             guard TaskLog.level != .debug else {

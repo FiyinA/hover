@@ -50,8 +50,14 @@ public enum HoloTools {
     /// The tools a request needs: the everyday ones, plus those its words call for (each tool sent is read
     /// again by Holo at every step, so the rest stay out).
     static let pixelWords = ["piskel", "pixel", "sprite"]
+    static let outlineWords = [
+        "polygon", "outline", "trace", "contour", "delimit", "boundary", "boundaries", "draw around", "perimeter", "area of", "google earth",
+    ]
 
-    public static func schemas(for request: String, displays: Int = 1, spreadsheet: Bool = false, finder: Bool = false) -> [[String: Any]] {
+    /// `app`: the app worked in, by its bundle ID, for the tools of its own (`AppEvents`), and whether it is `inFront`.
+    public static func schemas(
+        for request: String, displays: Int = 1, spreadsheet: Bool = false, finder: Bool = false, app: String? = nil, inFront: Bool = false
+    ) -> [[String: Any]] {
         let t = " " + (request + " " + SpokenLanguage.inEnglish(request)).lowercased().folding(options: .diacriticInsensitive, locale: nil) + " "
         func has(_ words: [String]) -> Bool { words.contains { t.contains($0) } }
         var skip: Set<String> = []
@@ -64,13 +70,41 @@ public enum HoloTools {
             skip.formUnion(["read_diagram", "draw_diagram"])
         }
         if !has(pixelWords) { skip.insert("pixel_art") }
+        if !has(outlineWords) { skip.insert("trace_area") }
         if !SpokenLanguage.readable(request) { skip.subtract(["zoom", "copy_part", "copy_region", "copy_table", "scroll_to_end"]) }
         if !spreadsheet { skip.formUnion(Spreadsheet.tools) }
         if !finder { skip.formUnion(FinderFiles.tools) }
         #if !os(macOS)
             let schemas = here
         #endif
+        // Last: what comes before them stays the same for Holo's cache.
         return schemas.filter { !skip.contains((($0["function"] as? [String: Any])?["name"] as? String) ?? "") }
+            + AppEvents.schemas(of: app, inFront: inFront)
+    }
+
+    /// Without a window there is no folder and no spreadsheet "in front": their tools say which one.
+    static func hidden(_ tools: [[String: Any]], app: String?) -> [[String: Any]] {
+        let mine = AppScript.hiddenTools(of: app), sheets = app.map { Spreadsheet.apps[$0] != nil } ?? false
+        let place: [String: Any] =
+            sheets
+            ? ["type": "string", "description": "The spreadsheet's name, when several are open"]
+            : ["type": "string", "description": "The folder to work in, e.g. ~/Downloads (default: the desktop)"]
+        let told = tools.map { tool -> [String: Any] in
+            guard var function = tool["function"] as? [String: Any], let name = function["name"] as? String, mine.contains(name),
+                sheets || FinderFiles.tools.contains(name), var parameters = function["parameters"] as? [String: Any],
+                var properties = parameters["properties"] as? [String: Any]
+            else { return tool }
+            properties[sheets ? "document" : "folder"] = place
+            parameters["properties"] = properties
+            function["parameters"] = parameters
+            return ["type": "function", "function": function]
+        }
+        guard sheets else { return told }
+        return told + [
+            tool(
+                Spreadsheet.new, "Make a new empty spreadsheet, saved in Documents. Then fill it with write_cells.",
+                ["title": ["type": "string", "description": "Its file name"]], ["title"])
+        ]
     }
 
     #if !os(macOS)
@@ -185,6 +219,18 @@ public enum HoloTools {
                 ],
                 "change": ["type": "boolean", "description": "true to change the drawing you made before"],
             ], ["subject"]),
+        tool(
+            "trace_area",
+            "Draw the exact outline of an area seen on a map, a satellite view or a picture (a lava field, a lake, a forest, a zone), corner by corner, "
+                + "with the polygon tool of the page or app. Choose that tool there first, except on Google Earth, where it is done for you. You only say where the area is: its edge is found for you.",
+            [
+                "element": ["type": "string", "description": "What the area is and looks like, e.g. the dark lava field"], "x": x, "y": y,
+                "more": [
+                    "type": "array", "items": ["type": "array", "items": ["type": "integer"]],
+                    "description": "Other points inside the same area, e.g. [[420, 530], [610, 480]], when parts of it differ in color",
+                ],
+                "visible_part": ["type": "boolean", "description": "true to trace only what is on the screen of an area that goes on past it"],
+            ], ["element", "x", "y"]),
         tool(
             "read_table",
             "Read the spreadsheet in front (Numbers, Excel): exact values and formulas, also those off the screen. Use it before answering about a sheet or changing it.",

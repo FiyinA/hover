@@ -37,7 +37,38 @@ public struct BackgroundTarget: Sendable, Equatable {
         guard drivable, !HiddenApps.hides(bundleID), let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
             bundleID == nil || app.bundleIdentifier == bundleID, !Self.screenLocked()
         else { return false }
-        return windowsFrame() != nil
+        return windowsFrame() != nil || scripted
+    }
+
+    /// It has tools of its own, which need no window.
+    var scripted: Bool { AppScript.apps[bundleID ?? ""] != nil }
+    /// Worked through these tools alone: its window is hidden, closed, minimized or on another desktop.
+    var windowless: Bool { scripted && windowsFrame() == nil }
+
+    /// Brings what was done to the front, once the user asks to see it.
+    @MainActor public func show() {
+        guard let url = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        Task { _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config) }
+    }
+
+    /// Opens an app behind the user's windows. One with tools of its own is left as it is, or starts hidden, so that nothing
+    /// appears on the user's screen; `showing` brings up its window, still behind theirs.
+    @MainActor static func open(_ url: URL, showing: Bool = false) async throws -> BackgroundTarget? {
+        let id = AppLauncher.identifier(url) ?? "", quiet = AppScript.apps[id] != nil && !showing
+        if quiet, let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first { return BackgroundTarget(app) }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.hides = quiet
+        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        if showing { app.unhide() }
+        guard let target = BackgroundTarget(app) else { return nil }
+        // A just-launched app may still be starting, or opening its first window.
+        for _ in 0..<30 where quiet ? !app.isFinishedLaunching : target.windowsFrame() == nil {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return target
     }
 
     /// Behind the lock screen, Accessibility finds an app but nothing in its windows: clicks and fields miss, while keys
@@ -70,6 +101,24 @@ public struct BackgroundTarget: Sendable, Equatable {
             union = union.map { $0.union(r) } ?? r
         }
         return union
+    }
+
+    /// Whether the user's input goes to this app: keys to the app in front, a click or a scroll to the window under the pointer.
+    @MainActor static func receives(_ event: NSEvent, _ target: BackgroundTarget) -> Bool {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        switch event.type {
+        case .keyDown, .flagsChanged: return front == target.pid
+        default: return (event.cgEvent.flatMap { owner(at: $0.location) } ?? front) == target.pid
+        }
+    }
+
+    /// Whose normal window is on top at a point (global, top-left origin).
+    static func owner(at p: CGPoint) -> pid_t? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.first { w in
+            guard (w[kCGWindowLayer as String] as? Int) == 0, let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+            return CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p)
+        }?[kCGWindowOwnerPID as String] as? Int32
     }
 
     /// The app's frontmost normal window (for events tagged with it).
@@ -119,7 +168,16 @@ public struct BackgroundTarget: Sendable, Equatable {
         try? await Task.sleep(nanoseconds: 40_000_000)
     }
 
-    static func type(_ text: String, lineBreak: LineBreak, to target: BackgroundTarget) async throws {
+    /// One letter, without a modifier: a new event takes those of the last one sent, and after cmd+f "Dalia" was cmd+d, cmd+a, cmd+l…
+    static func letter(_ scalar: UnicodeScalar, down: Bool) -> CGEvent? {
+        let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+        e?.flags = []
+        e?.type(String(scalar))
+        return e
+    }
+
+    /// `halted`: the user has just taken the app, so the rest is not typed among their own keys.
+    static func type(_ text: String, lineBreak: LineBreak, to target: BackgroundTarget, halted: () -> Bool) async throws {
         let window = target.windowNumber()
         for stroke in lineBreak.strokes(text) {
             guard case .text(let line) = stroke else {
@@ -128,11 +186,8 @@ public struct BackgroundTarget: Sendable, Equatable {
             }
             for scalar in line.unicodeScalars {
                 if Task.isCancelled { throw CancellationError() }
-                for down in [true, false] {
-                    let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-                    e?.type(String(scalar))
-                    post(e, to: target, window: window)
-                }
+                if halted() { throw InputError(InputDriver.interrupted) }
+                for down in [true, false] { post(letter(scalar, down: down), to: target, window: window) }
                 try? await Task.sleep(nanoseconds: 6_000_000)
             }
         }
@@ -154,6 +209,7 @@ public struct BackgroundTarget: Sendable, Equatable {
 
     static func wheel(at p: CGPoint, dy: Int32, dx: Int32, to target: BackgroundTarget) {
         let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)
+        e?.flags = []
         e?.location = p
         post(e, to: target, window: target.windowNumber())
     }
@@ -163,11 +219,60 @@ extension Executor {
     /// How a background click that reached no control starts its result.
     nonisolated static let noControl = "no control to press there"
 
+    /// `executeInBackground`, and the user's app stays in front: Safari comes forward when a field of it gets the focus, once the user has
+    /// clicked in it (measured on 28 Dec 2026: 5 times of 5, after about 10 ms).
+    func executeBehind(_ command: Command, frame: Frame, target: BackgroundTarget, witness: ClickWitness?) async throws -> String? {
+        let front = NSWorkspace.shared.frontmostApplication, start = ProcessInfo.processInfo.systemUptime
+        let result: Result<String?, Error>
+        do { result = .success(try await executeInBackground(command, frame: frame, target: target, witness: witness)) } catch { result = .failure(error) }
+        switch command {
+        case .click, .type, .typeReplacing, .typeAppending, .press: await giveBack(front, from: target, since: start)
+        default: break  // opening an app can be meant to show it
+        }
+        return try result.get()
+    }
+
+    /// `front`: the app in front before Hover acted, at `start`. The target stays in front when the user went to it: they clicked in it, or
+    /// hold cmd or ctrl (cmd+tab, ctrl+an arrow). Later than two seconds, it is not what Hover did either (a swipe to another desktop).
+    /// A capital letter, or a click in their own window, is no reason to leave them in Safari.
+    private func giveBack(_ front: NSRunningApplication?, from target: BackgroundTarget, since start: TimeInterval) async {
+        #if os(macOS)  // seen with Safari only
+            guard let front, front.processIdentifier != target.pid else { return }
+            func isTaken() -> Bool {
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return false }
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                guard elapsed < 2, CGEventSource.flagsState(.hidSystemState).isDisjoint(with: [.maskCommand, .maskControl]) else { return false }
+                // One second more: their app comes forward a moment after the click.
+                let clicked = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown) <= elapsed + 1
+                return !clicked || CGEvent(source: nil).flatMap { BackgroundTarget.owner(at: $0.location) } != target.pid
+            }
+            for _ in 0..<6 where !isTaken() { try? await Task.sleep(nanoseconds: 10_000_000) }
+            guard isTaken() else { return }
+            for _ in 0..<20 where isTaken() {
+                front.activate()
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+            log?.event("frontGivenBack", ["app": target.name])
+        #endif
+    }
+
+    /// A press that may have been taken counts as an action: the next image waits for what it does, and Holo is not told that it failed,
+    /// or it would press Send twice.
+    nonisolated static func pressed(_ result: AXTarget.Pressed, _ control: String) throws -> String {
+        switch result {
+        case .done: return "pressed \(control)"
+        case .unconfirmed:
+            return "pressed \(control), but the app did not confirm it: look at the new image for what it did, and press again only if nothing did"
+        case .refused: throw InputError("\(control) cannot be pressed in the background. Nothing was done.")
+        }
+    }
+
     /// Runs one desktop command in the background target. Never falls back to the real pointer or keyboard:
     /// what cannot be done there fails with a reason Holo can act on.
     func executeInBackground(_ command: Command, frame: Frame, target: BackgroundTarget, witness: ClickWitness?) async throws -> String? {
         try Task.checkCancellation()
-        guard target.available, background == target, !heldForVoice, !userInterrupted else { throw InputError("Background app unavailable.") }
+        guard !userInterrupted else { throw InputError(InputDriver.interrupted) }
+        guard target.available, background == target, !heldForVoice else { throw InputError("Background app unavailable.") }
         if let app = NSRunningApplication(processIdentifier: target.pid), HiddenWindows.hidesTop(of: app) {
             throw InputError("\(target.name) shows a private or sensitive page, hidden from you. Tell the user to do this part.")
         }
@@ -176,22 +281,25 @@ extension Executor {
         case .type, .typeReplacing, .typeAppending: break
         default: backgroundField = nil; backgroundList = nil
         }
+        if let note = try await searchInPage(command, target: target) { return note }
+        switch command {
+        case .press, .scroll, .scrollBy, .move, .moveBy, .type, .typeReplacing, .typeAppending: break
+        default: backgroundSearch = nil
+        }
         switch command {
         case .open(let name):
             guard let url = AppLauncher.resolve(name) else { throw InputError("No installed app matches \"\(name)\".") }
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = false
-            let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
-            guard let next = BackgroundTarget(app) else { throw InputError("\(name) did not start.") }
+            // Asked for the app it already works in, Hover shows its window.
+            let showing = AppLauncher.identifier(url) == target.bundleID
+            guard let next = try await BackgroundTarget.open(url, showing: showing) else { throw InputError("\(name) did not start.") }
             guard next.drivable else {
                 throw InputError("\(next.name) cannot be used in the background (it ignores input while it is not in front). Tell the user.")
             }
             try Task.checkCancellation()
             background = next
             AXTarget.warm(next.pid)
-            // A just-launched app may still be opening its first window.
-            for _ in 0..<30 where next.windowsFrame() == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
             focus = nil
+            if next.windowless { return "\(next.name) is ready, without a window: work with its own tools" }
             return "\(next.name) is open in the background; the next screenshot shows only its windows"
         case .url(let address):
             guard let url = Browser.backgroundURL(address) else { throw InputError("Background navigation requires a web address.") }
@@ -239,16 +347,19 @@ extension Executor {
             // Accessibility presses and focuses without keys: a click that holds some goes as mouse events.
             if let e = element, button == .left, count == 1, holding.isEmpty {
                 if e.isText {
-                    guard AXTarget.focus(e) else { throw InputError("Cannot focus the background field.") }
+                    // Asking again for the focus it has could bring the app forward.
+                    guard AXRead.attr(e.ref, kAXFocusedAttribute) as? Bool == true || AXTarget.focus(e) else {
+                        throw InputError("Cannot focus the background field.")
+                    }
                     backgroundField = e
                     return "focused \(e)"
                 }
                 if let pressable = AXTarget.pressable(from: e) {
                     if pressable.role == "AXPopUpButton", pressable.pid == target.pid { return try await readList(pressable, known: list, target: target) }
-                    guard pressable.pid == target.pid, !pressable.isSecure, AXTarget.press(pressable) else {
-                        throw InputError("Could not confirm the background press. Inspect the window before retrying.")
-                    }
-                    return "pressed \(pressable)"
+                    guard pressable.pid == target.pid, !pressable.isSecure else { throw InputError("This background control is unavailable.") }
+                    // Not on the main thread: the orb moves meanwhile.
+                    let result = await Task.detached(priority: .userInitiated) { AXTarget.press(pressable, wait: 0.9) }.value
+                    return try Self.pressed(result, "\(pressable)")
                 }
             }
             // Words in a web page that react to a click without being a control for Accessibility (a menu the page draws).
@@ -340,7 +451,7 @@ extension Executor {
         guard let field, field.isText else {
             // No field reported (a canvas, a custom editor): keys to the app.
             try keepsFocus()
-            try await ProcessInput.type(text, lineBreak: .kind(app: target.bundleID), to: target)
+            try await ProcessInput.type(text, lineBreak: .kind(app: target.bundleID), to: target, halted: { input.halted })
             return "typed into \(target.name)"
         }
         func value() -> String {
@@ -386,7 +497,7 @@ extension Executor {
             var range = CFRange(location: value().utf16.count, length: 0)
             if let r = AXValueCreate(.cfRange, &range) { AXUIElementSetAttributeValue(field.ref, kAXSelectedTextRangeAttribute as CFString, r) }
         }
-        try await ProcessInput.type(text, lineBreak: .kind(of: field.ref, app: target.bundleID), to: target)
+        try await ProcessInput.type(text, lineBreak: .kind(of: field.ref, app: target.bundleID), to: target, halted: { input.halted })
         try? await Task.sleep(nanoseconds: 60_000_000)
         if value() == before, !text.isEmpty { throw InputError("The field did not take the text in the background (it still holds “\(before.prefix(60))”).") }
         return report(field, value(), replaced: replace && !before.isEmpty ? before : nil)

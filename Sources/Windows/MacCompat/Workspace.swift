@@ -139,6 +139,9 @@ public final class NSRunningApplication: Equatable, @unchecked Sendable {
     public var bundleURL: URL? { executableURL }
     public var isTerminated: Bool { RunningPrograms.started(processIdentifier) != started }
     public var isActive: Bool { NSWorkspace.frontPID() == processIdentifier }
+    public var isFinishedLaunching: Bool { !isTerminated }
+    /// Nothing hides a program on Windows.
+    @discardableResult public func unhide() -> Bool { !isTerminated }
     /// Every window minimized or none at all.
     public var isHidden: Bool { windows.isEmpty }
     private var windows: [HWND] { DesktopWindow.onScreen().filter { DesktopWindow.owner($0) == processIdentifier && DesktopWindow.layer($0) == 0 } }
@@ -177,6 +180,8 @@ public final class NSWorkspace: @unchecked Sendable {
 
     public final class OpenConfiguration: @unchecked Sendable {
         public var activates = true
+        /// For the shared code: Windows starts no program hidden.
+        public var hides = false
         public var arguments: [String] = []
         public init() {}
     }
