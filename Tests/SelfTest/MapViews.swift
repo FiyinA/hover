@@ -34,6 +34,15 @@ import Foundation
     }
     check(notes("Mets un repère sur chaque musée dans Google Earth").contains("Local KML file"), "how to make a map with pins")
     check(!notes("Show me Rome on Google Earth").contains("KML"), "only when pins are asked for")
+    for request in ["Trace the lava field on Google Earth and name it", "Draw a polygon around the lake on Google Earth"] {
+        check(notes(request).contains("trace_area once"), "how to draw a shape: \(request)")
+    }
+    check(!notes("Show me Rome on Google Earth").contains("trace_area"), "only when a shape is asked for")
+    check(
+        notes("Show the historical imagery of 2020 on Google Earth").contains("line of years")
+            && !notes("Show me Rome on Google Earth").contains("line of years"),
+        "how to look at the past")
+    check(notes("On Google Earth, present the map full screen").contains("play icon"), "how to present a map")
     let tools = HoloTools.schemas(for: "Get closer" + MapView.words("Google Earth")).compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
     check(tools.contains("zoom"), "Google Earth in front brings the zoom")
 }

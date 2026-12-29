@@ -163,7 +163,7 @@ import Foundation
     check(
         HoloTools.translate(name: "click", args: ["element": "Note", "x": 1, "y": 2, "hold": "shift"]).caption == "Click · Note (shift)",
         "held key in the caption")
-    check(HoloTools.schemas.count == 34, "34 tools declared")
+    check(HoloTools.schemas.count == 35, "35 tools declared")
     // The order of a tool's arguments decides which ones the model can give (see ToolJSON).
     func sent(_ tool: [String: Any]) -> [String] {
         let json = String(decoding: try! ToolJSON.encode([tool]), as: UTF8.self)
