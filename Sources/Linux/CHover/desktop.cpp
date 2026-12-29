@@ -6,6 +6,7 @@
 #include <X11/extensions/Xrandr.h>
 #include <X11/extensions/shape.h>
 #include <gio/gio.h>
+#include <malloc.h>
 #include <signal.h>
 #include <unistd.h>
 
@@ -23,6 +24,8 @@ static Link *open_link() {
   static std::once_flag once;
   std::call_once(once, [] {
     XInitThreads();
+    // Blocks as large as a screenshot go back to the system once used. Left to itself, glibc soon keeps them, for each thread.
+    mallopt(M_MMAP_THRESHOLD, 1 << 20);
     // A window may go away between two questions: that is an answer like another.
     XSetErrorHandler([](Display *, XErrorEvent *) { return 0; });
   });

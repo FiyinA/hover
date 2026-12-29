@@ -51,7 +51,8 @@ struct Reader {
     OrtSessionOptions *o = nullptr;
     OrtSession *s = nullptr;
     if (access(file.c_str(), R_OK) || !ok(api->CreateSessionOptions(&o))) return nullptr;
-    bool set = ok(api->SetIntraOpNumThreads(o, threads)) && ok(api->SetSessionGraphOptimizationLevel(o, ORT_ENABLE_ALL)) &&
+    // With an arena, the half gigabyte that a whole screen takes for a moment would never be given back. It is no slower without.
+    bool set = ok(api->DisableCpuMemArena(o)) && ok(api->SetIntraOpNumThreads(o, threads)) && ok(api->SetSessionGraphOptimizationLevel(o, ORT_ENABLE_ALL)) &&
                ok(api->AddSessionConfigEntry(o, "session.intra_op.allow_spinning", "0"));
     if (set && !ok(api->CreateSession(env, file.c_str(), o, &s))) s = nullptr;
     api->ReleaseSessionOptions(o);
