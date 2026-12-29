@@ -1,12 +1,17 @@
 # Hover on Linux
 
 Hover runs on Linux in an **X11 session**, on Intel, AMD and ARM computers. The package is for Ubuntu 24.04 and Debian 13, or later:
+[Hover-x64.deb](https://github.com/hcompai/hover/releases/latest/download/Hover-x64.deb) for Intel and AMD,
+[Hover-arm64.deb](https://github.com/hcompai/hover/releases/latest/download/Hover-arm64.deb) for ARM. In the folder it was downloaded to:
 
 ```sh
-sudo apt install ./hover_VERSION_amd64.deb   # or _arm64.deb
+sudo apt install ./Hover-x64.deb   # or ./Hover-arm64.deb
 ```
 
 Then open Hover from the applications, or run `hover`.
+
+Hover does not update itself on Linux, and does not say when there is a new version: download the next package and install it in the same way.
+Your settings and keys stay. To remove Hover, choose **Uninstall Hover** in its menu to delete what it keeps, then run `sudo apt remove hover`.
 
 ## Wayland
 
@@ -25,7 +30,7 @@ Xfce, Cinnamon or MATE with X11.
 | Voice on the computer | Parakeet, on the processor (660 MB, downloaded when asked) |
 | Keys | In the keyring of the desktop (GNOME Keyring or KWallet) |
 | Tools Hover makes | Run in a process of their own, without files or network |
-| Updates | By hand: install the new version over the old one |
+| Updates | By hand: install the new package over the old one |
 
 ## Without its windows: `hover-run`
 

@@ -1,6 +1,6 @@
 # Developing Hover
 
-[Hover](../README.md) · [Windows](windows.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
+[Hover](../README.md) · [Windows](windows.md) · [Linux](linux.md) · [Regression tests](#regression-tests) · [Benchmarks](#benchmark) · [Models](models.md)
 
 ## Build from source
 
@@ -70,14 +70,16 @@ The packaging script checks for bundled `.env` files and likely API keys before 
 
 Every build uses the hardened runtime with the entitlements in `Resources/Hover.entitlements`.
 To release, raise the version in `scripts/build.sh`, merge it, then run the **Release** workflow on `main` with
-the new tag. It signs and notarizes `Hover.dmg` and drafts a release: write its notes and publish it.
+the new tag. It signs and notarizes `Hover.dmg`, makes `Hover-x64.deb` and `Hover-arm64.deb` for Linux and
+`Hover-Setup-x64.exe` and `Hover-Setup-arm64.exe` for Windows, and drafts a release with them: write its notes and publish it.
+The README links to these files in the latest release: keep their names.
 Publishing it is what sends the update: every Hover from 0.1.7 on reads `appcast.xml` in the latest release, then installs its
 `Hover.dmg` ([Sparkle](https://sparkle-project.org)). Keep both files in the release. A tag with a dash, such as `v0.1.8-preview`, makes a
 pre-release: nobody is updated to it.
-Without a tag, the workflow only keeps the notarized `Hover.dmg` and its `appcast.xml` in its artifacts.
+Without a tag, the workflow only keeps `Hover.dmg`, `appcast.xml`, the Linux packages and the Windows installers in its artifacts.
 
 ```bash
-gh workflow run release.yml --ref main -f tag=v0.1.7
+gh workflow run release.yml --ref main -f tag=v0.1.11
 ```
 
 The certificate and the notary key are secrets of the `release` environment, which only `main` can use:

@@ -1,11 +1,11 @@
-# Build, sign with H's Developer ID and notarize Hover.dmg, started by hand from main (docs/development.md).
+# Build, sign with H's Developer ID and notarize Hover.dmg, and make the packages for Linux and the installers for Windows, started by hand from main (docs/development.md).
 # The signing secrets belong to the `release` environment, which only main can use.
 name: Release
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag of the draft release, such as v0.1.7 (empty = only build and notarize)
+        description: Tag of the draft release, such as v0.1.11 (empty = only build and notarize)
         type: string
 permissions:
   contents: read
@@ -69,9 +69,66 @@ jobs:
             dist/appcast.xml
           if-no-files-found: error
           retention-days: 14
+  deb:
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the package
+        run: |
+          docker build -t hover-linux scripts/linux
+          docker run --rm -v "$PWD":/src -v hover-build:/build -e HOVER_BUILD=/build hover-linux /src/scripts/linux/package.sh
+          # The same name in every release: the README links to it.
+          mkdir -p dist
+          cp build/linux/hover_*.deb "dist/Hover-${{ matrix.arch }}.deb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Hover-${{ matrix.arch }}.deb
+          path: dist/Hover-${{ matrix.arch }}.deb
+          if-no-files-found: error
+          retention-days: 14
+  # Not signed yet, as in windows.yml.
+  windows:
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      SWIFT: 6.4.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with:
+          swift-version: swift-${{ env.SWIFT }}-release
+          swift-build: ${{ env.SWIFT }}-RELEASE
+      - name: Build Hover
+        run: scripts/windows/build.ps1 -Arch ${{ matrix.arch }}
+      - name: Make the installer
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version 6.7.1 -y --no-progress }
+          scripts/windows/installer.ps1 -Arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Hover-Setup-${{ matrix.arch }}.exe
+          path: build/windows/Hover-Setup-${{ matrix.arch }}.exe
+          if-no-files-found: error
+          retention-days: 14
   draft:
     if: inputs.tag != ''
-    needs: dmg
+    needs: [dmg, deb, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -79,7 +136,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Hover.dmg
+          pattern: Hover*
+          merge-multiple: true
       - name: Draft the release, for someone to write its notes and publish it
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,4 +147,4 @@ jobs:
           VERSION=${TAG#v}
           PRERELEASE=()
           case "$VERSION" in *-*) PRERELEASE=(--prerelease) ;; esac
-          gh release create "$TAG" Hover.dmg appcast.xml --draft "${PRERELEASE[@]}" --target "$GITHUB_SHA" --title "Hover ${VERSION/-/ }"
+          gh release create "$TAG" Hover.dmg appcast.xml Hover-x64.deb Hover-arm64.deb Hover-Setup-x64.exe Hover-Setup-arm64.exe --draft "${PRERELEASE[@]}" --target "$GITHUB_SHA" --title "Hover ${VERSION/-/ }"
