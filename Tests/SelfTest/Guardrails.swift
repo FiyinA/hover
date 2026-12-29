@@ -12,6 +12,7 @@ import Foundation
     await guardrailQuestions()
     await guardrailDecisions()
     await guardrailPaths()
+    await guardrailBehind()
     await guardrailPlaces()
 }
 
@@ -434,6 +435,93 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     let sent = await g.weigh(await g.read("hotkey", lines: ["press return"], frame: frame), judging)
     check(
         sent == .agreed && questions.first?.text == "Send “hi” to Paul?" && judged.count == 1, "code knows that a chat sends, Holo only names it: \(questions)")
+}
+
+/// A write into the window of another app is checked there, not in the app in front when Holo chose it.
+@MainActor private func guardrailBehind() async {
+    // On no display: what is really on this Mac's screen plays no part.
+    let screen = Frame(
+        jpeg: Data([1]), pixelSize: CGSize(width: 1000, height: 1000), bounds: CGRect(x: -90000, y: -90000, width: 1000, height: 1000), displayID: 0)
+    struct Window { var title = "", bundle = "", secure = false }
+    let browser = Window(title: "Google Chrome Fagradalsfjall - Wikipedia", bundle: "com.google.Chrome")
+    let sheet = Window(title: "LibreOffice Trip.ods", bundle: "org.libreoffice.script")
+    let terminal = Window(title: "Terminal zsh", bundle: "com.apple.Terminal")
+    let slack = Window(title: "Slack Camille", bundle: "com.tinyspeck.slackmacgap")
+    let mail = Window(title: "Mail New Message", bundle: "com.apple.mail"), calendar = Window(title: "Google Calendar", bundle: "com.google.Chrome")
+    let password = Window(title: "Notes", bundle: "com.apple.Notes", secure: true)
+    let app: pid_t = 100, other: pid_t = 200
+
+    /// `aimed` is behind `front`, or in front itself. What was sent, what the user was asked, and what Holo was told.
+    func write(
+        _ arguments: String, at aimed: Window, behind front: Window?, comes: Bool = true, request: String = "do it", yes: Bool = false,
+        during: @escaping (Agent) -> Void = { _ in }
+    ) async -> (sent: [String], asked: [UserAsk.Question], told: String, ran: Bool) {
+        let agent = Agent()
+        _ = agent.connect("offline")
+        agent.withoutPointer = { _ in nil }
+        agent.settings.judgeRisky = false
+        agent.settings.clickGuard = false
+        agent.settings.voiceReplies = false
+        agent.settings.taskEvidence = false  // it asks which app is in front
+        agent.pictures = { screen }
+        agent.inBrowser = { false }
+        var isFront = front == nil, sent: [String] = [], asked: [UserAsk.Question] = []
+        agent.windowInFront = { isFront ? aimed.title : front?.title ?? "" }
+        agent.bundleInFront = { isFront ? aimed.bundle : front?.bundle }
+        agent.appAt = { _ in (other, isFront ? other : app) }
+        agent.control = { [secure = aimed.secure] point, _, _, _, _ in
+            guard secure else { return NativeClick(resolution: nil, witness: nil, correction: nil, blocked: false) }
+            let field = ControlIdentity(pid: 200, role: "AXTextField", label: "", frame: CGRect(origin: point, size: .zero), subrole: "AXSecureTextField")
+            return NativeClick(
+                resolution: nil, witness: ClickWitness(ref: AXUIElementCreateSystemWide(), identity: field, point: point), correction: nil, blocked: false)
+        }
+        agent.asks.standIn = {
+            asked.append($0); return yes
+        }
+        agent.executor.standIn = { [unowned agent] in
+            sent.append($0)
+            guard $0.hasPrefix("click ") else { return }
+            if comes { isFront = true }
+            during(agent)
+        }
+        let (told, ran) = await agent.attempt(
+            .init(id: "1", name: "write", arguments: arguments), request: request, frame: screen, front: front == nil ? other : app)
+        return (sent, asked, told ?? "", ran)
+    }
+
+    let cell = #"{"element": "Cell B2", "x": 872, "y": 305, "text": "19 March 2021"}"#
+    let filled = await write(cell, at: sheet, behind: browser)
+    check(
+        filled.ran && filled.asked.isEmpty && filled.sent == ["click 872,305", "click 872,305", "type 19 March 2021"],
+        "a cell in a window behind is filled in one call: \(filled)")
+    let front = await write(cell, at: sheet, behind: nil)
+    check(front.ran && front.sent == ["click 872,305", "type 19 March 2021"], "one click when it is in front: \(front)")
+    let still = await write(cell, at: sheet, behind: browser, comes: false)
+    check(still.ran && still.sent.last == "type 19 March 2021", "nothing came to the front: as before: \(still)")
+
+    // Asked about or refused as in front, before a letter is typed.
+    let draft = "Write to Karim that the laptop works, but don't send it."
+    for (name, arguments, window, request) in [
+        ("a terminal", #"{"element": "Prompt", "x": 500, "y": 500, "text": "rm -rf photos", "submit": true}"#, terminal, "do it"),
+        ("a chat", #"{"element": "Text field", "x": 500, "y": 900, "text": "hi", "submit": true}"#, slack, "do it"),
+        ("a mail draft", #"{"element": "Message Karim", "x": 500, "y": 500, "text": "It works", "submit": true}"#, mail, draft),
+        ("a password", #"{"element": "Password", "x": 500, "y": 500, "text": "hunter2"}"#, password, "do it"),
+    ] {
+        for behind in [browser, sheet, calendar] {
+            let there = await write(arguments, at: window, behind: nil, request: request)
+            let here = await write(arguments, at: window, behind: behind, request: request)
+            check(
+                !there.ran && !here.ran && here.told == there.told && here.asked.map(\.text) == there.asked.map(\.text)
+                    && !here.sent.contains { !$0.hasPrefix("click ") },
+                "\(name) behind \(behind.title): \(here), in front: \(there)")
+        }
+    }
+    let agreed = await write(
+        #"{"element": "Prompt", "x": 500, "y": 500, "text": "ls", "submit": true}"#, at: terminal, behind: browser, yes: true)
+    check(agreed.ran && agreed.asked.count == 1 && agreed.sent.last == "press return", "one question, then it goes: \(agreed)")
+
+    let spoken = await write(cell, at: sheet, behind: browser) { $0.says("not that one") }
+    check(!spoken.ran && spoken.sent == ["click 872,305"] && spoken.told.contains("✗ Not typed"), "the user spoke after the click: \(spoken)")
 }
 
 /// The same through a whole call of Holo's, by every tool that can act.

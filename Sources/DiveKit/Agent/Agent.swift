@@ -1817,6 +1817,8 @@ import ImageIO
         var unseen = false
         /// The boxes beside a click on one, as they were before it.
         var toggles: Toggles?
+        /// This write is done in two parts (`writesBehind`).
+        var inParts = false
     }
 
     /// What a step's tool calls are checked against: the screenshot Holo saw, and how the step was asked.
@@ -2618,8 +2620,10 @@ import ImageIO
         let window = windowInFront()
         return await guardrail.read(
             tool, lines: lines, args: args, witness: witness, frame: frame, pid: executor.background?.pid, mail: SendRule.isMail(window),
-            app: executor.background.map { $0.bundleID } ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier, window: window)
+            app: executor.background.map { $0.bundleID } ?? bundleInFront(), window: window)
     }
+    /// A self-test sets it.
+    var bundleInFront: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
 
     private func scene(_ request: String, frame: Frame, gen: Int, client: HoloClient?, step: Int) -> ActionGuard.Scene {
         let words = request.components(separatedBy: "\n(Before this").first ?? request
@@ -3847,18 +3851,76 @@ import ImageIO
         return .next
     }
 
+    /// The app that has a window at a point, and the one in front. Nil for what never comes to the front: the Dock, a file panel, Hover's
+    /// own windows. A self-test sets it.
+    lazy var appAt: @MainActor (CGPoint) -> (pid: pid_t, front: pid_t?)? = { [unowned self] point in
+        guard let pid = AXTarget.appBelow(point), NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular else { return nil }
+        return (pid, observationPID)
+    }
+
+    /// A write into the window of another app. The checks of an action look at the app and the window in front: its click goes first, alone,
+    /// and brings that window there. Then the whole call is checked on a new look, as if Holo had just made it. Nil: its app is in front.
+    private func writesBehind(
+        _ call: HoloClient.ToolCall, _ translated: HoloTools.Step, checkCondition: Bool,
+        _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn
+    ) async -> CallResult? {
+        guard call.name == "write", executor.background == nil, !turn.touched, !turn.inParts, translated.lines.count > 1,
+            let point = translated.lines.first.flatMap({ Self.clickPoint($0, frame: c.frame) }), let front = c.frontAtLook,
+            let there = appAt(point), there.front == front, there.pid != front
+        else { return nil }
+        turn.inParts = true
+        let before = turn, pointers = run.pointers
+        var click = translated
+        click.lines = [translated.lines[0]]
+        let clicked = await act(call, click, pointer: nil, checkCondition: checkCondition, c, &run, &turn)
+        guard case .next = clicked, turn.touched, !turn.failed else { return clicked }
+        // The app comes to the front a moment later, and a second click sooner than that would make a double one.
+        let started = ProcessInfo.processInfo.systemUptime
+        var now = appAt(point), waited = 0.0
+        while !Task.isCancelled, waited < 0.5 || waited < 1 && now?.pid != now?.front {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            now = appAt(point)
+            waited = ProcessInfo.processInfo.systemUptime - started
+        }
+        guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+        log?.event("writeBehind", metrics: .init(step: run.step, ms: Int(waited * 1000)))
+        let report = turn.outputs.last ?? ""
+        run.pointers = pointers
+        turn = before
+        turn.ran = true
+        defer { turn.touched = true; turn.needsFreshFrame = true }
+        // When nothing came to the front, the app in front is still the one that Holo saw there: checked and typed in as before.
+        guard undisturbed, let now, now.pid == there.pid, now.front == there.pid || now.front == front,
+            let frame = await capture(run.gen), frame.displayID == c.frame.displayID
+        else {
+            turn.outputs.append(report + "\n✗ Not typed: the screen changed after the click. Look at the new one, then write again.")
+            turn.failed = true
+            return .next
+        }
+        guard !Task.isCancelled, isCurrent(run.gen) else { return .end(.aborted) }
+        let context = StepContext(client: c.client, frame: frame, frontAtLook: now.front, text: screenText(frame.jpeg))
+        if let check = await humanCheck(context, call, &run) {
+            turn.outputs.append(HumanCheck.refusal)
+            turn.failed = true
+            turn.humanCheck = check
+            return .next
+        }
+        return await dispatch(call, context, &run, &turn)
+    }
+
     /// A tool call that acts on the screen: its lines adjusted, its target checked, then run.
     private func act(
         _ call: HoloClient.ToolCall, _ translated: HoloTools.Step, pointer: PointerAction?, checkCondition: Bool,
         _ c: StepContext, _ run: inout TaskRun, _ turn: inout StepTurn
     ) async -> CallResult {
+        if let result = await writesBehind(call, translated, checkCondition: checkCondition, c, &run, &turn) { return result }
         let frame = c.frame, gen = run.gen, step = run.step, request = run.request
         restartable = false; turn.ran = true
         if let caption = translated.caption { emit(gen, .caption(caption)) }
         var lines = translated.lines
         // Writing into the text being edited right there (after a double-click and cmd+a): the write's own
         // click would move the caret and drop the selection, so the new text was added, not swapped in.
-        if executor.background == nil, call.name == "write", lines.first?.hasPrefix("click ") == true,
+        if executor.background == nil, call.name == "write", lines.count > 1, lines.first?.hasPrefix("click ") == true,
             let wx = (call.args["x"] as? Double) ?? (call.args["x"] as? Int).map(Double.init),
             let wy = (call.args["y"] as? Double) ?? (call.args["y"] as? Int).map(Double.init),
             FieldText.editing(at: frame.point(wx, wy))
@@ -3989,6 +4051,11 @@ import ImageIO
         return await execute(call, translated, click, pointer: pointer, checkCondition: checkCondition, c, &run, &turn)
     }
 
+    /// What macOS says of a click's target. A self-test sets it.
+    var control: @Sendable (CGPoint, String, Frame, pid_t?, Bool) -> NativeClick = {
+        NativeClick.prepare(at: $0, label: $1, frame: $2, pid: $3, correct: $4)
+    }
+
     /// Before a click: the native control under the point (bound, corrected or refused), the screen still as Holo
     /// saw it at the target, and the judge for a risky one while the pointer travels. Nil: the click can go.
     private func checkClick(
@@ -4018,9 +4085,7 @@ import ImageIO
             let label = call.args["element"] as? String ?? ""
             let pid = executor.background?.pid
             let correct = settings.accessibility && click.target != nil
-            let native = await Task.detached(priority: .userInitiated) { [frame] in
-                NativeClick.prepare(at: xy, label: label, frame: frame, pid: pid, correct: correct)
-            }.value
+            let native = await Task.detached(priority: .userInitiated) { [frame, control] in control(xy, label, frame, pid, correct) }.value
             guard !Task.isCancelled, isCurrent(gen) else { return .end(.aborted) }
             click.witness = native.witness
             click.resolution = native.resolution
@@ -4203,7 +4268,7 @@ import ImageIO
     /// what the user agreed to.
     func attempt(
         _ call: HoloClient.ToolCall, request: String, reading: RequestReading = .unread, frame: Frame, log: TaskLog? = nil,
-        reportRefused: Bool = false, sameRequest: Bool = false
+        reportRefused: Bool = false, sameRequest: Bool = false, front: pid_t? = nil
     ) async -> (told: String?, ran: Bool) {
         self.log = log
         var turn = StepTurn()
@@ -4218,7 +4283,7 @@ import ImageIO
         run.looksOnly = LookOnly.asks(request)
         if !sameRequest { guardrail.begin() }
         let context = StepContext(
-            client: connect("self-test"), frame: frame, frontAtLook: nil, text: screenText(frame.jpeg))
+            client: connect("self-test"), frame: frame, frontAtLook: front, text: screenText(frame.jpeg))
         if await ownTool(call, frame: frame, &run, &turn) == nil {
             _ = await act(call, HoloTools.translate(name: call.name, args: call.args), pointer: nil, checkCondition: false, context, &run, &turn)
         }
