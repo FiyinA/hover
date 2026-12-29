@@ -222,7 +222,7 @@ public enum HoloTools {
         tool(
             "trace_area",
             "Draw the exact outline of an area seen on a map, a satellite view or a picture (a lava field, a lake, a forest, a zone), corner by corner, "
-                + "with the polygon tool of the page or app. Choose that tool there first. You only say where the area is: its edge is found for you.",
+                + "with the polygon tool of the page or app. Choose that tool there first, except on Google Earth, where it is done for you. You only say where the area is: its edge is found for you.",
             [
                 "element": ["type": "string", "description": "What the area is and looks like, e.g. the dark lava field"], "x": x, "y": y,
                 "more": [

@@ -5853,10 +5853,20 @@ import ImageIO
         }
         let found: Outline.Found?, before: Data
         do {
+            try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
+            guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
+            // Its shortcut keeps the tool on when it is already. Its panel opens late: Holo pressed another icon of the toolbar meanwhile.
+            if MapView.site(BrowserTabs.page(in: app.processIdentifier)) == .earth {
+                let closed = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false)
+                try await executor.input.press(["cmd", "shift", "l"])
+                for _ in 0..<12 {
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    let now = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 1000, pointer: false)
+                    if FrameDiff.effect(closed, now, focus: nil) != .unchanged { break }
+                }
+            }
             // A drawing tool writes a label beside the pointer: over the area, the outline would go around it.
             if let away = Outline.farthest(from: inside, in: room) {
-                try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
-                guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
                 await executor.input.move(to: away)
             }
             // The label follows the pointer late when the page is slow, and crosses the area on its way: the picture is taken once nothing moves.

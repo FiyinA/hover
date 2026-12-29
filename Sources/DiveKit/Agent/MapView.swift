@@ -73,9 +73,8 @@ enum MapView {
         """
     private static let shapes = """
         To draw a shape on Google Earth: look straight down (0t), with the whole area clear of the right third of the page, where a panel opens \
-        while you draw. Press cmd+shift+l, then wait 4 seconds and press no icon of the toolbar: \
-        a panel named Path or polygon opens at the top right. The tool is then on: thin dashed white lines on the map are borders, not your drawing. \
-        Then call trace_area once on the area: it finds the edge, clicks every corner and closes the shape. \
+        while you draw. Then call trace_area once on the area, and press nothing before: it turns the drawing tool on, finds the edge, \
+        clicks every corner and closes the shape. Thin dashed white lines on the map are borders, not your drawing. \
         The panel then gives its area in km². Press Save to project (the first time, choose Local KML file). \
         The name is then selected in the panel: write the name and submit. Its colors are under Edit: Fill (color, then opacity: 50% shows well) and Outline; \
         then press Done. The map is only in this tab until you press Save as at the top: keep .kml at the end of the file's name. \
