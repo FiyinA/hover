@@ -228,6 +228,7 @@ public enum InkEvent: Sendable {
                             command, intent: edit, click: pageClick, log: { [log] in log?.event("pageFocus", $0.merging(["step": step]) { a, _ in a }) })
                     {
                         try await apply(page, batch: &batch)
+                        if page.document { holds = { page.isCurrent() } }
                         batch.fieldStatus = .unavailable
                         note = PageEdit.typed
                     } else if let edit, let date = try await DateField.prepare(command, intent: edit) {
@@ -330,7 +331,7 @@ public enum InkEvent: Sendable {
         if page.append { try await input.press(["cmd", "down"]) }
         if page.replace { try await input.press(["cmd", "a"]) }
         // By the page's title: the element that takes the keys says nothing about the text.
-        let lineBreak = LineBreak.kind(of: nil, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        let lineBreak = page.document ? .full : LineBreak.kind(of: nil, app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         try await input.type(page.text, lineBreak: lineBreak, checking: validate)
     }
 

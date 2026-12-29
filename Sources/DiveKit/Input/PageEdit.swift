@@ -36,6 +36,8 @@ import Carbon.HIToolbox
     let append: Bool
     /// Select everything first: only when no focus can be read (`focusUnreadable`), where Holo sees the field on the screenshot.
     var replace = false
+    /// A paragraph or a sheet of an office document: Return there starts a line or goes to the next cell, and sends nothing.
+    var document = false
 
     /// No accessibility tree (`hover-run` with `HOVER_AX` off): Holo still sees the screenshot, but which element has the keys can't be
     /// read, so the keys go where Holo clicked, as in a game.
@@ -122,6 +124,9 @@ import Carbon.HIToolbox
             if text.contains(where: \.isNewline) { throw InputError(lineBreak) }
             return Self(pid: pid, window: nil, text: text, append: mode == .append, replace: mode == .replace)
         }
+        #if os(Linux)
+            if let edit = try document(typing: text, mode: mode, pid: pid, point: intent.point, log: log) { return edit }
+        #endif
         let shell = Browser.frontmostIsBrowser ? nil : WebShell.of(app)
         guard shell != nil || Browser.frontmostIsBrowser else { return nil }
         FieldText.exposeWebContent()
@@ -167,6 +172,36 @@ import Carbon.HIToolbox
             return Self(pid: pid, window: window, text: text, append: mode == .append)
         }
     }
+
+    #if os(Linux)
+        /// What an office document does with a text. `sheet`: a cell is selected, and typing replaces what it holds. `held`: the text of the
+        /// paragraph that has the keys. Selecting everything first would take the whole document.
+        nonisolated static func decide(sheet: Bool, held: String, mode: WriteEvidence.Mode) -> Decision {
+            if sheet { return mode == .append ? .refuse(cellHolds) : .type }
+            return mode == .replace && !held.isEmpty ? .refuse(replaceUnseen) : .type
+        }
+        nonisolated static let cellHolds =
+            "Nothing typed: typing replaces what the cell holds. Press f2 to edit it, then write without append and without x and y."
+
+        /// LibreOffice gives the keys to a paragraph of the document, or to the sheet for its cells: neither is a field.
+        private static func document(
+            typing text: String, mode: WriteEvidence.Mode, pid: pid_t, point: CGPoint?, log: ([String: Any]) -> Void
+        ) throws -> Self? {
+            guard !Browser.frontmostIsBrowser, WebShell.of(NSWorkspace.shared.frontmostApplication) == nil else { return nil }
+            let root = AXUIElementCreateApplication(pid)
+            guard let focused = AXRead.node(root, kAXFocusedUIElementAttribute) else { return nil }
+            let role = AXRead.string(focused, kAXRoleAttribute), sheet = AXRead.string(focused, kAXSubroleAttribute) == "AXEditableTable"
+            var settable = DarwinBoolean(false)
+            if ["AXGroup", "AXHeading"].contains(role) { AXUIElementIsAttributeSettable(focused, kAXValueAttribute, &settable) }
+            guard sheet || settable.boolValue, let window = AXRead.node(root, kAXFocusedWindowAttribute) else { return nil }
+            // A paragraph is only as high as its lines: a click under the last one goes there too.
+            if let point, let area = AXRead.rect(sheet ? focused : window), !area.contains(point) { throw InputError(WriteEvidence.conflict) }
+            let decision = decide(sheet: sheet, held: AXRead.string(focused, kAXValueAttribute), mode: mode)
+            log(["focus": sheet ? "sheet" : "paragraph", "role": role, "blind": decision == .type])
+            if case .refuse(let why) = decision { throw InputError(why) }
+            return Self(pid: pid, window: window, text: text, append: mode == .append, document: true)
+        }
+    #endif
 
     /// Before each few characters: the same window of the same app, and no field that must not get them.
     func isCurrent() -> Bool {

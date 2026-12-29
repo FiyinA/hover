@@ -669,6 +669,8 @@ HVStatus hv_ax_info(HVElement *e, HVInfo *out) {
   if (aria.empty() && role == ATSPI_ROLE_DOCUMENT_WEB) aria = "document";
   if (aria.empty() && role == ATSPI_ROLE_HEADING) aria = "heading";
   if (aria.empty() && role == role_switch) aria = "switch";
+  // A sheet has the keys for its cells.
+  if (aria.empty() && out->type == 50028 && edit && has(s, ATSPI_STATE_MANAGES_DESCENDANTS)) aria = "grid";
   auto help = said(a[5]);
   if (help.empty()) help = more["placeholder-text"];
   if (help.empty()) help = more["placeholder"];
