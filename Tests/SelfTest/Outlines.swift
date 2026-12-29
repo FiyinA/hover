@@ -76,6 +76,13 @@ import Foundation
     let begun = Outline.closing(crowded)
     check(begun == [crowded[2], crowded[3], crowded[0], crowded[1]], "the outline begins at the corner with the most room: \(begun)")
 
+    // A part of an area follows its edge on one side and cuts through it on the other; what is beside it is no part of it.
+    let field = [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.2), CGPoint(x: 0.8, y: 0.8), CGPoint(x: 0.2, y: 0.8)]
+    let half = [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.5, y: 0.2), CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.5, y: 0.8), CGPoint(x: 0.2, y: 0.8)]
+    check(Outline.holds(field, half), "the half of a field is a part of it")
+    check(!Outline.holds(half, field), "a field is no part of its half")
+    check(!Outline.holds(field, half.map { CGPoint(x: $0.x + 0.5, y: $0.y) }), "a neighbor is no part of a field")
+
     // The page writes a label beside the pointer: it is moved out of the way before the edge is read.
     let room = CGRect(x: 10, y: 20, width: 100, height: 50)
     let away = Outline.farthest(from: [CGPoint(x: 100, y: 60), CGPoint(x: 60, y: 30)], in: room)

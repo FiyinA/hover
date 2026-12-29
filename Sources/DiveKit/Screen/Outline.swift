@@ -140,7 +140,25 @@ enum Outline {
         var kept: [Found] = []
         for area in whole where !kept.contains(where: { same($0, area) }) && area.sharpness > whole[0].sharpness * 0.7 { kept.append(area) }
         if kept.isEmpty, let pointed = found[0].first { return [pointed] }
-        return Array(kept.prefix(3))
+        // Inside a larger area with a sharper edge, it is only a part of it, like the darkest side of a field: Holo took one for the whole.
+        let parts = kept.map { part in kept.contains { $0.share > part.share && $0.sharpness >= part.sharpness && holds($0.corners, part.corners) } }
+        return Array(zip(kept, parts).filter { !$0.1 }.map(\.0).prefix(3))
+    }
+
+    /// Whether an outline is inside another one, whose edge it may follow.
+    static func holds(_ outer: [CGPoint], _ inner: [CGPoint], slack: CGFloat = 0.008) -> Bool {
+        let sides = zip(outer, outer.dropFirst() + outer.prefix(1))
+        let held = inner.filter { p in
+            var inside = false
+            for (a, b) in sides {
+                let along = CGVector(dx: b.x - a.x, dy: b.y - a.y), length = along.dx * along.dx + along.dy * along.dy
+                let t = length > 0 ? min(1, max(0, ((p.x - a.x) * along.dx + (p.y - a.y) * along.dy) / length)) : 0
+                if hypot(a.x + t * along.dx - p.x, a.y + t * along.dy - p.y) < slack { return true }
+                if (a.y > p.y) != (b.y > p.y), p.x < a.x + (p.y - a.y) / (b.y - a.y) * along.dx { inside.toggle() }
+            }
+            return inside
+        }
+        return held.count * 10 >= inner.count * 9
     }
 
     /// The same outline, begun at the corner that has the most room around it. A page closes a shape on a click near its first corner:
