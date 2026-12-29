@@ -89,8 +89,8 @@ let package = Package(
         .executable(name: "hover-run", targets: ["HoverRun"]),
     ]
     let shared = [
-        "Accessibility", "Canvas", "Capture", "Common", "CoreFoundation", "EventTypes", "Images", "Layers", "Monitors", "Pasteboard", "Paths", "Reading",
-        "Screens", "Sound", "TextView", "URLSession", "Views", "WindowList",
+        "Accessibility", "AttributedString", "Canvas", "Capture", "Common", "CoreFoundation", "EventTypes", "Images", "Layers", "Monitors", "Pasteboard",
+        "Paths", "Reading", "Screens", "Sound", "TextView", "URLSession", "Views", "WindowList",
     ]
     package.targets =
         [

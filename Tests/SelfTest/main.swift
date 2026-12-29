@@ -3,11 +3,15 @@ import AVFAudio
 import CoreVideo
 import Foundation
 @testable import DiveKit
+#if !os(macOS)
+    import MacCompat
+#endif
 
 // Self-tests for the Holo path (no network, no input events). Run: scripts/test.sh
 
 ToolSandbox.serveIfAsked()
 #if !os(macOS)
+    typealias NSAttributedString = MacCompat.NSAttributedString  // and not Foundation's
     if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--hear" { exit(await hear(URL(fileURLWithPath: CommandLine.arguments[2]))) }
     if CommandLine.arguments.dropFirst() == ["--look"] { exit(lookAround()) }
     #if os(Windows)

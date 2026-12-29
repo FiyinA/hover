@@ -3,6 +3,9 @@ import MacCompat
 import WinSDK
 
 // What the shared code relies on, checked against the real Windows: run it in a desktop session.
+// And not Foundation's.
+typealias NSAttributedString = MacCompat.NSAttributedString
+typealias NSMutableAttributedString = MacCompat.NSMutableAttributedString
 #if os(Windows)
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))  // per monitor, version 2
 #endif
@@ -79,6 +82,30 @@ check(CFGetTypeID(yes) == CFBooleanGetTypeID() && CFGetTypeID(NSNumber(value: tr
 check(CFGetTypeID(one) != CFBooleanGetTypeID() && CFGetTypeID(NSNumber(value: 0)) != CFBooleanGetTypeID(), "1 and 0 are not booleans")
 let parsed = try JSONSerialization.jsonObject(with: Data(#"{"a":true,"b":1}"#.utf8)) as! [String: Any]
 check(CFGetTypeID(parsed["a"]!) == CFBooleanGetTypeID() && CFGetTypeID(parsed["b"]!) != CFBooleanGetTypeID(), "nor in parsed JSON")
+
+do {
+    final class Look {}
+    let name = NSAttributedString.Key("look"), other = NSAttributedString.Key("other")
+    weak var gone: Look?
+    do {
+        let look = Look()
+        gone = look
+        let text = NSMutableAttributedString(string: "Déjà vu 🎉", attributes: [name: look])
+        text.append(NSAttributedString(string: " again"))
+        text.addAttribute(other, value: 1, range: NSRange(location: 2, length: 4))
+        var range = NSRange()
+        _ = text.attributes(at: 3, effectiveRange: &range)
+        let kept = text.attribute(name, at: 9, effectiveRange: nil) as? Look
+        check(range == NSRange(location: 2, length: 4) && kept === look, "a text keeps the looks of each part")
+        text.replaceCharacters(in: NSRange(location: 0, length: 5), with: NSAttributedString(string: "Hi"))
+        check(text.string == "Hivu 🎉 again" && text.length == 13, "words replaced: \(text.string) \(text.length)")
+        let looks = [0, 2, 3].map { text.attributes(at: $0, effectiveRange: nil) }
+        check(looks[0].isEmpty && looks[1].count == 2 && looks[2].count == 1, "with their own looks, and the others keep theirs")
+        let part = text.attributedSubstring(from: NSRange(location: 2, length: 5))
+        check(part.string == "vu 🎉" && part.attribute(name, at: 4, effectiveRange: nil) as? Look === look, "a part keeps them")
+    }
+    check(gone == nil, "a text that is gone gives back its looks")
+}
 
 check(AXIsProcessTrusted(), "UI Automation answers")
 let screen = CGDisplayBounds(CGMainDisplayID())
