@@ -98,6 +98,8 @@ Hover remembers the conversation while it listens, and for five minutes after a 
 When a CAPTCHA or a “verify you are human” page is in the way, Hover asks you to pass it and goes on by itself
 afterwards; it never ticks the box for you.
 
+While Hover works, one arrow is on screen: its own, in place of yours. Yours comes back when the task ends, or as soon as you touch the mouse.
+
 Your hand pauses the task. Moving the pointer, scrolling, clicking or typing stops Hover at once: a drag is dropped where
 it is, a text stops where it is, no key or button stays down. The orb shows “Paused”. Two seconds after your last movement, Hover looks at the screen again and goes
 on. While a password field has the focus it waits longer, up to a minute. A question before a risky action is never answered by a pause. Press Esc twice, or the square on the orb, to stop for good. A hand that rests
