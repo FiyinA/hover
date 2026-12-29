@@ -50,6 +50,9 @@ public enum HoloTools {
     /// The tools a request needs: the everyday ones, plus those its words call for (each tool sent is read
     /// again by Holo at every step, so the rest stay out).
     static let pixelWords = ["piskel", "pixel", "sprite"]
+    static let outlineWords = [
+        "polygon", "outline", "trace", "contour", "delimit", "boundary", "boundaries", "draw around", "perimeter", "area of", "google earth",
+    ]
 
     /// `app`: the app worked in, by its bundle ID, for the tools of its own (`AppEvents`), and whether it is `inFront`.
     public static func schemas(
@@ -67,6 +70,7 @@ public enum HoloTools {
             skip.formUnion(["read_diagram", "draw_diagram"])
         }
         if !has(pixelWords) { skip.insert("pixel_art") }
+        if !has(outlineWords) { skip.insert("trace_area") }
         if !SpokenLanguage.readable(request) { skip.subtract(["zoom", "copy_part", "copy_region", "copy_table", "scroll_to_end"]) }
         if !spreadsheet { skip.formUnion(Spreadsheet.tools) }
         if !finder { skip.formUnion(FinderFiles.tools) }
@@ -215,6 +219,18 @@ public enum HoloTools {
                 ],
                 "change": ["type": "boolean", "description": "true to change the drawing you made before"],
             ], ["subject"]),
+        tool(
+            "trace_area",
+            "Draw the exact outline of an area seen on a map, a satellite view or a picture (a lava field, a lake, a forest, a zone), corner by corner, "
+                + "with the polygon tool of the page or app. Choose that tool there first. You only say where the area is: its edge is found for you.",
+            [
+                "element": ["type": "string", "description": "What the area is and looks like, e.g. the dark lava field"], "x": x, "y": y,
+                "more": [
+                    "type": "array", "items": ["type": "array", "items": ["type": "integer"]],
+                    "description": "Other points inside the same area, e.g. [[420, 530], [610, 480]], when parts of it differ in color",
+                ],
+                "visible_part": ["type": "boolean", "description": "true to trace only what is on the screen of an area that goes on past it"],
+            ], ["element", "x", "y"]),
         tool(
             "read_table",
             "Read the spreadsheet in front (Numbers, Excel): exact values and formulas, also those off the screen. Use it before answering about a sheet or changing it.",

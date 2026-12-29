@@ -2899,7 +2899,8 @@ import ImageIO
             if (backgroundApp != nil && (call.name == "go_to_url" || opened.map { Self.normalize($0) != Self.normalize(target.name) } ?? false))
                 || (backgroundTurn != nil && !BackgroundRequest.permits(call.name, browser: Browser.isBrowser(target.name), app: target.bundleID))
                 || [
-                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "look_at_display", Watch.name,
+                    "scroll_to_end", "copy_part", "copy_region", "copy_table", "draw_diagram", "read_diagram", "pixel_art", "trace_area", "look_at_display",
+                    Watch.name,
                     Reflex.name,
                     Reflex.again,
                 ].contains(call.name)
@@ -3007,13 +3008,15 @@ import ImageIO
             if out.copied { run.copiedNotPasted = true; run.tableCopied = call.name == "copy_table" } else { turn.failed = true }
             return .next
         }
-        if ["read_diagram", "draw_diagram", "pixel_art"].contains(call.name) {
+        if ["read_diagram", "draw_diagram", "pixel_art", "trace_area"].contains(call.name) {
             if turn.failed || turn.answer != nil { turn.outputs.append("skipped: an earlier call in this turn failed or answered"); return .next }
             restartable = false; turn.ran = true
             let out =
                 call.name == "pixel_art"
                 ? await pixelArt(call.args, step: step, gen: gen)
-                : await diagramTool(call.name, args: call.args, frame: frame, step: step, gen: gen)
+                : call.name == "trace_area"
+                    ? await traceArea(call.args, frame: frame, step: step, gen: gen)
+                    : await diagramTool(call.name, args: call.args, frame: frame, step: step, gen: gen)
             turn.outputs.append(out.text)
             if out.failed { turn.failed = true }
             turn.touched = turn.touched || out.touched
@@ -5825,6 +5828,95 @@ import ImageIO
         lastPixelArt = art
         log?.event("pixelArt", metrics: .init(step: step, ms: ms(since: t0)), debug: ["drawn": drawn, "parts": art.summary])
         return ("Painted it on Piskel: \(art.summary). If the screenshot shows it, call answer.", false, true)
+    }
+
+    /// trace_area: Holo says where the area is, its edge is read in a sharp picture of the screen, then each corner is clicked with the
+    /// polygon tool that is on, and the first one again to close the shape.
+    private func traceArea(_ args: [String: Any], frame: Frame, step: Int, gen: Int) async -> (text: String, failed: Bool, touched: Bool) {
+        func num(_ v: Any?) -> Double? { (v as? Double) ?? (v as? Int).map(Double.init) ?? (v as? String).flatMap(Double.init) }
+        guard let x = num(args["x"]), let y = num(args["y"]) else { return ("✗ trace_area needs x and y, a point inside the area.", true, false) }
+        let more = (args["more"] as? [[Any]] ?? []).compactMap { p in p.count == 2 ? num(p[0]).flatMap { a in num(p[1]).map { (a, $0) } } : nil }
+        let inside = ([(x, y)] + more.prefix(8)).map { frame.point($0.0, $0.1) }
+        let what = args["element"] as? String ?? "the area"
+        emit(gen, .caption("Finding the edge · " + what))
+        let t0 = ProcessInfo.processInfo.systemUptime
+        guard let app = NSWorkspace.shared.frontmostApplication else { return ("✗ No app in front.", true, false) }
+        AXTarget.expose(app.processIdentifier)
+        // A few points in from the sides: a click there would take hold of the window.
+        let page = BrowserTabs.webArea(in: app.processIdentifier).flatMap(Displays.frame(of:)) ?? Displays.focusedWindowFrame() ?? frame.bounds
+        let room = page.intersection(frame.bounds).insetBy(dx: 6, dy: 6)
+        guard room.width > 100, room.height > 100, inside.contains(where: room.contains) else {
+            return ("✗ (\(Int(x)), \(Int(y))) is not in the page or window in front.", true, false)
+        }
+        let found: Outline.Found?, before: Data
+        do {
+            let sharp = try await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false)
+            before = sharp.jpeg
+            let bounds = sharp.bounds
+            func unit(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - bounds.minX) / bounds.width, y: (p.y - bounds.minY) / bounds.height) }
+            let within = CGRect(origin: unit(room.origin), size: CGSize(width: room.width / bounds.width, height: room.height / bounds.height))
+            let points = inside.map(unit)
+            found = await Task.detached {
+                FrameDiff.image(sharp.jpeg).flatMap(Outline.picture).flatMap {
+                    Outline.find(in: $0, around: points, within: within, apart: Outline.apart / bounds.width)
+                }
+            }.value
+        } catch { return ("✗ " + error.localizedDescription, true, false) }
+        guard let found else {
+            return ("✗ No clear edge around (\(Int(x)), \(Int(y))): point at the middle of the area, away from its details, or zoom in on it.", true, false)
+        }
+        let past = found.past.joined(separator: " and ")
+        if !found.past.isEmpty, args["visible_part"] as? Bool != true {
+            return (
+                "✗ The area goes on past the \(past) of the page. Zoom out or move the view until all of it shows, then call trace_area again; "
+                    + "with visible_part true, only what shows is traced.", true, false
+            )
+        }
+        let corners = found.corners.map { CGPoint(x: frame.bounds.minX + $0.x * frame.bounds.width, y: frame.bounds.minY + $0.y * frame.bounds.height) }
+        let input = executor.input
+        screen?.markAction()
+        var placed = 0
+        do {
+            for (i, corner) in (corners + [corners[0]]).enumerated() {
+                try Task.checkCancellation()
+                try await executor.waitForQuiet(.click(x: nil, y: nil, button: .left, count: 1))
+                guard !executor.userInterrupted, !executor.heldForVoice else { throw InputError("Interrupted by the user.") }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+                    throw InputError("Another app came in front.")
+                }
+                emit(gen, .caption("Tracing · \(what) · \(min(i + 1, corners.count))/\(corners.count)"))
+                if i == 3, let after = try? await ScreenCapture.capture(display: frame.displayID, maxWidth: 2400, pointer: false).jpeg {
+                    // Measures and settings often open over the page with the first corners: a click on them would press their buttons.
+                    let rest = corners[3...].map {
+                        CGPoint(x: ($0.x - frame.bounds.minX) / frame.bounds.width, y: ($0.y - frame.bounds.minY) / frame.bounds.height)
+                    }
+                    let covered = await Task.detached { Outline.covered(rest, before: before, after: after) }.value
+                    if !covered.isEmpty {
+                        throw InputError(
+                            "a panel opened over \(covered.count) of the next corners. Undo this shape, move the view so that the area is clear of the panel, then call trace_area again."
+                        )
+                    }
+                }
+                if i == corners.count {
+                    // The page closes a shape once it has seen the pointer rest on its first corner.
+                    await input.move(to: corner)
+                    try await Task.sleep(nanoseconds: 600_000_000)
+                }
+                try await input.click(corner)
+                placed += 1
+                try? await Task.sleep(nanoseconds: 90_000_000)
+            }
+        } catch {
+            if input.holdsAnything { input.releaseAll() }
+            log?.event("areaTraced", metrics: .init(step: step), debug: ["corners": corners.count, "placed": placed, "error": "\(error)"])
+            return ("✗ Stopped after \(placed) of \(corners.count) corners: \(error.localizedDescription)", true, true)
+        }
+        log?.event("areaTraced", metrics: .init(step: step, ms: ms(since: t0)), debug: ["corners": corners.count, "past": past])
+        return (
+            "Traced \(what) with \(corners.count) corners and closed the shape on the first one."
+                + (past.isEmpty ? "" : " It is cut at the \(past) of the page.")
+                + " Check on the screenshot that the shape is there and follows the area.", false, true
+        )
     }
 
     /// Text that describes an action to do ("Click the Show both button", "I will now open…") rather than

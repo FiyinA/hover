@@ -1,0 +1,282 @@
+import CoreGraphics
+import Foundation
+
+/// The edge of the area around a few points of a picture, as the corners a hand would click: a lava field, a lake or a wood on a
+/// satellite view, a colored zone of a map or a plan. Holo says where the area is, the pixels say where it ends: a model that places
+/// each corner by eye cuts through it.
+///
+/// What looks like the points (color, and how much it varies there) is grown from them. How far it may differ is not guessed: of
+/// several limits, the one kept is that whose border runs along the sharpest change in the picture.
+enum Outline {
+    /// The picture as colors the eye tells apart (Lab), small enough to be read in a fraction of a second.
+    struct Picture {
+        let width: Int, height: Int
+        fileprivate(set) var l: [Float], a: [Float], b: [Float]
+    }
+
+    /// Pixels across the picture that is read.
+    static let side = 960
+    /// A corner closer than this to another one, in points of the screen, would be taken for a click on it.
+    static let apart: CGFloat = 13
+
+    struct Found {
+        /// In the unit square of the picture, y down, in order around the area.
+        var corners: [CGPoint]
+        /// The sides of what was read past which the area goes on.
+        var past: [String]
+    }
+
+    /// nil: nothing there has an edge. `apart`: the least distance between two corners, over the width of the picture.
+    static func find(in picture: Picture, around seeds: [CGPoint], within: CGRect, most: Int = 60, apart: CGFloat) -> Found? {
+        let w = picture.width, h = picture.height
+        func at(_ p: CGPoint) -> (Int, Int) { (min(w - 1, max(0, Int(p.x * CGFloat(w)))), min(h - 1, max(0, Int(p.y * CGFloat(h))))) }
+        let allowed = (
+            x: Int(within.minX * CGFloat(w))..<max(Int(within.minX * CGFloat(w)) + 1, Int(within.maxX * CGFloat(w))),
+            y: Int(within.minY * CGFloat(h))..<max(Int(within.minY * CGFloat(h)) + 1, Int(within.maxY * CGFloat(h)))
+        )
+        let starts = seeds.map(at).filter { allowed.x.contains($0.0) && allowed.y.contains($0.1) }
+        guard !starts.isEmpty else { return nil }
+        let far = difference(picture, from: starts), sharp = change(picture)
+        let room = allowed.x.count * allowed.y.count
+        var best: (score: Float, mask: [Bool])?
+        for limit in stride(from: Float(1.5), through: 7, by: 0.5) {
+            var mask = [Bool](repeating: false, count: w * h)
+            for y in allowed.y { for x in allowed.x { mask[y * w + x] = far[y * w + x] < limit } }
+            mask = grown(grown(mask, w, h, by: 4), w, h, by: -4)
+            mask = grown(grown(mask, w, h, by: -2), w, h, by: 2)
+            mask = connected(mask, w, h, to: starts)
+            let area = mask.reduce(0) { $0 + ($1 ? 1 : 0) }
+            guard area > room / 400 else { continue }
+            guard area < room * 7 / 10 else { break }
+            mask = filled(mask, w, h)
+            var sum: Float = 0, count = 0, cut = 0
+            for y in allowed.y {
+                for x in allowed.x where mask[y * w + x] {
+                    // On the side of what may be read, there is no edge: the area goes on past it.
+                    if x == allowed.x.lowerBound || y == allowed.y.lowerBound || x == allowed.x.upperBound - 1 || y == allowed.y.upperBound - 1 {
+                        cut += 1; continue
+                    }
+                    guard !mask[y * w + x - 1] || !mask[y * w + x + 1] || !mask[(y - 1) * w + x] || !mask[(y + 1) * w + x] else { continue }
+                    sum += sharp[y * w + x]; count += 1
+                }
+            }
+            guard count > 0 else { continue }
+            let score = sum / Float(count) * (1 - 0.5 * Float(cut) / Float(count + cut))
+            if best == nil || score > best!.score { best = (score, mask) }
+        }
+        guard let best, let edge = contour(best.mask, w, h), edge.count > 8 else { return nil }
+        var corners = edge
+        for tolerance in stride(from: CGFloat(1), through: 14, by: 0.5) {
+            corners = simplified(edge, tolerance: tolerance)
+            if corners.count <= most { break }
+        }
+        let unit = spread(corners.map { CGPoint(x: ($0.x + 0.5) / CGFloat(w), y: ($0.y + 0.5) / CGFloat(h)) }, ratio: CGFloat(h) / CGFloat(w), apart: apart)
+        guard unit.count >= 3 else { return nil }
+        func reaches(_ side: [(Int, Int)]) -> Bool { side.filter { best.mask[$0.1 * w + $0.0] }.count > side.count / 50 }
+        let left = allowed.x.lowerBound, right = allowed.x.upperBound - 1, top = allowed.y.lowerBound, bottom = allowed.y.upperBound - 1
+        let sides = [
+            ("top", allowed.x.map { ($0, top) }), ("bottom", allowed.x.map { ($0, bottom) }), ("left", allowed.y.map { (left, $0) }),
+            ("right", allowed.y.map { (right, $0) }),
+        ]
+        return Found(corners: unit, past: sides.filter { reaches($0.1) }.map(\.0))
+    }
+
+    /// Of `points`, in the unit square, those where the picture is another one now.
+    static func covered(_ points: [CGPoint], before: Data, after: Data) -> [CGPoint] {
+        guard let a = FrameDiff.image(before).flatMap(picture), let b = FrameDiff.image(after).flatMap(picture), a.width == b.width, a.height == b.height
+        else { return [] }
+        return points.filter { p in
+            let x = Int(p.x * CGFloat(a.width)), y = Int(p.y * CGFloat(a.height))
+            var changed: Float = 0, count: Float = 0
+            for v in max(0, y - 4)...max(0, min(a.height - 1, y + 4)) {
+                for u in max(0, x - 4)...max(0, min(a.width - 1, x + 4)) {
+                    let i = v * a.width + u
+                    changed += abs(a.l[i] - b.l[i]) + abs(a.a[i] - b.a[i]) + abs(a.b[i] - b.b[i]); count += 1
+                }
+            }
+            return count > 0 && changed / count > 25
+        }
+    }
+
+    // MARK: the picture
+
+    static func picture(_ image: CGImage) -> Picture? {
+        let scale = min(1, Double(side) / Double(image.width)), w = max(8, Int(Double(image.width) * scale)), h = max(8, Int(Double(image.height) * scale))
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard
+                let context = CGContext(
+                    data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        return picture(rgb: bytes, stride: 4, width: w, height: h)
+    }
+
+    static func picture(rgb bytes: [UInt8], stride n: Int, width w: Int, height h: Int) -> Picture {
+        let linear = (0..<256).map { v -> Float in
+            let c = Float(v) / 255; return c <= 0.04045 ? c / 12.92 : powf((c + 0.055) / 1.055, 2.4)
+        }
+        func f(_ t: Float) -> Float { t > 0.008856 ? cbrtf(t) : 7.787 * t + 16 / 116 }
+        var l = [Float](repeating: 0, count: w * h), a = l, b = l
+        for i in 0..<(w * h) {
+            let r = linear[Int(bytes[i * n])], g = linear[Int(bytes[i * n + 1])], u = linear[Int(bytes[i * n + 2])]
+            let x = f((0.4124 * r + 0.3576 * g + 0.1805 * u) / 0.9505), y = f(0.2126 * r + 0.7152 * g + 0.0722 * u)
+            let z = f((0.0193 * r + 0.1192 * g + 0.9505 * u) / 1.089)
+            l[i] = 116 * y - 16; a[i] = 500 * (x - y); b[i] = 200 * (y - z)
+        }
+        return Picture(width: w, height: h, l: blurred(l, w, h, 2), a: blurred(a, w, h, 2), b: blurred(b, w, h, 2))
+    }
+
+    private static func blurred(_ v: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
+        func pass(_ v: [Float], _ n: Int, _ m: Int, _ step: Int, _ line: Int) -> [Float] {
+            var out = v
+            for j in 0..<m {
+                var sum: Float = 0
+                for k in -r...r { sum += v[j * line + min(n - 1, max(0, k)) * step] }
+                for i in 0..<n {
+                    out[j * line + i * step] = sum / Float(2 * r + 1)
+                    sum += v[j * line + min(n - 1, i + r + 1) * step] - v[j * line + max(0, i - r) * step]
+                }
+            }
+            return out
+        }
+        return pass(pass(v, w, h, 1, w), h, w, w, 1)
+    }
+
+    /// How far each pixel is from the nearest of the starts, in units of how much the picture varies around that start.
+    private static func difference(_ p: Picture, from starts: [(Int, Int)]) -> [Float] {
+        let w = p.width, h = p.height, r = max(3, w / 130)
+        var far = [Float](repeating: .infinity, count: w * h)
+        for (sx, sy) in starts {
+            var around: [Int] = []
+            for y in max(0, sy - r)...min(h - 1, sy + r) { for x in max(0, sx - r)...min(w - 1, sx + r) { around.append(y * w + x) } }
+            func usual(_ v: [Float], _ least: Float) -> (Float, Float) {
+                let sorted = around.map { v[$0] }.sorted(), middle = sorted[sorted.count / 2]
+                let spread = around.map { abs(v[$0] - middle) }.sorted()[around.count / 2] * 1.5
+                return (middle, max(least, min(spread, least * 2)))
+            }
+            let (l, dl) = usual(p.l, 4), (a, da) = usual(p.a, 1.8), (b, db) = usual(p.b, 1.8)
+            for i in 0..<(w * h) {
+                let x = (p.l[i] - l) / dl, y = (p.a[i] - a) / da, z = (p.b[i] - b) / db
+                far[i] = min(far[i], (x * x + y * y + z * z).squareRoot())
+            }
+        }
+        return far
+    }
+
+    /// How much the picture changes at each pixel.
+    private static func change(_ p: Picture) -> [Float] {
+        let w = p.width, h = p.height
+        var out = [Float](repeating: 0, count: w * h)
+        for y in 2..<(h - 2) {
+            for x in 2..<(w - 2) {
+                let i = y * w + x
+                var sum: Float = 0
+                for v in [p.l, p.a, p.b] { let dx = v[i + 2] - v[i - 2], dy = v[i + 2 * w] - v[i - 2 * w]; sum += dx * dx + dy * dy }
+                out[i] = sum.squareRoot()
+            }
+        }
+        return out
+    }
+
+    // MARK: the area
+
+    /// Grown by `r` pixels, or shrunk when it is negative.
+    private static func grown(_ mask: [Bool], _ w: Int, _ h: Int, by r: Int) -> [Bool] {
+        let value = r > 0, r = abs(r)
+        func pass(_ m: [Bool], _ n: Int, _ lines: Int, _ step: Int, _ line: Int) -> [Bool] {
+            var out = m
+            for j in 0..<lines {
+                var last = -r - 1
+                for i in 0..<n where m[j * line + i * step] == value {
+                    for k in max(last + r + 1, i - r, 0)...max(max(last + r + 1, i - r, 0), min(n - 1, i + r)) where k < n { out[j * line + k * step] = value }
+                    last = i
+                }
+            }
+            return out
+        }
+        return pass(pass(mask, w, h, 1, w), h, w, w, 1)
+    }
+
+    private static func connected(_ mask: [Bool], _ w: Int, _ h: Int, to starts: [(Int, Int)]) -> [Bool] {
+        flood(w, h, from: starts.map { $0.1 * w + $0.0 }.filter { mask[$0] }) { mask[$0] }
+    }
+
+    /// Without its holes: an island in the lava stays inside the outline.
+    private static func filled(_ mask: [Bool], _ w: Int, _ h: Int) -> [Bool] {
+        let sides = (0..<w).flatMap { [$0, (h - 1) * w + $0] } + (0..<h).flatMap { [$0 * w, $0 * w + w - 1] }
+        return flood(w, h, from: sides.filter { !mask[$0] }) { !mask[$0] }.map { !$0 }
+    }
+
+    private static func flood(_ w: Int, _ h: Int, from starts: [Int], where open: (Int) -> Bool) -> [Bool] {
+        var out = [Bool](repeating: false, count: w * h), stack = starts
+        for i in starts { out[i] = true }
+        while let i = stack.popLast() {
+            let x = i % w, y = i / w
+            for n in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1] where n >= 0 && !out[n] && open(n) {
+                out[n] = true; stack.append(n)
+            }
+        }
+        return out
+    }
+
+    /// The outer edge of the largest part, clockwise.
+    private static func contour(_ mask: [Bool], _ w: Int, _ h: Int) -> [CGPoint]? {
+        var seen = [Bool](repeating: false, count: w * h), start = -1, most = 0
+        for i in 0..<(w * h) where mask[i] && !seen[i] {
+            let part = flood(w, h, from: [i]) { mask[$0] }
+            var count = 0
+            for j in i..<(w * h) where part[j] { seen[j] = true; count += 1 }
+            if count > most { most = count; start = i }
+        }
+        guard start >= 0 else { return nil }
+        let around = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+        func inside(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] }
+        var x = start % w, y = start / w, from = 4
+        let first = (x, y)
+        var edge = [CGPoint(x: x, y: y)]
+        for _ in 0..<(w * h) {
+            var moved = false
+            for k in 1...8 {
+                let d = (from + k) % 8
+                guard inside(x + around[d].0, y + around[d].1) else { continue }
+                x += around[d].0; y += around[d].1; from = (d + 4) % 8; moved = true
+                break
+            }
+            guard moved, (x, y) != first else { break }
+            edge.append(CGPoint(x: x, y: y))
+        }
+        return edge
+    }
+
+    // MARK: the corners
+
+    /// Douglas-Peucker on a closed line, from two points far apart.
+    private static func simplified(_ line: [CGPoint], tolerance: CGFloat) -> [CGPoint] {
+        guard line.count > 3 else { return line }
+        let other = line.indices.max { hypot(line[$0].x - line[0].x, line[$0].y - line[0].y) < hypot(line[$1].x - line[0].x, line[$1].y - line[0].y) }!
+        func part(_ p: ArraySlice<CGPoint>) -> [CGPoint] {
+            guard p.count > 2, let a = p.first, let b = p.last else { return Array(p) }
+            let length = max(0.001, hypot(b.x - a.x, b.y - a.y))
+            var far: (Int, CGFloat) = (p.startIndex, 0)
+            for i in p.indices {
+                let d = abs((b.x - a.x) * (a.y - p[i].y) - (a.x - p[i].x) * (b.y - a.y)) / length
+                if d > far.1 { far = (i, d) }
+            }
+            return far.1 <= tolerance ? [a, b] : part(p[...far.0]).dropLast() + part(p[far.0...])
+        }
+        return part(line[...other]).dropLast() + part(line[other...] + [line[0]]).dropLast()
+    }
+
+    /// Without the corners too close to one that is kept. `ratio`: height over width.
+    private static func spread(_ corners: [CGPoint], ratio: CGFloat, apart: CGFloat) -> [CGPoint] {
+        var kept: [CGPoint] = []
+        for p in corners where !kept.contains(where: { hypot($0.x - p.x, ($0.y - p.y) * ratio) < apart }) { kept.append(p) }
+        return kept
+    }
+}

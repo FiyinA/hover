@@ -37,7 +37,10 @@ enum MapView {
     /// `request`: normalized, between spaces.
     static func hints(_ request: String) -> [String] {
         func has(_ words: [String]) -> Bool { words.contains { request.contains($0) } }
-        if has([" google earth ", " earth google "]) { return [earth] + (has([" pin ", " pins ", " placemark", " kml "]) ? [pins] : []) }
+        if has([" google earth ", " earth google "]) {
+            let draws = has(HoloTools.outlineWords.filter { $0 != "google earth" } + [" shape", " draw "])
+            return [earth] + (has([" pin ", " pins ", " placemark", " kml "]) ? [pins] : []) + (draws ? [shapes] : [])
+        }
         return has([" maps ", " map ", " street view ", " directions "]) && !has(["openstreetmap", " apple maps "]) ? [maps] : []
     }
 
@@ -65,6 +68,14 @@ enum MapView {
         It takes about 5 seconds to show: wait. If a window about news is in the way, close it. \
         If a search shows several pins or a whole region, search again with the full name in English and the country. \
         A region or a long valley has its middle anywhere: search a viewpoint or a peak in it instead.
+        """
+    private static let shapes = """
+        To draw a shape on Google Earth: look straight down (0t), with the whole area clear of the right third of the page, where a panel opens \
+        while you draw. Press the path or polygon icon of the toolbar (a zigzag line), then call trace_area once on the area: it finds the edge, \
+        clicks every corner and closes the shape. The panel then gives its area in km². Press Save to project (the first time, choose Local KML file). \
+        The name is then selected in the panel: write the name and submit. Its colors are under Edit: Fill and Outline; then press Done. \
+        A shape that went wrong: close its panel with the cross before it is saved, and start again. \
+        Once something is drawn, never go to an address in this tab, which would lose it: move with the search field and the page's own buttons.
         """
     private static let pins = """
         To make a map with pins on Google Earth without an account: open the first place with its search address, press Save to project in its card, \
