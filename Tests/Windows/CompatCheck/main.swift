@@ -1,6 +1,9 @@
 import Foundation
 import MacCompat
 import WinSDK
+#if os(Linux)
+    import CHoverWin
+#endif
 
 // What the shared code relies on, checked against the real Windows: run it in a desktop session.
 #if os(Windows)
@@ -144,10 +147,19 @@ do {
                 run.arguments = [layout]
                 try run.run()
                 run.waitUntilExit()
-                try await Task.sleep(nanoseconds: 400_000_000)
             }
+            // The key right of Tab, asked for with no wait after each change.
+            var right: [String] = []
+            for code in ["fr", "de", "fr", "us"] {
+                try await use(code)
+                let layout = hv_layout_open(nil)
+                right.append(Unicode.Scalar(hv_layout_letter(layout, 16, false, false, false)).map(String.init) ?? "")
+                hv_layout_close(layout)
+            }
+            check(right == ["a", "q", "a", "q"], "a change of keyboard is seen at once: \(right)")
             for (name, code) in [("French", "fr"), ("German", "de"), ("Swiss", "ch"), ("Spanish", "es"), ("Russian", "ru"), ("American", "us")] {
                 try await use(code)
+                try await Task.sleep(nanoseconds: 400_000_000)  // for the app that is typed in
                 try await typed(on: name)
             }
         #else

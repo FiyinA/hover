@@ -47,8 +47,5 @@ std::vector<Box> own_boxes();
 void own_drawn(Window w, Box box);
 bool own(Window w);
 
-/// The keyboard of the desktop, by xkbcommon; see keys.cpp.
-void keys_changed();
-
 int32_t give(const std::string &s, char *out, int32_t room);
 }  // namespace x
