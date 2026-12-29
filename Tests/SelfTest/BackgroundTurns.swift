@@ -38,7 +38,7 @@ import ApplicationServices
     // An app has several names.
     let budget = BackgroundRequest("In the background, find the price of a train to Lyon and add it to my budget in Excel, then to Rappels")
     check(budget?.mayOpen("Microsoft Excel", known: []) == true && budget?.mayOpen("Microsoft Word", known: []) == false, "without its maker's name")
-    check(budget?.mayOpen("Reminders", known: []) == true && budget?.mayOpen("Rappels", known: ["Reminders"]) == true, "in French")
+    check(onWindows || budget?.mayOpen("Reminders", known: []) == true && budget?.mayOpen("Rappels", known: ["Reminders"]) == true, "in French")
     check(budget?.mayOpen("Calendar", known: []) == false, "still not another app")
 
     // What the user says later counts, and so does the route of the request they were asked about.

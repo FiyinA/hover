@@ -3,6 +3,22 @@ import AppKit
 /// An explicit instruction applies only to the current utterance. Keep the original
 /// request in the plan so resuming a task can never lose the background constraint.
 struct BackgroundRequest {
+    /// Background work is for the Mac. Elsewhere a request for it is still heard, to say so: doing it in front would take the screen
+    /// that the user wanted to keep.
+    static let isAvailable: Bool = {
+        #if os(macOS)
+            return true
+        #else
+            return false
+        #endif
+    }()
+    /// What to say where it is not.
+    var macOnly: String {
+        text.localizedCaseInsensitiveContains("arrière") || SpokenLanguage.of(text) == "fr"
+            ? "Le travail en arrière-plan n’existe que sur Mac. Redemande-le sans « en arrière-plan », et j’utiliserai l’écran."
+            : "Working in the background is only on the Mac. Ask again without “in the background”, and I will use the screen."
+    }
+
     private(set) var text: String
     private var unquoted: String
 

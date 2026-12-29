@@ -139,7 +139,7 @@ await copyPasteChecks()
 pageTableChecks()
 await spreadsheetChecks()
 finderChecks()
-appEventsChecks()
+if !onWindows { appEventsChecks() }  // the apps of a Mac
 await diagramsChecks()
 pixelArtChecks()
 await requestRoutingChecks()

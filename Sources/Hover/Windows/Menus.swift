@@ -110,7 +110,6 @@
                 NSMenuItem("Record Tasks on This PC", on: TaskLog.level == .debug) { [weak self] in self?.toggleRecording() }, .separator(),
                 NSMenuItem("Speech", menu: speechMenu()),
                 NSMenuItem("Spoken Input", menu: languageMenu()),
-                NSMenuItem("Work in the Background", on: agent.settings.background) { [weak self] in self?.toggleBackground() },
                 NSMenuItem("Show Live Captions", on: live) { [weak self] in self?.toggleLiveCaptions() },
                 NSMenuItem("Glass Look", on: Preferences.glassLook) { [weak self] in self?.toggleGlassLook() },
                 NSMenuItem("Tools Hover Made", menu: madeToolsMenu()), NSMenuItem("Hidden from Holo", menu: hiddenMenu()), .separator(),

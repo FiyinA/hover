@@ -9,7 +9,7 @@
     enum AppScript {
         struct Target: Sendable, Equatable { let bundleID: String, name: String, pid: pid_t }
 
-        /// On Windows only the app in front is worked this way: in the background Hover uses its window.
+        /// Hidden apps are worked on the Mac only, as is everything in the background.
         static let apps: [String: String] = [:]
         static func hiddenTools(of bundleID: String?) -> Set<String> { [] }
         @MainActor static func behind(_ apps: [String: String], _ target: BackgroundTarget) -> Target? { nil }

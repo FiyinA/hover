@@ -139,7 +139,8 @@ speech engine hears, and [Speech options](speech.md) for the engines and hands-f
 
 ## Working in the background
 
-Hover works in one app while you keep your pointer, your keyboard and the app in front. There are three ways:
+On the Mac, Hover works in other apps while you keep your pointer, your keyboard and the app in front. [Hover on Windows](windows.md)
+does not. There are three ways:
 
 | What you want | Use |
 | --- | --- |

@@ -41,7 +41,7 @@ Then open a web page, press <kbd>⌃</kbd> <kbd>H</kbd> and ask “What are the 
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>H</kbd> | Type a request |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>.</kbd> or <kbd>Esc</kbd> twice | **Stop the task** |
 
-Hover also works [in the background](docs/usage.md#working-in-the-background), in one app, while you keep the pointer.
+On the Mac, Hover also works [in the background](docs/usage.md#working-in-the-background), in one app or several, while you keep the pointer.
 
 ### On Windows
 

@@ -43,6 +43,57 @@ import Foundation
         ] {
             check(BackgroundRequest(words) == nil, "no implicit mode switch: \(words)")
         }
+        let one = PageSearch.note("Dalia", names: ["Dalia Ivers"], at: 0, cut: false),
+            many = PageSearch.note("Dal", names: ["Dalia", "Dale"], at: 1, cut: false)
+        check(one == "found: “Dalia Ivers” is now in view, the only place with “Dalia”", "one place: \(one)")
+        check(many == "found: “Dale” is now in view, place 2 of 2 with “Dal”. Others: “Dalia”. Return goes to the next one", "two places: \(many)")
+        check(PageSearch.note("Dalia", names: ["Dalia"], at: 0, cut: false, seen: false).contains("did not come into view"), "found, not shown")
+        let none = PageSearch.note("Dalia", names: [], at: 0, cut: false)
+        check(
+            none.hasPrefix(PageSearch.nowhere) && Agent.goesOn(["scrolled 533 pt; there is more", none]) == false, "nowhere in the page: the answer can say so")
+        check(Agent.goesOn([PageSearch.note("Dalia", names: [], at: 0, cut: true)]) == nil, "a page too long to read proves nothing")
+        let row = PageElement(ref: AXUIElementCreateSystemWide(), role: "text", name: "Dalia Ivérs")
+        check(row.says("dalia ivers") && !row.says("text") && !row.says("ivers dalia"), "the words of the page, not its kinds of elements")
+        // Letters typed after a shortcut carry no modifier. The shortcut goes to this process alone.
+        for down in [true, false] {
+            let shortcut = CGEvent(keyboardEventSource: ProcessInput.source, virtualKey: 3, keyDown: down)
+            shortcut?.flags = .maskCommand
+            shortcut?.postToPid(ProcessInfo.processInfo.processIdentifier)
+        }
+        let letters = [true, false].compactMap { ProcessInput.letter("D", down: $0) }
+        check(
+            letters.count == 2 && letters.allSatisfy { $0.flags.isDisjoint(with: [.maskCommand, .maskShift, .maskAlternate, .maskControl]) },
+            "a letter typed after a shortcut is no shortcut")
+        check(NearName.missed("Dahlia Iversen conversation entry in the Messages list", by: "open Dalia Ivers") == "Dalia Ivers", "in Holo's own words")
+        // A name close to the user's is not theirs.
+        let person = "In the background, in Safari, open the conversation with Dalia Ivers on the open page"
+        check(NearName.missed("Dahlia Iversen", by: person) == "Dalia Ivers", "a close name")
+        check(NearName.missed("Dahlia Iversen, See you tomorrow, 14:02", by: person) == "Dalia Ivers", "a close name in a longer row")
+        check(
+            NearName.note("Dahlia Iversen", "Dalia Ivers", place: one).contains("now in view")
+                && NearName.note("Dahlia Iversen", "Dalia Ivers").contains("exact name first"),
+            "where the right one is, when the page has it")
+        check(!PageSearch.note("Dal", names: ["Dalia", "Dale"], at: 0, cut: false, isOpen: false).contains("Return"), "no next one once the search is closed")
+        let two = "Compare Dalia Ivers and Dahlia Iversen"
+        check(NearName.missed("Dahlia Iversen", by: two) == nil && NearName.missed("Dalia Ivers", by: two) == nil, "both were named")
+        check(NearName.missed("Dahlia Iversen", by: "Message Dalia Ivers") == "Dalia Ivers", "a name after the first word of the sentence")
+        check(NearName.missed("Jon Smith", by: "ouvre la discussion avec John Smith") == "John Smith", "one letter less")
+        for shown in ["Dalia Ivers", "DALIA IVERS, online", "Dalia Martin", "Ana Nguyen", "Save", "Messages", ""] {
+            check(NearName.missed(shown, by: person) == nil, "the name itself, or quite another: \(shown)")
+        }
+        check(NearName.missed("Send messages", by: "Send message to Ana") == nil, "words without capitals are no name")
+        // "It is not in the list" is held back while the list goes on.
+        check(
+            Agent.goesOn(["", "scrolled 533 pt; there is more"]) == true && Agent.goesOn(["scrolled 170 pt; this is the end"]) == false
+                && Agent.goesOn(["scrolled 533 pt; this is the top"]) == nil && Agent.goesOn(["pressed button “Save”"]) == nil, "what a scroll says of the rest"
+        )
+        check(Agent.listGoesOn(goesOn: true, reports: false, times: 0) != nil, "nothing done since a scroll with more to see: not finished")
+        check(
+            Agent.listGoesOn(goesOn: false, reports: false, times: 0) == nil
+                && Agent.listGoesOn(goesOn: true, reports: true, times: 0) == nil
+                && Agent.listGoesOn(goesOn: true, reports: false, times: 2) == nil,
+            "the end of the list, a question, or twice already: the answer stands")
+        guard BackgroundRequest.isAvailable else { return }  // the rest goes through the apps of a Mac
         func route(_ text: String, _ arguments: String, tool: String = "background_target") throws -> BackgroundRequest.Route {
             guard let request = BackgroundRequest(text) else { throw BackgroundRequest.unclear }
             return try request.parse(.init(id: "1", name: tool, arguments: arguments))
@@ -97,56 +148,6 @@ import Foundation
         check(Agent.onlyLooks(["click 500,470"], notes: [Executor.noControl + "; a click was sent"], searching: &searching), "a click on nothing")
         // cmd+f in a page, behind: Hover looks for the words itself.
         check(Agent.onlyLooks(["press cmd+f", "replacetext Dalia", "press return"], notes: [], searching: &searching), "a search written as a replacement")
-        let one = PageSearch.note("Dalia", names: ["Dalia Ivers"], at: 0, cut: false),
-            many = PageSearch.note("Dal", names: ["Dalia", "Dale"], at: 1, cut: false)
-        check(one == "found: “Dalia Ivers” is now in view, the only place with “Dalia”", "one place: \(one)")
-        check(many == "found: “Dale” is now in view, place 2 of 2 with “Dal”. Others: “Dalia”. Return goes to the next one", "two places: \(many)")
-        check(PageSearch.note("Dalia", names: ["Dalia"], at: 0, cut: false, seen: false).contains("did not come into view"), "found, not shown")
-        let none = PageSearch.note("Dalia", names: [], at: 0, cut: false)
-        check(
-            none.hasPrefix(PageSearch.nowhere) && Agent.goesOn(["scrolled 533 pt; there is more", none]) == false, "nowhere in the page: the answer can say so")
-        check(Agent.goesOn([PageSearch.note("Dalia", names: [], at: 0, cut: true)]) == nil, "a page too long to read proves nothing")
-        let row = PageElement(ref: AXUIElementCreateSystemWide(), role: "text", name: "Dalia Ivérs")
-        check(row.says("dalia ivers") && !row.says("text") && !row.says("ivers dalia"), "the words of the page, not its kinds of elements")
-        // Letters typed after a shortcut carry no modifier. The shortcut goes to this process alone.
-        for down in [true, false] {
-            let shortcut = CGEvent(keyboardEventSource: ProcessInput.source, virtualKey: 3, keyDown: down)
-            shortcut?.flags = .maskCommand
-            shortcut?.postToPid(ProcessInfo.processInfo.processIdentifier)
-        }
-        let letters = [true, false].compactMap { ProcessInput.letter("D", down: $0) }
-        check(
-            letters.count == 2 && letters.allSatisfy { $0.flags.isDisjoint(with: [.maskCommand, .maskShift, .maskAlternate, .maskControl]) },
-            "a letter typed after a shortcut is no shortcut")
-        check(NearName.missed("Dahlia Iversen conversation entry in the Messages list", by: "open Dalia Ivers") == "Dalia Ivers", "in Holo's own words")
-        // A name close to the user's is not theirs.
-        let person = "In the background, in Safari, open the conversation with Dalia Ivers on the open page"
-        check(NearName.missed("Dahlia Iversen", by: person) == "Dalia Ivers", "a close name")
-        check(NearName.missed("Dahlia Iversen, See you tomorrow, 14:02", by: person) == "Dalia Ivers", "a close name in a longer row")
-        check(
-            NearName.note("Dahlia Iversen", "Dalia Ivers", place: one).contains("now in view")
-                && NearName.note("Dahlia Iversen", "Dalia Ivers").contains("exact name first"),
-            "where the right one is, when the page has it")
-        check(!PageSearch.note("Dal", names: ["Dalia", "Dale"], at: 0, cut: false, isOpen: false).contains("Return"), "no next one once the search is closed")
-        let two = "Compare Dalia Ivers and Dahlia Iversen"
-        check(NearName.missed("Dahlia Iversen", by: two) == nil && NearName.missed("Dalia Ivers", by: two) == nil, "both were named")
-        check(NearName.missed("Dahlia Iversen", by: "Message Dalia Ivers") == "Dalia Ivers", "a name after the first word of the sentence")
-        check(NearName.missed("Jon Smith", by: "ouvre la discussion avec John Smith") == "John Smith", "one letter less")
-        for shown in ["Dalia Ivers", "DALIA IVERS, online", "Dalia Martin", "Ana Nguyen", "Save", "Messages", ""] {
-            check(NearName.missed(shown, by: person) == nil, "the name itself, or quite another: \(shown)")
-        }
-        check(NearName.missed("Send messages", by: "Send message to Ana") == nil, "words without capitals are no name")
-        // "It is not in the list" is held back while the list goes on.
-        check(
-            Agent.goesOn(["", "scrolled 533 pt; there is more"]) == true && Agent.goesOn(["scrolled 170 pt; this is the end"]) == false
-                && Agent.goesOn(["scrolled 533 pt; this is the top"]) == nil && Agent.goesOn(["pressed button “Save”"]) == nil, "what a scroll says of the rest"
-        )
-        check(Agent.listGoesOn(goesOn: true, reports: false, times: 0) != nil, "nothing done since a scroll with more to see: not finished")
-        check(
-            Agent.listGoesOn(goesOn: false, reports: false, times: 0) == nil
-                && Agent.listGoesOn(goesOn: true, reports: true, times: 0) == nil
-                && Agent.listGoesOn(goesOn: true, reports: false, times: 2) == nil,
-            "the end of the list, a question, or twice already: the answer stands")
         // "Excel" is one app, unless another spreadsheet app is here and it is not. "Numbers" is a word.
         let sheet = #"{"target":"spreadsheet","app":"","report":false,"then":[]}"#
         check(

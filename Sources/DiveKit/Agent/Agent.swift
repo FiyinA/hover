@@ -4935,6 +4935,7 @@ import ImageIO
         backgroundTurn = turn
         defer { if backgroundTurn?.id == turn.id { endBackgroundTurn() } }
         if let standIn { return await standIn(order.text, messages) }
+        guard BackgroundRequest.isAvailable else { return .failed(order.macOnly) }
         screen?.stop()
         screen = nil
         do {
