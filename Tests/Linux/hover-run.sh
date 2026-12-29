@@ -20,7 +20,8 @@ HOLO_BASE_URL=http://127.0.0.1:$port/v1 timeout 60 "$1" --task "Click the big bu
 code=$?
 title=$(xdotool search --name '^(waiting|clicked|not clicked)' getwindowname 2>/dev/null | head -1)
 echo "HOVER_AX=${HOVER_AX:-off}, ${WINDOW:-app} window: exit $code, the page says: $title"
-if [ "${WINDOW:-app}" = private ]; then [[ $title == waiting* ]]
+if [ $code -gt 128 ]; then false  # a crash, even with the work done
+elif [ "${WINDOW:-app}" = private ]; then [[ $title == waiting* ]]
 elif [ "${EFFECT:-none}" != none ] && [ -z "${YES:-}" ]; then [[ $title == "not clicked, déjà vu"* ]]
 else [ $code = 0 ] && [[ $title == "clicked, déjà vu"* ]]
 fi
