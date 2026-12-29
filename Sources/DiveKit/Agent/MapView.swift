@@ -73,8 +73,9 @@ enum MapView {
         """
     private static let shapes = """
         To draw a shape on Google Earth: look straight down (0t), with the whole area clear of the right third of the page, where a panel opens \
-        while you draw. In the toolbar, right after the pin, are dots joined by a zigzag line, then a small arrow: press that arrow, choose Path or polygon, \
-        and check that a panel of that name is open. Then call trace_area once on the area: it finds the edge, clicks every corner and closes the shape. \
+        while you draw. Press cmd+shift+l: a panel named Path or polygon opens at the top right, \
+        which can take a few seconds. The tool is then on, press nothing else: thin dashed white lines on the map are borders, not your drawing. \
+        Then call trace_area once on the area: it finds the edge, clicks every corner and closes the shape. \
         The panel then gives its area in km². Press Save to project (the first time, choose Local KML file). \
         The name is then selected in the panel: write the name and submit. Its colors are under Edit: Fill (color, then opacity: 50% shows well) and Outline; \
         then press Done. The map is only in this tab until you press Save as at the top: keep .kml at the end of the file's name. \
@@ -84,7 +85,7 @@ enum MapView {
         """
     private static let past = """
         How a place looked before, on Google Earth: press the clock with an arrow around it in the toolbar. A bar with a line of years opens over the map: \
-        press a dot of the line, or the small arrows around the date, and wait until the bottom of the page says 100% before you look. \
+        press a dot of the line, left of the year in question, or the small arrows around the date, and wait until the bottom of the page says 100% before you look. \
         The cross at the right end of that bar brings back the pictures of today; close it before you draw.
         """
     private static let presentation = """
