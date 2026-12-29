@@ -42,7 +42,34 @@ enum Outline {
 
     /// nil: nothing there has an edge. `apart`: the least distance between two corners, over the width of the picture.
     static func find(in picture: Picture, around seeds: [CGPoint], within: CGRect, most: Int = 60, apart: CGFloat) -> Found? {
-        all(in: picture, sharp: change(picture), around: seeds, within: within, most: most, apart: apart).first
+        all(in: picture, sharp: change(picture), around: seeds, within: clear(within, in: picture, around: seeds), most: most, apart: apart).first
+    }
+
+    /// What is read, without the bars the page has along its sides. A straight line right across it is the edge of a tool bar: a hillside
+    /// that went on under that of Google Earth had its sharpest edge there, and was traced for the lava field beside it.
+    private static func clear(_ within: CGRect, in p: Picture, around seeds: [CGPoint]) -> CGRect {
+        let w = p.width, h = p.height
+        var left = max(2, Int(within.minX * CGFloat(w))), right = min(w - 2, Int(within.maxX * CGFloat(w)))
+        var top = max(2, Int(within.minY * CGFloat(h))), bottom = min(h - 2, Int(within.maxY * CGFloat(h)))
+        guard right - left > 40, bottom - top > 40, let seed = seeds.first else { return within }
+        func changes(_ i: Int, _ step: Int) -> Bool {
+            let l = p.l[i + step] - p.l[i - step], a = p.a[i + step] - p.a[i - step], b = p.b[i + step] - p.b[i - step]
+            return l * l + a * a + b * b > 64
+        }
+        func isLine(_ along: Range<Int>, _ change: (Int) -> Bool) -> Bool { along.filter(change).count * 20 >= along.count * 19 }
+        let across = left..<right, down = top..<bottom, x = Int(seed.x * CGFloat(w)), y = Int(seed.y * CGFloat(h))
+        func isRow(_ y: Int) -> Bool { isLine(across) { changes(y * w + $0, 2 * w) } }
+        func isColumn(_ x: Int) -> Bool { isLine(down) { changes($0 * w + x, 2) } }
+        // Bars are along the sides, and what is asked for is not in one.
+        let deep = down.count / 4, wide = across.count / 4
+        if let line = (top..<max(top, min(top + deep, y))).last(where: isRow) { top = line + 1 }
+        if let line = (min(bottom, max(bottom - deep, y + 1))..<bottom).first(where: isRow) { bottom = line }
+        if let line = (left..<max(left, min(left + wide, x))).last(where: isColumn) { left = line + 1 }
+        if let line = (min(right, max(right - wide, x + 1))..<right).first(where: isColumn) { right = line }
+        return CGRect(
+            x: CGFloat(left) / CGFloat(w), y: CGFloat(top) / CGFloat(h), width: CGFloat(right - left) / CGFloat(w), height: CGFloat(bottom - top) / CGFloat(h)
+        )
+        .intersection(within)
     }
 
     /// The areas around the same points, the one with the sharpest edge first: a dark lava field is found whole, and so is its darkest part.
@@ -117,7 +144,7 @@ enum Outline {
     /// The areas that may be the one meant by a point, the best first: a point a little beside a lava field falls on the hill next to
     /// it, whose color goes on everywhere, while the field has an edge all around. `reach`: how far beside, over the width.
     static func near(_ point: CGPoint, and others: [CGPoint], in picture: Picture, within: CGRect, apart: CGFloat, reach: CGFloat) -> [Found] {
-        let ratio = CGFloat(picture.height) / CGFloat(picture.width)
+        let ratio = CGFloat(picture.height) / CGFloat(picture.width), within = clear(within, in: picture, around: [point] + others)
         var starts = [[point] + others]
         for ring in 1...3 {
             for k in 0..<8 {

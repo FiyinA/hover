@@ -14,12 +14,14 @@ import Foundation
         return dx * dx + dy * dy < 1 && !(x > 280 && x < 330 && y < 160)
     }
     // `every`: one pixel out of so many, for what is tried from many points.
-    func picture(lake: (Int, Int, Int) = (40, 45, 60), shift: Int = 0, every: Int = 1) -> Outline.Picture {
+    // `bar`: the tool bar of the page, over so many rows, with the lake moved up so that it goes on under it.
+    func picture(lake: (Int, Int, Int) = (40, 45, 60), shift: Int = 0, bar: Int = 0, every: Int = 1) -> Outline.Picture {
         var rgb: [UInt8] = []
         for y in stride(from: 0, to: h, by: every) {
             for x in stride(from: 0, to: w, by: every) {
                 let island = abs(x - 220) < 18 && abs(y - 220) < 14
-                let c = inLake(x - shift, y) && !island ? lake : (120, 105, 85), s = speckle(9)
+                let lakeOrGround = inLake(x - shift, y + (bar > 0 ? 60 : 0)) && !island ? lake : (120, 105, 85)
+                let c = y < bar ? (240, 242, 245) : lakeOrGround, s = speckle(9)
                 for part in [c.0, c.1, c.2] { rgb.append(UInt8(max(0, min(255, part + s)))) }
             }
         }
@@ -69,6 +71,12 @@ import Foundation
     check(
         Outline.find(in: picture(), around: [at(300, 250)], within: CGRect(x: 0, y: 0, width: 1, height: 0.2), apart: apart) == nil,
         "a point outside the page is not followed")
+
+    // The bar's edge is the sharpest of the page: a hillside cut by it was traced as if it ended there.
+    let under = Outline.find(in: picture(bar: 80), around: [at(300, 190)], within: all, apart: apart)
+    check(under?.past == ["top"], "an area that goes on under a tool bar says so: \(under?.past ?? ["nothing found"])")
+    let offered = Outline.near(at(300, 190), and: [], in: picture(bar: 80, every: 4), within: all, apart: apart, reach: 0.11)
+    check(!offered.contains { $0.past.isEmpty && $0.contains(at(300, 190)) }, "and is not offered as a whole one: \(offered.map(\.past))")
 
     // A point on the ground beside the lake still finds the lake; a point in it is taken at its word.
     let beside = Outline.near(at(300, 140), and: [], in: picture(every: 4), within: all, apart: apart, reach: 0.11)
