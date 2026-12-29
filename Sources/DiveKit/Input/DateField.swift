@@ -228,7 +228,7 @@ import ApplicationServices
         // The browser reports the focus a moment after the click.
         while true {
             focused = focus(pid)
-            if let focused, AXTarget.textRoles.contains(AXRead.string(focused, kAXRoleAttribute)) { return nil }
+            if let focused, AXTarget.textRoles.contains(AXRead.role(focused)) { return nil }
             field = focused.flatMap(around)
             if field != nil || intent.point == nil || ProcessInfo.processInfo.systemUptime - started > 0.3 { break }
             try await Task.sleep(nanoseconds: 60_000_000)
@@ -261,7 +261,7 @@ import ApplicationServices
 
     /// The date or time field that `element` is a part of, or that it frames.
     private static func around(_ element: AXUIElement) -> (refs: [AXUIElement], parts: [Part], kinds: [Kind])? {
-        let role = AXRead.string(element, kAXRoleAttribute)
+        let role = AXRead.role(element)
         guard role == "AXIncrementor" || role == "AXDateField" || role == "AXTimeField" else { return nil }
         var node: AXUIElement? = element
         for _ in 0..<5 {
@@ -286,7 +286,7 @@ import ApplicationServices
         while !queue.isEmpty, seen < 40 {
             let (node, depth) = queue.removeFirst()
             seen += 1
-            if AXRead.string(node, kAXRoleAttribute) == "AXIncrementor" { found.append(node); continue }
+            if AXRead.role(node) == "AXIncrementor" { found.append(node); continue }
             if depth < 4, let children = AXRead.attr(node, kAXChildrenAttribute) as? [AXUIElement] { queue += children.map { ($0, depth + 1) } }
         }
         return found

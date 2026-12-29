@@ -438,7 +438,7 @@ extension ActionGate.Focus {
     }
 
     static func of(_ element: AXUIElement, app: NSRunningApplication?) -> Self {
-        let role = AXRead.string(element, kAXRoleAttribute), subrole = AXRead.string(element, kAXSubroleAttribute)
+        let role = AXRead.role(element), subrole = AXRead.string(element, kAXSubroleAttribute)
         guard !(role + subrole).lowercased().contains("secure") else { return Self(kind: .line, label: "password", frame: AXRead.rect(element)) }
         let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute].map { AXRead.string(element, $0) }.filter { !$0.isEmpty }
         let window = AXRead.node(element, "AXTopLevelUIElement") ?? AXRead.node(element, kAXWindowAttribute)

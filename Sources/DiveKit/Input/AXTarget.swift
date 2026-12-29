@@ -158,7 +158,7 @@ public enum AXTarget {
             guard let s = list[i] as? String else { return "" }
             return s.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let role = string(0)
+        let role = AXRead.role(string(0), of: e)
         guard !role.isEmpty else { return nil }
         let subrole = string(1)
         var point = CGPoint.zero, size = CGSize.zero

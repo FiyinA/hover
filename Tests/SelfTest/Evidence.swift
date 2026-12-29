@@ -71,6 +71,16 @@ import Foundation
         check(
             WriteEvidence(before: "abc", text: "", mode: .replace).status(after: "", sameTarget: true) == .matched,
             "verify clearing a field")
+        // As Chrome gives them: a number box, empty or not, half a number ("1e"), then the parts of a date, and arrows alone.
+        check(
+            AXRead.holdsText(value: NSNumber(value: 5), characters: NSNumber(value: 1)) && AXRead.holdsText(value: "", characters: NSNumber(value: 0))
+                && AXRead.holdsText(value: "1e", characters: NSNumber(value: 2)),
+            "a number box is a field")
+        check(
+            !AXRead.holdsText(value: NSNumber(value: 24), characters: NSNumber(value: 0))
+                && !AXRead.holdsText(value: NSNumber(value: 0), characters: NSNumber(value: 0)),
+            "a part of a date is not a field, filled or empty")
+        check(!AXRead.holdsText(value: NSNumber(value: 3), characters: NSNull()), "nor are arrows without text")
         let control = ControlIdentity(
             pid: 45, role: "AXCheckBox", label: "Alpha",
             frame: CGRect(x: 20, y: 10, width: 100, height: 30), state: "0")

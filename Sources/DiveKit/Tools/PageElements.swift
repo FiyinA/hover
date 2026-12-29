@@ -127,7 +127,9 @@ struct PageElements: Sendable {
         case "AXCheckBox", "AXRadioButton", "AXSwitch", "AXToggle":
             element.value = (AXRead.attr(e, kAXValueAttribute) as? NSNumber).map { $0.intValue == 1 ? "on" : $0.intValue == 0 ? "off" : "mixed" }
         default:
-            if found.isText || role == "AXPopUpButton" || role == "AXSlider" {
+            if found.isText {
+                element.value = AXRead.text(e).map { String($0.prefix(2000)) }
+            } else if role == "AXPopUpButton" || role == "AXSlider" {
                 element.value = AXRead.attr(e, kAXValueAttribute).map { String("\($0)".prefix(2000)) }
             }
         }

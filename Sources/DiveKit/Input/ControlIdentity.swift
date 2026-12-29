@@ -75,6 +75,31 @@ enum AXRead {
     static func string(_ ref: AXUIElement, _ key: String) -> String {
         (attr(ref, key) as? String) ?? ""
     }
+    static func role(_ ref: AXUIElement) -> String { role(string(ref, kAXRoleAttribute), of: ref) }
+    static func role(_ said: String, of ref: AXUIElement) -> String {
+        // Together: a page can change between two reads.
+        guard said == "AXIncrementor", let list = attrs(ref, [kAXValueAttribute, "AXNumberOfCharacters"]) else { return said }
+        return holdsText(value: list[0], characters: list[1]) ? "AXTextField" : said
+    }
+    /// Chrome calls a number box a stepper, like the parts of a date, but the box is a field: it has characters, or an empty text as its value.
+    /// A part of a date has none, and a number as its value even when it is empty. The arrows of an app do not count characters.
+    static func holdsText(value: Any, characters: Any) -> Bool { (characters as? Int).map { $0 > 0 || value is String } ?? false }
+    /// What a field holds. The value of a number box is a rounded number: its characters are asked for.
+    static func text(_ ref: AXUIElement) -> String? {
+        #if os(macOS)
+            // Twice: the text can get shorter between the two reads.
+            for _ in 0..<2 {
+                guard attr(ref, kAXValueAttribute) is NSNumber, let count = attr(ref, kAXNumberOfCharactersAttribute) as? Int else { break }
+                var range = CFRange(location: 0, length: count), text: CFTypeRef?
+                if let all = AXValueCreate(.cfRange, &range),
+                    AXUIElementCopyParameterizedAttributeValue(ref, kAXStringForRangeParameterizedAttribute as CFString, all, &text) == .success
+                {
+                    return text as? String
+                }
+            }
+        #endif
+        return attr(ref, kAXValueAttribute) as? String
+    }
     /// Several attributes in one round trip to the app: the trips are what takes time. One without a value holds an error, not
     /// always the one it gives alone.
     static func attrs(_ ref: AXUIElement, _ keys: [String]) -> [Any]? {
@@ -109,7 +134,7 @@ enum AXRead {
         let keys = [kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXIdentifierAttribute]
         guard let owner = pid(ref), let list = attrs(ref, keys + names), let frame = rect(list[2] as CFTypeRef, list[3] as CFTypeRef) else { return nil }
         func string(_ i: Int) -> String { list[i] as? String ?? "" }
-        let role = string(0), subrole = string(1)
+        let role = role(string(0), of: ref), subrole = string(1)
         guard !role.isEmpty else { return nil }
         let sensitive = (role + subrole).lowercased()
         let secure = sensitive.contains("secure") || sensitive.contains("password")
@@ -131,7 +156,7 @@ enum AXRead {
         if control.isField {
             var settable = DarwinBoolean(false)
             control.canSetValue = AXUIElementIsAttributeSettable(ref, kAXValueAttribute as CFString, &settable) == .success && settable.boolValue
-            control.state = attr(ref, kAXValueAttribute) as? String
+            control.state = text(ref)
         } else {
             var actions: CFArray?
             if AXUIElementCopyActionNames(ref, &actions) == .success {
@@ -164,7 +189,7 @@ struct ClickWitness: @unchecked Sendable {
         let deadline = ProcessInfo.processInfo.systemUptime + 0.055
         for _ in 0..<5 {
             AXUIElementSetMessagingTimeout(node, 0.04)
-            let role = AXRead.string(node, kAXRoleAttribute)
+            let role = AXRead.role(node)
             if [
                 "AXButton", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXLink", "AXRadioButton",
                 "AXCheckBox", "AXSwitch", "AXTab", "AXMenuItem", "AXPopUpButton", "AXDisclosureTriangle",
