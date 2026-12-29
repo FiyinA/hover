@@ -50,7 +50,9 @@ Hover's permissions and moves the app to the Trash. If you only drag Hover to th
 
 ### Updates
 
-Hover updates itself. It asks GitHub for the latest version when it opens, then once a day, and downloads it in the background.
+On [Windows](windows.md) and on [Linux](linux.md), download and install the next version by hand.
+
+On a Mac, Hover updates itself. It asks GitHub for the latest version when it opens, then once a day, and downloads it in the background.
 Without an answer, it tries again an hour later.
 The new version is installed when you quit Hover. To have it at once, choose **Restart to Update** in the Hover menu, under
 Hover’s icon in the menu bar, or in **Settings… → Permissions**. Hover never restarts on its own.
@@ -141,8 +143,8 @@ speech engine hears, and [Speech options](speech.md) for the engines and hands-f
 
 ## Working in the background
 
-On the Mac, Hover works in other apps while you keep your pointer, your keyboard and the app in front. [Hover on Windows](windows.md)
-does not. There are three ways:
+On the Mac, Hover works in other apps while you keep your pointer, your keyboard and the app in front. Hover [on Windows](windows.md)
+and [on Linux](linux.md) does not. There are three ways:
 
 | What you want | Use |
 | --- | --- |

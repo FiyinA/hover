@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/hcompai/hover/releases/latest"><strong>Download Hover</strong></a> ·
   <a href="#on-windows">Windows preview</a> ·
+  <a href="#on-linux">Linux</a> ·
   <a href="docs/usage.md">User guide</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="docs/development.md">Build from source</a>
@@ -52,6 +53,16 @@ Hover also runs on **Windows 10 (2004 and later) and Windows 11**, as a preview.
 3. **Ask.** Press <kbd>Ctrl</kbd> <kbd>Win</kbd> <kbd>H</kbd> to talk, or <kbd>Ctrl</kbd> <kbd>Win</kbd> <kbd>J</kbd> to type.
 
 The preview does not update itself: download the next version by hand. [What differs from the Mac](docs/windows.md).
+
+### On Linux
+
+Hover runs on **Ubuntu 24.04, Debian 13 or later**, in an **X11 session**. Wayland is not supported: choose a session named “Xorg” or “X11” on the login screen.
+
+1. **Download the package:** [Intel or AMD](https://github.com/hcompai/hover/releases/latest/download/Hover-x64.deb), which is most PCs, or [ARM](https://github.com/hcompai/hover/releases/latest/download/Hover-arm64.deb).
+2. **Install it.** In a terminal, from the folder it is in: `sudo apt install ./Hover-x64.deb`, or `./Hover-arm64.deb`. Then open Hover from the applications.
+3. **Ask.** Press <kbd>Ctrl</kbd> <kbd>Super</kbd> <kbd>H</kbd> to talk, or <kbd>Ctrl</kbd> <kbd>Super</kbd> <kbd>J</kbd> to type.
+
+Hover does not update itself on Linux: install the next version over this one, in the same way. [What differs from the Mac](docs/linux.md).
 
 ### Meet the octopus
 

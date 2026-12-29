@@ -9,10 +9,12 @@ icon: "box-archive"
     Raise the version in `scripts/build.sh` and merge it.
   </Step>
   <Step title="Run the Release workflow">
-    Run the **Release** workflow on `main` with the new tag. It signs and notarizes `Hover.dmg` and drafts a release.
+    Run the **Release** workflow on `main` with the new tag. It signs and notarizes `Hover.dmg`, makes the two
+    Linux packages (`Hover-x64.deb`, `Hover-arm64.deb`) and the two Windows installers (`Hover-Setup-x64.exe`,
+    `Hover-Setup-arm64.exe`), not signed yet, and drafts a release.
 
     ```bash
-    gh workflow run release.yml --ref main -f tag=v0.1.7
+    gh workflow run release.yml --ref main -f tag=v0.1.11
     ```
   </Step>
   <Step title="Publish the release">
@@ -23,7 +25,7 @@ icon: "box-archive"
 </Steps>
 
 - A tag with a dash, such as `v0.1.8-preview`, makes a pre-release: nobody is updated to it.
-- Without a tag, the workflow only keeps the notarized `Hover.dmg` and its `appcast.xml` in its artifacts.
+- Without a tag, the workflow only keeps `Hover.dmg`, `appcast.xml`, the Linux packages and the Windows installers in its artifacts.
 
 ## Secrets
 
