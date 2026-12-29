@@ -102,6 +102,7 @@ The other tools (`click`, `write`, `scroll`, `zoom`, `copy_part`…) are the sam
 | Google Maps | Finds the user's place | [Agent.swift](../Sources/DiveKit/Agent/Agent.swift) (`hints`) |
 | Google Maps, Google Earth on the web | Opens directions, a place or a view by its address, reads what is shown in the address, and turns the map in the same tab | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
 | Google Earth on the web | Puts pins in a local KML file, without an account | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
+| OpenStreetMap, and sites that write zoom/latitude/longitude in their address | Reads where the map is centred; finds a place on OpenStreetMap by its address | [MapView.swift](../Sources/DiveKit/Agent/MapView.swift) |
 | Google Maps, OpenStreetMap, Mapbox, Google Earth, Waze | Zooms with the wheel at the place asked for | [Agent.swift](../Sources/DiveKit/Agent/Agent.swift) (`isMap`) |
 | reCAPTCHA, hCaptcha, Cloudflare | Leaves the check to the user, then goes on | [HumanCheck.swift](../Sources/DiveKit/Agent/HumanCheck.swift) |
 | Chrome and other Chromium browsers | Asks for access to the page; refuses background mode | [AXTarget.swift](../Sources/DiveKit/Input/AXTarget.swift), [Background.swift](../Sources/DiveKit/Agent/Background.swift) |

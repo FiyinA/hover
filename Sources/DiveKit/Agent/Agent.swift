@@ -1918,7 +1918,7 @@ import ImageIO
             notes0.append(MadeTool.note)
             if inBrowser(), HiddenWindows.front == nil, GoogleSheet.inFront(pid: observationPID) { notes0.append(GoogleSheet.note) }
         }
-        givesAddress = HoloTools.wantsTable(request)
+        givesAddress = HoloTools.wantsTable(request) || MapView.asksPosition(request)
         let coversAll = Self.asksAll(request)
         if coversAll {
             notes0.append(
@@ -4504,7 +4504,7 @@ import ImageIO
         corrections.append(said)
         if !LookOnly.asks(said) { run.looksOnly = false }
         read(run.request)
-        if HoloTools.wantsTable(said) { givesAddress = true }
+        if HoloTools.wantsTable(said) || MapView.asksPosition(said) { givesAddress = true }
         let extra = Self.hints(for: said)
         return "The user says: " + said + " (follow this from now on)" + (extra.isEmpty ? "" : "\n(Notes: " + extra.joined(separator: " ") + ")")
     }
@@ -5131,7 +5131,7 @@ import ImageIO
 
     /// Only an address with values to change: the browser cuts it and hides its "www.".
     nonisolated static func addressNote(_ url: URL?) -> String? {
-        if let view = MapView.address(url) { return "Full address of this page: \(view)" }
+        if let view = MapView.note(url) { return view }
         guard let address = PageTable.address(url), address.contains("?") else { return nil }
         return "Full address of this page: \(address)"
     }
@@ -5354,6 +5354,11 @@ import ImageIO
         if HoloTools.wantsTable(request) {
             out.append(
                 "To put a table of a web page in a spreadsheet: as soon as a table of the right kind is on the screen, call copy_table, even when it shows the wrong place or date. It reads every row, also those off the screen (never scroll through a table, select it, or type its values), and gives you the page's heading. If the place, the date or the unit is wrong, change only that value in the full address you are given with the screenshot (the browser shows it cut) and go_to_url it, then call copy_table again. When the heading is right, open sheets.new, click cell A1, press cmd+v, and check that the cells are filled."
+            )
+        }
+        if HoloTools.wantsTable(request) {
+            out.append(
+                "Cells side by side are filled in one write: click the first one, then write their values with a tab (\\t) between them, and submit."
             )
         }
         if let hours = SaidHours.hint(request) { out.append(hours) }

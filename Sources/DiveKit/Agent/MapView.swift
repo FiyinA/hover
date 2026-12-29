@@ -3,11 +3,12 @@ import Foundation
 /// Google Maps and Google Earth say in the address of the page what they show, and open on what an address asks for. Holo gets
 /// both: most of what is asked of a map then takes one step, and what it did can be read in numbers rather than guessed from a picture.
 enum MapView {
-    enum Site { case maps, earth }
+    enum Site { case maps, earth, openStreetMap }
 
     static func site(_ url: URL?) -> Site? {
         guard let url, let host = url.host?.lowercased() else { return nil }
         if host == "earth.google.com" { return .earth }
+        if host == "openstreetmap.org" || host == "www.openstreetmap.org" { return .openStreetMap }
         let google = host.range(of: #"^(www\.|maps\.)?google\.[a-z.]{2,6}$"#, options: .regularExpression) != nil
         return google && (url.path.hasPrefix("/maps") || host.hasPrefix("maps.")) ? .maps : nil
     }
@@ -20,6 +21,30 @@ enum MapView {
         parts.percentEncodedPath = parts.percentEncodedPath.replacingOccurrences(of: #"/data=.*$"#, with: "", options: .regularExpression)
         guard parts.path.contains("/@"), let address = parts.string, address.count <= 400 else { return nil }
         return address
+    }
+
+    /// The other maps (OpenStreetMap, OpenTopoMap, trails, tracks) write zoom/latitude/longitude after the # of the address.
+    static func centre(_ url: URL?) -> (zoom: String, latitude: String, longitude: String)? {
+        guard let fragment = url?.fragment, ["http", "https"].contains(url?.scheme?.lowercased() ?? ""),
+            let match = fragment.firstMatch(of: #/(?:^|map=)(\d{1,2}(?:\.\d+)?)/(-?\d{1,2}(?:\.\d+)?)/(-?\d{1,3}(?:\.\d+)?)(?:$|[/&])/#),
+            let latitude = Double(match.2), let longitude = Double(match.3), abs(latitude) <= 90, abs(longitude) <= 180,
+            match.2.contains(".") || match.3.contains(".")
+        else { return nil }
+        return (String(match.1), String(match.2), String(match.3))
+    }
+
+    /// Only the numbers: the rest of the address may hold a key.
+    static func note(_ url: URL?) -> String? {
+        if let view = address(url) { return "Full address of this page: \(view)" }
+        guard let centre = centre(url) else { return nil }
+        return
+            "The map of this page is centred on latitude \(centre.latitude), longitude \(centre.longitude), at zoom \(centre.zoom): right after a search, the place found."
+    }
+
+    /// "Write down its latitude": the numbers then come with each screenshot, also on a map that is not known by its name.
+    static func asksPosition(_ request: String) -> Bool {
+        request.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+            .range(of: #"\b(latitude|longitude|coordinates|coordonnees|gps)\b"#, options: .regularExpression) != nil
     }
 
     /// Another view of the site in front: it takes the place of this one, not a new tab.
@@ -38,7 +63,8 @@ enum MapView {
     static func hints(_ request: String) -> [String] {
         func has(_ words: [String]) -> Bool { words.contains { request.contains($0) } }
         if has([" google earth ", " earth google "]) { return [earth] + (has([" pin ", " pins ", " placemark", " kml "]) ? [pins] : []) }
-        return has([" maps ", " map ", " street view ", " directions "]) && !has(["openstreetmap", " apple maps "]) ? [maps] : []
+        if has([" openstreetmap ", " open street map "]) { return [openStreetMap] }
+        return has([" maps ", " map ", " street view ", " directions "]) && !has([" apple maps "]) ? [maps] : []
     }
 
     /// Holo put the Matterhorn 7 km away from memory.
@@ -53,6 +79,10 @@ enum MapView {
         (LAT,LNG are numbers, never a name; basemap is roadmap, satellite or terrain; layer is traffic, transit or bicycling). \
         Street View: https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=LAT,LNG&heading=90 \
         (viewpoint is where one stands, heading where one looks: 0 north, 90 east). \(numbers) For anything else, use the page.
+        """
+    private static let openStreetMap = """
+        OpenStreetMap finds a place by its name with go_to_url: https://www.openstreetmap.org/search?query=Rifugio+Bonatti,+Courmayeur (spaces as +). \
+        The map moves to it by itself, and the next screenshot comes with its latitude and longitude: take them from there, press nothing on the map.
         """
     private static let earth = """
         Google Earth opens on what is asked with go_to_url. A place found by its name, seen from above: https://earth.google.com/web/search/Mont+Blanc. \
