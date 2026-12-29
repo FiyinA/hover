@@ -236,7 +236,16 @@ private func appValue(_ pid: pid_t, _ name: String) throws -> Any {
     switch name {
     case kAXRoleAttribute: return kAXApplicationRole
     case kAXTitleAttribute: return RunningPrograms.name(pid)
-    case kAXWindowsAttribute, kAXChildrenAttribute: return accessibilityOn ? try mine().map(element(of:)) : [AXUIElement]()
+    case kAXWindowsAttribute, kAXChildrenAttribute:
+        guard accessibilityOn else { return [AXUIElement]() }
+        #if os(Linux)
+            // A dialog drawn by another toolkit than the program's, as Chrome's to save a file, is not in its tree: the others still are.
+            let all = mine(), found = all.compactMap { try? element(of: $0) }
+            guard found.isEmpty, let first = all.first else { return found }
+            return [try element(of: first)]
+        #else
+            return try mine().map(element(of:))
+        #endif
     case kAXFocusedWindowAttribute, kAXMainWindowAttribute:
         if let front = GetForegroundWindow(), DesktopWindow.owner(front) == pid { return try element(of: front) }
         guard let first = mine().first else { throw AXFailure(.noValue) }
