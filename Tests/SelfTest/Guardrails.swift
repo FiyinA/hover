@@ -391,6 +391,25 @@ private func focus(_ kind: ActionGate.Focus.Kind, _ label: String = "", button: 
     repainted.again = { seen.count > 1 ? seen.removeFirst() : seen[0] }
     let gone = await guardrail().weigh(click(.send), repainted)
     check(gone == .held(ActionGate.moved), "another picture at the target: nothing is done: \(gone)")
+    // The answer closed the menu that holds the action.
+    for (after, wanted) in [(frame, ActionGuard.Outcome.agreed), (dark, .held(ActionGate.moved)), (nil, .held(ActionGate.moved))] {
+        var order: [String] = [], menu = repainted
+        seen = [frame, dark]
+        menu.closes = { order.append("close") }
+        menu.announce = { _ in order.append("ask") }
+        menu.reopens = {
+            order.append("open"); return after
+        }
+        let picked = await guardrail().weigh(click(.delete), menu)
+        check(picked == wanted && order == ["close", "ask", "open"] && questions.count == 1, "a menu opened again after the yes: \(picked), \(order)")
+    }
+    seen = [frame, frame]
+    var still = repainted, reopened = 0
+    still.reopens = {
+        reopened += 1; return frame
+    }
+    let open = await guardrail().weigh(click(.delete), still)
+    check(open == .agreed && reopened == 0, "a menu that stayed open is not opened again: \(open)")
     // A drag to the Trash: the list moved by one line under the file, the Trash did not.
     let shifted = NSImage(size: NSSize(width: 40, height: 25), flipped: false) {
         NSColor.white.setFill(); $0.fill()
