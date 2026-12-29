@@ -5856,14 +5856,29 @@ import ImageIO
             func unit(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - bounds.minX) / bounds.width, y: (p.y - bounds.minY) / bounds.height) }
             let within = CGRect(origin: unit(room.origin), size: CGSize(width: room.width / bounds.width, height: room.height / bounds.height))
             let points = inside.map(unit)
-            found = await Task.detached {
-                FrameDiff.image(sharp.jpeg).flatMap(Outline.picture).flatMap {
-                    Outline.find(in: $0, around: points, within: within, apart: Outline.apart / bounds.width)
-                }
+            guard let image = FrameDiff.image(sharp.jpeg) else { throw ScreenError.capture("unreadable picture") }
+            let areas = await Task.detached {
+                Outline.picture(image).map {
+                    Outline.near(
+                        points[0], and: Array(points.dropFirst()), in: $0, within: within, apart: Outline.apart / bounds.width, reach: 110 / bounds.width)
+                } ?? []
             }.value
+            // One clear area: no need to ask. Several, or one beside the point: Holo looks at them drawn.
+            if areas.count == 1, areas[0].past.isEmpty == false || areas[0].contains(points[0]) {
+                found = areas[0]
+            } else if let client, !areas.isEmpty {
+                emit(gen, .caption("Checking the edge · " + what))
+                found = await Outline.choose(areas, on: image, element: what, client: client, model: settings.model).map { areas[$0] }
+            } else {
+                found = nil
+            }
+            log?.event("areaFound", metrics: .init(step: step, ms: ms(since: t0)), debug: ["areas": areas.count, "found": found?.corners.count ?? 0])
         } catch { return ("✗ " + error.localizedDescription, true, false) }
         guard let found else {
-            return ("✗ No clear edge around (\(Int(x)), \(Int(y))): point at the middle of the area, away from its details, or zoom in on it.", true, false)
+            return (
+                "✗ No area with a clear edge at (\(Int(x)), \(Int(y))) that looks like \(what): point at the middle of its own color, away from its border and "
+                    + "from labels, or zoom in on it.", true, false
+            )
         }
         let past = found.past.joined(separator: " and ")
         if !found.past.isEmpty, args["visible_part"] as? Bool != true {

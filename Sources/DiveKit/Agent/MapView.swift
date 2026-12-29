@@ -71,9 +71,11 @@ enum MapView {
         """
     private static let shapes = """
         To draw a shape on Google Earth: look straight down (0t), with the whole area clear of the right third of the page, where a panel opens \
-        while you draw. Press the path or polygon icon of the toolbar (a zigzag line), then call trace_area once on the area: it finds the edge, \
-        clicks every corner and closes the shape. The panel then gives its area in km². Press Save to project (the first time, choose Local KML file). \
-        The name is then selected in the panel: write the name and submit. Its colors are under Edit: Fill and Outline; then press Done. \
+        while you draw. In the toolbar, right after the pin, are dots joined by a zigzag line, then a small arrow: press that arrow, choose Path or polygon, \
+        and check that a panel of that name is open. Then call trace_area once on the area: it finds the edge, clicks every corner and closes the shape. \
+        The panel then gives its area in km². Press Save to project (the first time, choose Local KML file). \
+        The name is then selected in the panel: write the name and submit. Its colors are under Edit: Fill (color, then opacity: 50% shows well) and Outline; \
+        then press Done. The map is only in this tab until you press Save as at the top: keep .kml at the end of the file's name. \
         A shape that went wrong: close its panel with the cross before it is saved, and start again. \
         Once something is drawn, never go to an address in this tab, which would lose it: move with the search field and the page's own buttons.
         """

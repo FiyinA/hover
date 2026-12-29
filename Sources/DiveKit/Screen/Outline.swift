@@ -24,6 +24,17 @@ enum Outline {
         var corners: [CGPoint]
         /// The sides of what was read past which the area goes on.
         var past: [String]
+        /// How sharply the picture changes along its border.
+        var sharpness: Float = 0
+        /// Its part of what was read.
+        var share: Double = 0
+
+        func contains(_ point: CGPoint) -> Bool {
+            let path = CGMutablePath()
+            path.addLines(between: corners)
+            path.closeSubpath()
+            return path.contains(point)
+        }
     }
 
     /// nil: nothing there has an edge. `apart`: the least distance between two corners, over the width of the picture.
@@ -78,7 +89,97 @@ enum Outline {
             ("top", allowed.x.map { ($0, top) }), ("bottom", allowed.x.map { ($0, bottom) }), ("left", allowed.y.map { (left, $0) }),
             ("right", allowed.y.map { (right, $0) }),
         ]
-        return Found(corners: unit, past: sides.filter { reaches($0.1) }.map(\.0))
+        return Found(
+            corners: unit, past: sides.filter { reaches($0.1) }.map(\.0), sharpness: best.score,
+            share: Double(best.mask.reduce(0) { $0 + ($1 ? 1 : 0) }) / Double(room))
+    }
+
+    /// The areas that may be the one meant by a point, the best first: a point a little beside a lava field falls on the hill next to
+    /// it, whose color goes on everywhere, while the field has an edge all around. `reach`: how far beside, over the width.
+    static func near(_ point: CGPoint, and others: [CGPoint], in picture: Picture, within: CGRect, apart: CGFloat, reach: CGFloat) -> [Found] {
+        let ratio = CGFloat(picture.height) / CGFloat(picture.width)
+        var starts = [[point] + others]
+        for ring in 1...3 {
+            for k in 0..<8 {
+                let angle = CGFloat(k) * .pi / 4 + CGFloat(ring), r = reach * CGFloat(ring) / 3
+                starts.append([CGPoint(x: point.x + r * cos(angle), y: point.y + r * sin(angle) / ratio)])
+            }
+        }
+        var found = [Found?](repeating: nil, count: starts.count)
+        found.withUnsafeMutableBufferPointer { out in
+            nonisolated(unsafe) let out = out
+            let starts = starts
+            DispatchQueue.concurrentPerform(iterations: starts.count) { i in
+                out[i] = find(in: picture, around: starts[i].filter(within.contains), within: within, apart: apart)
+            }
+        }
+        // What was pointed at, when it has an edge of its own, wins over a neighbor that is hardly sharper.
+        if found[0]?.past.isEmpty == true { found[0]!.sharpness *= 1.25 }
+        let whole = found.compactMap { $0 }.filter { $0.past.isEmpty && $0.share > 0.004 }.sorted { ($0.sharpness, $0.share) > ($1.sharpness, $1.share) }
+        var kept: [Found] = []
+        for area in whole where !kept.contains(where: { same($0, area) }) && area.sharpness > whole[0].sharpness * 0.7 { kept.append(area) }
+        if kept.isEmpty, let pointed = found[0] { return [pointed] }
+        return Array(kept.prefix(3))
+    }
+
+    private static func same(_ a: Found, _ b: Found) -> Bool {
+        func box(_ f: Found) -> CGRect { f.corners.reduce(CGRect(origin: f.corners[0], size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) } }
+        let a = box(a), b = box(b), both = a.intersection(b)
+        guard !both.isNull else { return false }
+        return both.width * both.height > 0.75 * max(a.width * a.height, b.width * b.height)
+    }
+
+    /// The picture with an outline drawn on it, to be judged.
+    static func drawn(_ corners: [CGPoint], on image: CGImage, side: CGFloat = 1000) -> Data? {
+        let w = min(side, CGFloat(image.width)), h = w * CGFloat(image.height) / CGFloat(image.width)
+        guard
+            let context = CGContext(
+                data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        context.addLines(between: corners.map { CGPoint(x: $0.x * w, y: h - $0.y * h) })
+        context.closePath()
+        context.setStrokeColor(CGColor(red: 1, green: 0, blue: 1, alpha: 1))
+        context.setLineWidth(3)
+        context.strokePath()
+        return context.makeImage().flatMap { ScreenCapture.encodeJPEG($0) }
+    }
+
+    /// Which of the outlines follows what was asked for: its place in the list, nil when none does.
+    static func choose(_ areas: [Found], on image: CGImage, element: String, client: HoloClient, model: String) async -> Int? {
+        let pictures = areas.compactMap { drawn($0.corners, on: image) }
+        guard pictures.count == areas.count else { return nil }
+        var options = HoloClient.Options()
+        options.model = model
+        options.thinking = false
+        options.maxTokens = 60
+        options.temperature = 0
+        let tool: [String: Any] = [
+            "type": "function",
+            "function": [
+                "name": "choose", "description": "The picture whose magenta outline follows the area.",
+                "parameters": [
+                    "type": "object", "properties": ["picture": ["type": "integer", "description": "Its number, from 1; 0 if none follows it"]],
+                    "required": ["picture"],
+                ],
+            ],
+        ]
+        var parts: [Message.Part] = []
+        for (i, picture) in pictures.enumerated() { parts += [.text("Picture \(i + 1)"), .jpeg(picture)] }
+        parts.append(
+            .text("Each picture shows a magenta outline. In which one does it follow the whole of: \(element)? Answer with the choose tool, 0 if none does."))
+        let messages: [Message] = [.system("You check outlines drawn on maps and pictures."), .user(parts)]
+        do {
+            for try await event in client.stream(messages: messages, tools: [tool], options: options) {
+                if case .toolCall(let call) = event, call.name == "choose",
+                    let n = (call.args["picture"] as? Int) ?? (call.args["picture"] as? Double).map(Int.init)
+                {
+                    return (1...areas.count).contains(n) ? n - 1 : nil
+                }
+            }
+        } catch {}
+        return nil
     }
 
     /// Of `points`, in the unit square, those where the picture is another one now.
